@@ -110,9 +110,11 @@ Applying the brand is tracked in two milestones:
 - [Brand rollout](https://github.com/kafkade/fond/milestone/13): app icon and accent
   colour (#204), lowercase display name and App Store name (#205), onboarding and unlock
   (#206), and the dormant watch, web, and CLI surfaces when they return (#207).
-- [Website — fond.kafkade.com](https://github.com/kafkade/fond/milestone/14): stack and
-  hosting (#208), scaffold (#209), landing page (#210), downloads (#211), privacy and
-  support pages (#212), deployment (#213), and links (#214).
+- The website, fond.kafkade.com, is built in
+  [kafkade/app-sites](https://github.com/kafkade/app-sites) (milestone
+  [fond.kafkade.com](https://github.com/kafkade/app-sites/milestone/4)) alongside the
+  other kafkade app sites. Linking it from this repo stays here (#214).
+- Rules shared by every kafkade app live in [kafkade/brand](https://github.com/kafkade/brand).
 
 ## Regenerating
 
