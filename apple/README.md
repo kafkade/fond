@@ -1,5 +1,13 @@
 # Native Apple apps (UniFFI + SwiftUI)
 
+> **Re-baseline (2026-12-01):** this app is now fond's primary product — see
+> [ADR-024](../docs/adr/024-iphone-mac-first-product-direction.md) and the alpha scope in
+> [docs/release-alpha.md](../docs/release-alpha.md). Planned changes: one target with bundle ID
+> `com.kafkade.fond` on iOS 26 / macOS 26, an encrypted SQLCipher vault replacing the plaintext
+> sample and synced-folder libraries (with a guided migration), opt-in end-to-end encrypted
+> CloudKit sync, and the watchOS companion and widget becoming dormant. This README describes the
+> app as it is today.
+
 This directory holds fond's Apple-platform front-ends. They are **skins over the
 Rust core** — all recipe logic (parsing, search, scaling, cooking timelines)
 lives in `fond-core`/`fond-domain`/`fond-store`/`fond-timeline` and is exposed

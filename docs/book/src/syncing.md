@@ -1,5 +1,12 @@
 # Syncing Your Recipes
 
+> **Re-baseline (2026-12-01):** this guide covers the **CLI's file-based home**. The iPhone +
+> Mac alpha app will not use folder sync; it plans opt-in, end-to-end encrypted CloudKit sync
+> instead — see
+> [ADR-024](https://github.com/kafkade/fond/blob/main/docs/adr/024-iphone-mac-first-product-direction.md).
+> Folder sync through cloud drives is generally not end-to-end encrypted (iCloud Drive is only
+> with Advanced Data Protection turned on).
+
 fond is local-first: your recipes live on your own disk and work fully offline.
 When you want the *same* collection on more than one machine — a laptop and a
 desktop, or two people in a household — you sync the **files you own** with a
@@ -31,8 +38,9 @@ Your fond data directory looks like this:
 
 **Sync `recipes/` and `photos/`. Never sync `fond.db`.**
 
-`fond.db` is a *rebuildable* index derived from your `.cook` files. It is
-device-specific: its internal row IDs mean different things on different
+`fond.db`'s search index is *rebuildable* from your `.cook` files, but your notes,
+ratings, cook logs, pantry, and plans live only in that database until you export them
+with `fond overlay export` (see Tier 2 below) or back them up. It is device-specific: its internal row IDs mean different things on different
 machines. If you sync the database between devices, two copies will overwrite
 and corrupt each other.
 

@@ -1,6 +1,7 @@
 # ADR-014: Apple Watch Companion — Phone-Relayed Cook-Session Payload
 
 **Status**: Accepted
+**Amended by**: [ADR-024](024-iphone-mac-first-product-direction.md) — the watchOS companion and widget are dormant for the alpha.
 **Date**: 2026-06-30
 **Decision**: Ship the watchOS companion as a thin timer/alert/control surface
 that renders a plain `Codable` cook-session payload relayed from the phone over

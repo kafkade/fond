@@ -1,5 +1,11 @@
 # What fond protects
 
+> **Re-baseline (2026-12-01):** this page describes the **CLI's file-based home**. The iPhone +
+> Mac app is moving to an encrypted SQLCipher vault for everything you author and opt-in,
+> end-to-end encrypted CloudKit sync — see
+> [ADR-024](https://github.com/kafkade/fond/blob/main/docs/adr/024-iphone-mac-first-product-direction.md)
+> and the [alpha scope](https://github.com/kafkade/fond/blob/main/docs/release-alpha.md).
+
 fond is local-first: your data lives on your own disk. **Your first run creates no
 account and encrypts nothing** — fond encrypts only when you opt in, and optional
 **end-to-end encrypted sync** (planned) protects data *in transit and at rest on the

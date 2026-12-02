@@ -2,6 +2,13 @@
 
 **fond** (*French: fond de cuisine* — the browned bits in a pan that form the foundation of a sauce; *English: fondness* — warmth, affection) is a local-first, CLI-first, Cooklang-native personal cooking and recipe management application.
 
+> **Re-baseline (2026-12-01):** this book documents the **CLI developer tool** and its
+> file-based home. fond's product direction is now an iPhone + Mac app with an encrypted vault
+> and opt-in end-to-end encrypted sync — see
+> [ADR-024](https://github.com/kafkade/fond/blob/main/docs/adr/024-iphone-mac-first-product-direction.md)
+> and the [alpha scope](https://github.com/kafkade/fond/blob/main/docs/release-alpha.md).
+> The principles below describe the CLI.
+
 ## Design Principles
 
 1. **Local-first** — works fully offline. All core features function without an internet connection.

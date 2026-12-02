@@ -1,6 +1,7 @@
 # ADR-005: Database Schema — Family-Shared with Per-User Scoping
 
 **Status**: Proposed
+**Amended by**: [ADR-024](024-iphone-mac-first-product-direction.md) — the alpha is single Apple ID; the schema keeps `user_id` and household/personal scope, and family sharing follows after the alpha.
 **Date**: 2025-07-13
 **Decision**: Use one shared household SQLite database, with `user_id` only on subjective or personal records.
 
