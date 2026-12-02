@@ -1,6 +1,7 @@
 # ADR-022: kafkade-hosted service (architectural posture)
 
 **Status**: Proposed
+**Amended by**: [ADR-024](024-iphone-mac-first-product-direction.md) — dormant for the alpha.
 **Date**: 2026-07-24
 **Decision**: If kafkade offers a hosted deployment, it runs the **same OSS `fond-server`**
 (ADR-021) with **zero-knowledge preserved** (kafkade can neither read nor recover user data). Hosting

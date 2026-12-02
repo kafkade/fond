@@ -2,11 +2,17 @@
 
 > **Repository:** `kafkade/fond`
 > **Language:** Rust (2021 edition)
-> **Primary interface:** CLI-first (`fond`), multi-platform later
+> **Primary interface:** iPhone + Mac app (alpha, [ADR-024](docs/adr/024-iphone-mac-first-product-direction.md)); the CLI is an unreleased developer tool
 > **Document type:** Product roadmap + Architecture Decision Records
 > **Status:** Active
 > **Author:** kafkade
-> **Date:** July 2025
+> **Date:** July 2025 (re-baselined 2026-12-01)
+>
+> **Re-baseline (2026-12-01):** fond is now **iPhone + Mac first**, with an encrypted on-device
+> vault and opt-in end-to-end encrypted sync through CloudKit. [docs/release-alpha.md](docs/release-alpha.md)
+> governs scope, platform priority, and storage; **where it disagrees with this roadmap, it wins**.
+> The phases, CLI-first principle (#7), file-sync tiers, and self-hosted sync plan below are kept
+> as history and long-term vision. Rationale: [ADR-024](docs/adr/024-iphone-mac-first-product-direction.md).
 
 ---
 
@@ -84,7 +90,7 @@ Every decision in this document cascades from these. They are repeated as justif
 4. **Cooklang-Native.** Lossless round-trip. We parse `@ingredient{}`, `#cookware{}`, `~timer{}`, and `---` metadata, and we re-emit them faithfully.
 5. **Recipe Import as a Superpower.** Getting a user's existing collection in (Paprika, NYT, Cook's Illustrated, schema.org) in under 10 minutes is the single biggest adoption lever.
 6. **Open Source & Community-Welcoming.** MIT-licensed, readable code, good docs, low contribution friction.
-7. **CLI-First, Multi-Platform Later.** Nail the engine and data model in a CLI; layer web and native UIs on a proven core.
+7. **CLI-First, Multi-Platform Later.** Nail the engine and data model in a CLI; layer web and native UIs on a proven core. *Superseded by ADR-024: iPhone + Mac first; the CLI is a developer tool.*
 8. **Realistic Cooking Timelines.** Model the *whole* timeline — marination, resting, parallel tasks — and work backward from the target eat time.
 
 ### 0.5 Constraint guards
@@ -221,7 +227,7 @@ Because the household shares one SQLite DB (A5), writes use SQLite's WAL mode an
 
 ### 2.6 Platform strategy
 
-Pure Rust core compiles on Windows, macOS, and Linux unchanged (A17). The CLI ships via `cargo-dist` (cross-compiled binaries + installers). The web UI (Phase 4) is served by the same binary (`fond serve`). Native Apple apps (Phase 5) wrap `fond-core` via a C ABI / UniFFI bridge — deferred precisely because that bridge is 🔴 and must not gate the core.
+Pure Rust core compiles on Windows, macOS, and Linux unchanged (A17). The CLI ships via `cargo-dist` (cross-compiled binaries + installers). The web UI (Phase 4) is served by the same binary (`fond serve`). Native Apple apps (Phase 5) wrap `fond-core` via a C ABI / UniFFI bridge — deferred precisely because that bridge is 🔴 and must not gate the core. *Re-baselined by ADR-024: the UniFFI bridge now exists and the iPhone + Mac app is the primary product.*
 
 ---
 
@@ -581,6 +587,7 @@ This satisfies principle #3: multi-user is in the schema from day one, even thou
 - `.cook` files own recipe content (principle #1, #4).
 - SQLite owns *derived* search index (FTS5), *relational* overlays (ratings, pantry, plans, cook logs) that don't belong in a single recipe file, and the ingredient/nutrition reference data.
 - `fond reindex` rebuilds `fond.db` entirely from files + bundled reference data. The DB is disposable; the files are sacred. (ADR-002.)
+- *Amended by ADR-024 for the app:* the app's SQLCipher vault is authoritative and stores each recipe's exact Cooklang bytes; only projections such as FTS are disposable, and lossless export is the ownership guarantee. The CLI home above is unchanged.
 
 ### 8.4 ERD (text)
 

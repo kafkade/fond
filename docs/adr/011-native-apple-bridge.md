@@ -1,6 +1,7 @@
 # ADR-011: Native Apple Bridge — UniFFI over `fond-core`
 
 **Status**: Accepted
+**Amended by**: [ADR-024](024-iphone-mac-first-product-direction.md) — one multiplatform target, bundle ID `com.kafkade.fond`, iOS 26 / macOS 26, keyed vault access through the FFI.
 **Date**: 2026-06-26
 **Decision**: Expose fond's read + cook-mode functionality to Apple platforms through a single thin `fond-ffi` crate that wraps the existing Rust crates with UniFFI-generated Swift bindings, rather than reimplementing logic in Swift or shipping a separate service.
 

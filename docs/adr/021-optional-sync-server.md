@@ -1,6 +1,7 @@
 # ADR-021: Optional self-hostable zero-knowledge sync server
 
 **Status**: Proposed
+**Amended by**: [ADR-024](024-iphone-mac-first-product-direction.md) — dormant for the alpha; CloudKit is the transport for the app.
 **Date**: 2026-07-24
 **Decision**: Add an **optional**, self-hostable **`fond-server`** (Axum) that is a
 **zero-knowledge, versioned, encrypted-blob store** with per-user accounts (**OPAQUE / RFC 9807**,

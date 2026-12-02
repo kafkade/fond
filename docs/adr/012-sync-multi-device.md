@@ -1,6 +1,7 @@
 # ADR-012: Sync & Multi-Device Strategy
 
 **Status**: Accepted
+**Amended by**: [ADR-024](024-iphone-mac-first-product-direction.md) — the app syncs through end-to-end encrypted ops in the CloudKit private database; folder sync applies only to the CLI home.
 **Date**: 2026-06-26 (accepted 2026-06-28: data model declared stable, see ADR-013)
 **Decision**: Sync recipe content via user-controlled **file-sync first**;
 **defer** authored-overlay sync, and when it is built prefer **sidecar export

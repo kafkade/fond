@@ -1,6 +1,7 @@
 # ADR-023: Backup & recovery — device archive and per-user server snapshots
 
 **Status**: Proposed
+**Amended by**: [ADR-024](024-iphone-mac-first-product-direction.md) — the app uses a new encrypted vault snapshot format; `FONDBKP1` becomes a legacy import format.
 **Date**: 2026-07-24
 **Decision**: Add two backup features: (1) a **device backup** — a portable archive of `.cook`
 files + photos + the authored overlay in a **new, self-describing authenticated archive format** (its own

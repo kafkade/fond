@@ -1,6 +1,7 @@
 # ADR-002: Recipe Storage — Hybrid Files + SQLite Index
 
 **Status**: Accepted
+**Amended by**: [ADR-024](024-iphone-mac-first-product-direction.md) — in the app, the encrypted vault is authoritative (exact Cooklang bytes per recipe; projections rebuildable; lossless export is the ownership guarantee). The CLI home described here is unchanged.
 **Date**: 2025-07-13
 **Decision**: Keep `.cook` files as the canonical recipe store and use SQLite/FTS5 as a derived, rebuildable index and overlay.
 

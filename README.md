@@ -2,12 +2,21 @@
 
 **A local-first personal cooking & recipe management system.**
 
-Your recipes, your data, your kitchen. No accounts. No cloud dependency. Family-shared from day one.
+Your recipes, your data, your kitchen. No fond account. Private by design.
+
+> **Today vs. the alpha:** the encrypted vault and end-to-end encrypted sync described here
+> are **alpha goals, not yet built**. The current app and CLI store recipes, photos, and the
+> database in **plaintext** (protected only by your OS disk encryption); see
+> [What fond protects](docs/book/src/security.md) before putting sensitive data in them.
 
 fond combines the web-clipping convenience of [Paprika](https://www.paprikaapp.com/),
 the open-format philosophy of [Cooklang](https://cooklang.org/), and the meal-planning
-depth of [Mealie](https://mealie.io/) — in a CLI-first tool that keeps everything on
-your machine as plain-text files you own forever.
+depth of [Mealie](https://mealie.io/). The alpha is a private iPhone and Mac app designed
+to keep every recipe, photo, note, and plan encrypted on your devices, sync it end to end
+encrypted through your own iCloud, and always export it losslessly as Cooklang.
+
+The examples below use the CLI, which is now an unreleased developer tool over the same
+Rust core:
 
 ```sh
 fond import paprika ~/recipes.paprikarecipes  # Bring your Paprika collection
@@ -23,8 +32,11 @@ fond plan week --add monday:dinner=chicken-adobo
 fond scoreboard --since 2025-01-01            # What have you cooked most?
 ```
 
-> **Status**: Early development — scaffolding and spikes. See [ROADMAP.md](ROADMAP.md)
-> for the full plan.
+> **Status**: Re-baselined to an **iPhone + Mac alpha** (personal, TestFlight) —
+> see [ADR-024](docs/adr/024-iphone-mac-first-product-direction.md) for the direction and
+> [docs/release-alpha.md](docs/release-alpha.md) for scope, requirements, and the release
+> gate. The CLI exists as an unreleased developer tool; [ROADMAP.md](ROADMAP.md) holds the
+> long-term plan and domain research.
 
 ---
 
@@ -48,29 +60,34 @@ foundation of a family kitchen.
 
 ## Principles
 
-- **Your data, your files.** Recipes live as plain-text `.cook` files you can read,
-  edit, and back up with any tool. SQLite is a derived index — delete it and
-  `fond reindex` rebuilds everything.
-- **Local-first.** Works fully offline. Network access is only for optional URL imports.
-- **No account by default.** First run creates no account and encrypts nothing — your
-  recipes never leave your machine unless you choose to sync. Optional **end-to-end
-  encrypted sync** (planned) protects data *in transit and on the remote*, not your local
-  plaintext working copy. See [What fond protects](docs/book/src/security.md).
+- **Your data, your recipes.** Every recipe keeps its exact Cooklang text. In the alpha, the
+  app's encrypted vault is the working copy and a lossless export gives you a plain `.cook`
+  folder, photos, and your notes and plans at any time.
+- **Local-first.** Works fully offline with no fond account; sync additionally needs an Apple
+  Account. Network access is only for user-initiated URL imports and opt-in sync. No telemetry.
+- **Private by default (alpha goal).** The alpha app encrypts everything you author at rest
+  (SQLCipher, unlocked with Face ID / Touch ID), and opt-in sync sends recipe and activity
+  payloads through your iCloud private database as ciphertext; Apple can still see record
+  counts, sizes, and timing. See [ADR-024](docs/adr/024-iphone-mac-first-product-direction.md).
+  What is protected today is described in [What fond protects](docs/book/src/security.md).
 - **Family-shared.** Designed for a household from day one. Personal notes, ratings,
-  and dietary preferences are per-user; recipes are shared.
+  and dietary preferences are per-user; recipes are shared. The alpha is single-user;
+  household sharing builds on the same schema.
 - **Cooklang-native.** Recipes use the open [Cooklang](https://cooklang.org/) format.
   No proprietary file formats. No lock-in.
-- **CLI-first.** A fast, scriptable command-line tool. Web, iOS, macOS, and Apple Watch
-  interfaces are planned — all built on the same Rust core.
-- **Import everything.** Bring your Paprika collection, clip recipes from NYT Cooking,
-  scrape food blogs. Years of recipes should transfer in minutes.
+- **iPhone + Mac first.** One SwiftUI app over a Rust core. The CLI, web UI, and Apple
+  Watch companion are dormant or developer-only for now.
+- **Import everything.** Bring your Paprika collection, a `.cook` folder, or any recipe
+  site with structured data, and capture subscription recipes (NYT Cooking, Cook's
+  Illustrated) by pasting or photographing them — fond never scrapes those services.
 - **Open source.** MIT licensed. Contributions welcome.
 
 ## Planned Features
 
 - 📝 Recipe management with Cooklang round-trip fidelity
-- 📥 Import from Paprika, schema.org sites, NYT Cooking, Cook's Illustrated
-- 📤 Export to JSON, Paprika, and plain copy
+- 📥 Import from Paprika, schema.org sites, `.cook` folders, and captured text or photos
+- 📤 Lossless export to a `.cook` folder, photos, and JSON
+- 🔐 Encrypted vault on device and end-to-end encrypted iCloud sync between iPhone and Mac (alpha, planned)
 - 🔍 Instant full-text search with tag, cuisine, and time filters
 - ⏱️ Realistic cooking timelines with backward scheduling from serve time
 - 🍳 TUI cook mode with live timers and step-by-step guidance
@@ -80,10 +97,16 @@ foundation of a family kitchen.
 - 👨‍👩‍👧‍👦 Family profiles with dietary preferences and allergen flags
 - 📊 Personal scoreboard — most cooked, highest rated, cooking history
 - ⚖️ Recipe scaling with non-linear ingredient warnings
-- 🌐 Web UI (`fond serve`) for non-CLI household members
-- 📱 Native Apple apps (iOS, iPad, macOS, Apple Watch)
+- 📱 Native iPhone and Mac app (alpha in progress)
+- 💤 Dormant for now: web UI (`fond serve`), voice cook mode, Apple Watch companion,
+  community sharing, self-hosted sync server
 
 ## Architecture
+
+In the alpha app, an encrypted SQLCipher vault per device will be authoritative; search and
+structured rows are rebuildable projections, and sync relays encrypted ops through CloudKit
+([ADR-024](docs/adr/024-iphone-mac-first-product-direction.md)). The CLI developer tool keeps
+its own file-based home:
 
 ```text
 ~/fond/
@@ -103,14 +126,15 @@ foundation of a family kitchen.
 - **CLI**: clap v4 with `--json` for scripting
 - **TUI**: ratatui (cook mode)
 - **Web**: Axum + HTMX (Phase 4)
-- **Native Apple**: UniFFI + SwiftUI (`fond-ffi` + [`apple/`](apple/)) — iOS/macOS read + cook mode
+- **Native Apple**: UniFFI + SwiftUI (`fond-ffi` + [`apple/`](apple/)) — the primary product (alpha)
 - **Architecture**: Cargo workspace — `fond`, `fond-core`, `fond-domain`, `fond-store`,
-  `fond-import`, `fond-scrape`, `fond-timeline`, `fond-web`, `fond-ffi`
+  `fond-import`, `fond-scrape`, `fond-timeline`, `fond-ffi`, plus dormant `fond-web` and `fond-voice`
 
 ## Documentation
 
-- [Product Roadmap](ROADMAP.md) — 9-phase plan from first recipe to moonshots
-- [Architecture Decision Records](docs/adr/) — 11 ADRs covering load-bearing decisions
+- [Alpha scope](docs/release-alpha.md) — what's in the iPhone + Mac alpha and how readiness is judged
+- [Product Roadmap](ROADMAP.md) — long-term plan and domain research
+- [Architecture Decision Records](docs/adr/) — 24 ADRs covering load-bearing decisions
 - [What fond protects](docs/book/src/security.md) — what's encrypted, what isn't, and recovery honesty
 - [Native Apple apps](apple/) — building the SwiftUI app over the UniFFI bridge
 - [Contributing Guide](CONTRIBUTING.md) — development setup and contribution guidelines

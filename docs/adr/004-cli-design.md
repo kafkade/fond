@@ -1,6 +1,7 @@
 # ADR-004: CLI Design — Scriptable Human-First Output
 
 **Status**: Accepted
+**Amended by**: [ADR-024](024-iphone-mac-first-product-direction.md) — the CLI is no longer the primary interface; it is an unreleased developer tool.
 **Date**: 2025-07-13
 **Decision**: Build the CLI with `clap` v4 derive, default to readable table/text output, and provide `--json` as a stable scripting contract across commands.
 

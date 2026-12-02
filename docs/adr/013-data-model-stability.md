@@ -1,6 +1,7 @@
 # ADR-013: Data Model Stability — 1.0 Freeze
 
 **Status**: Accepted
+**Amended by**: [ADR-024](024-iphone-mac-first-product-direction.md) — this freeze governs the CLI's file-based home. The app's vault anchors identity in durable recipe UUIDv7s (slugs become display/export names) and has its own versioned format.
 **Date**: 2026-06-28
 **Decision**: Declare the fond data model **stable** at v1.0.0. The on-disk
 format (`.cook` files + content-addressed photos) and the SQLite overlay schema

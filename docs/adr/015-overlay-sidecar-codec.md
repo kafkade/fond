@@ -1,6 +1,7 @@
 # ADR-015: Authored-overlay sidecar codec (Sync Tier 2)
 
 **Status**: Accepted
+**Amended by**: [ADR-024](024-iphone-mac-first-product-direction.md) — sidecars remain a CLI export/import format and a migration source; the app syncs overlay data as encrypted ops.
 **Date**: 2026-07-01
 **Decision**: Implement ADR-012 Tier 2 by exporting the *authored* overlay slice
 to **per-user, line-oriented JSONL sidecar files** carried over the existing

@@ -1,6 +1,7 @@
 # ADR-020: On-device-first identity & the zero-knowledge account model
 
 **Status**: Proposed
+**Amended by**: [ADR-024](024-iphone-mac-first-product-direction.md) — dormant for the alpha; the app uses a sync key in iCloud Keychain with a recovery kit. Password + Secret Key may wrap it later.
 **Date**: 2026-07-24
 **Decision**: Establish a **local, two-secret keyset** (passphrase + device-generated Secret Key →
 Master Unlock Key → wrapped **household** Vault Key) created **lazily** on first encrypted-export or
