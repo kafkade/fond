@@ -1,4 +1,9 @@
-# 🍳 fond
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="brand/assets/fond-lockup-horizontal-night.svg">
+    <img alt="fond" src="brand/assets/fond-lockup-horizontal-paper.svg" width="300">
+  </picture>
+</h1>
 
 **A local-first personal cooking & recipe management system.**
 
@@ -137,6 +142,7 @@ its own file-based home:
 - [Architecture Decision Records](docs/adr/) — 24 ADRs covering load-bearing decisions
 - [What fond protects](docs/book/src/security.md) — what's encrypted, what isn't, and recovery honesty
 - [Native Apple apps](apple/) — building the SwiftUI app over the UniFFI bridge
+- [Brand guidelines](brand/brand-guidelines.md) — logo, app icon, colours, and lockups
 - [Contributing Guide](CONTRIBUTING.md) — development setup and contribution guidelines
 
 ## License
