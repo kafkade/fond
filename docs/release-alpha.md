@@ -80,7 +80,7 @@ Requirement IDs below are stable; issues and tests reference them.
 
 | ID | Constraint | Acceptance criteria |
 | --- | --- | --- |
-| N-01 | Zero-knowledge transport | CloudKit holds only generic record types, random record names, versioned AEAD envelopes, and encrypted assets; recipe IDs, op kinds, HLCs, and device IDs are inside the ciphertext. Tests reject tampered envelopes and swapped records or assets, and find no plaintext markers in uploads, including deletes. What CloudKit can still observe (counts, timing, sizes) is documented. |
+| N-01 | Zero-knowledge transport | CloudKit holds only generic record types, opaque record names (keyed-PRF names plus the fixed header name `h`, per the metadata exception in [ADR-025](adr/025-sync-protocol-v1.md) §4), versioned AEAD envelopes, and encrypted assets; recipe IDs, op kinds, HLCs, and device IDs are inside the ciphertext. Tests reject tampered envelopes and swapped records or assets, and find no plaintext markers in uploads, including deletes. What CloudKit can still observe (counts, timing, sizes) is documented. |
 | N-02 | No plaintext at rest | No authored content is readable without the key from the vault file and its WAL/journal, temp files, export or upload staging, thumbnails, caches, logs, crash reports, app-switcher snapshots, or notifications; device backups (iCloud Backup, Finder, Time Machine) therefore hold only ciphertext, and because the database key is device-only a restored device recovers through sync (R-18) or a vault snapshot (R-14). The only exemption is an open export written to a destination the owner confirms. Verified on the shipped build by scanning the app container for known plaintext markers. |
 | N-03 | Local-first | Every journey except URL import and sync works in airplane mode and without an Apple Account. |
 | N-04 | Lossless Cooklang | Import → vault → export is byte-identical for untouched recipes across a fixture corpus that includes the owner's library. |
@@ -91,7 +91,7 @@ Requirement IDs below are stable; issues and tests reference them.
 | N-09 | Responsiveness | Lists render and actions complete in < 100 ms with 3,000 recipes, 3,000 photos, and 20,000 activity records on the owner's devices. |
 | N-10 | Accessibility baseline | VoiceOver labels on all controls, Dynamic Type, no meaning by color alone; cook mode usable at arm's length. |
 | N-11 | Distribution readiness | Privacy manifest and required-reason API declarations, export-compliance answers, and the CloudKit production schema are in place before the distribution candidate. |
-| N-12 | Crypto assurance | The sync protocol ADR (envelope, key domains, nonces, enrollment, epochs, checkpoint) and test vectors are reviewed by a second model and the owner before any real library is uploaded; only reviewed AEAD and KDF primitives are used. An external review is required before any public release. |
+| N-12 | Crypto assurance | The sync protocol ADR ([ADR-025](adr/025-sync-protocol-v1.md); envelope, key domains, nonces, enrollment, epochs, checkpoint) and test vectors are reviewed by a second model and the owner before any real library is uploaded; only reviewed AEAD and KDF primitives are used. An external review is required before any public release. |
 | N-13 | Network policy | No telemetry, analytics, or third-party SDKs; the only network calls are user-initiated URL import and opt-in sync; the domain policy applies to the CLI too. |
 
 Platform floor: iOS 26 / macOS 26. Distribution: development and TestFlight internal builds for the owner.
