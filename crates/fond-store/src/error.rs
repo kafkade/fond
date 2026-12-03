@@ -20,6 +20,19 @@ pub enum StoreError {
     /// Encryption/decryption error for the sealed overlay bundle (issue #103).
     #[error("crypto error: {message}")]
     Crypto { message: String },
+
+    /// The key did not open the database: wrong key, or the file is not an
+    /// encrypted fond database.
+    #[error("wrong key, or not an encrypted fond database")]
+    WrongKey,
+
+    /// SQLCipher is not the linked SQLite, so a keyed open is refused.
+    #[error("encryption unavailable: {message}")]
+    EncryptionUnavailable { message: String },
+
+    /// The operation was cancelled before it finished; nothing was committed.
+    #[error("operation cancelled")]
+    Cancelled,
 }
 
 impl From<std::io::Error> for StoreError {

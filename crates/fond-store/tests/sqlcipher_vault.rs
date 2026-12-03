@@ -47,6 +47,14 @@ fn assert_crypto_err(result: Result<FondDb, StoreError>) {
     }
 }
 
+fn assert_wrong_key(result: Result<FondDb, StoreError>) {
+    match result {
+        Err(StoreError::WrongKey) => {}
+        Err(other) => panic!("expected WrongKey, got {other}"),
+        Ok(_) => panic!("expected the open to fail"),
+    }
+}
+
 #[test]
 fn engine_is_sqlcipher_on_the_shipped_provider() {
     let info = probe_engine().unwrap();
@@ -154,7 +162,7 @@ fn wrong_key_fails_cleanly_and_leaves_the_file_untouched() {
     }
     let before = std::fs::read(&path).unwrap();
 
-    assert_crypto_err(FondDb::open_keyed(&path, &key(2)));
+    assert_wrong_key(FondDb::open_keyed(&path, &key(2)));
 
     assert_eq!(std::fs::read(&path).unwrap(), before);
     assert_eq!(
@@ -183,7 +191,7 @@ fn wrong_key_does_not_checkpoint_a_pending_wal() {
     let wal_before = std::fs::read(wal_path(&crashed)).unwrap();
     assert!(!wal_before.is_empty());
 
-    assert_crypto_err(FondDb::open_keyed(&crashed, &key(9)));
+    assert_wrong_key(FondDb::open_keyed(&crashed, &key(9)));
 
     assert_eq!(std::fs::read(&crashed).unwrap(), db_before);
     assert_eq!(std::fs::read(wal_path(&crashed)).unwrap(), wal_before);
@@ -218,7 +226,7 @@ fn a_plaintext_database_is_not_opened_as_a_vault() {
     }
     let before = std::fs::read(&path).unwrap();
 
-    assert_crypto_err(FondDb::open_keyed(&path, &key(4)));
+    assert_wrong_key(FondDb::open_keyed(&path, &key(4)));
 
     assert_eq!(std::fs::read(&path).unwrap(), before);
 }

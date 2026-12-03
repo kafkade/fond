@@ -45,6 +45,34 @@ pub enum FondError {
     /// clobber another recipe).
     #[error("a recipe already exists with slug: {slug}")]
     AlreadyExists { slug: String },
+
+    /// The key did not open the library: wrong key, or not an encrypted fond
+    /// database.
+    #[error("wrong key, or not an encrypted fond database")]
+    WrongKey,
+
+    /// This build cannot open encrypted libraries (SQLCipher is not linked).
+    #[error("encryption unavailable: {message}")]
+    EncryptionUnavailable { message: String },
+
+    /// The library handle is closed (locked); open a new one to continue.
+    #[error("the library is closed")]
+    Closed,
+
+    /// The operation was cancelled because the library was closed; nothing
+    /// was committed.
+    #[error("operation cancelled")]
+    Cancelled,
+
+    /// An earlier operation failed unexpectedly; close the library and open it
+    /// again.
+    #[error("the library handle is unusable after an internal error; close and reopen it")]
+    Poisoned,
+
+    /// An unexpected internal failure (a caught panic). Never carries recipe
+    /// content.
+    #[error("internal error: {message}")]
+    Internal { message: String },
 }
 
 impl From<StoreError> for FondError {
@@ -61,6 +89,11 @@ impl From<StoreError> for FondError {
             StoreError::Crypto { message } => FondError::InvalidArgument {
                 message: format!("crypto error: {message}"),
             },
+            StoreError::WrongKey => FondError::WrongKey,
+            StoreError::EncryptionUnavailable { message } => {
+                FondError::EncryptionUnavailable { message }
+            }
+            StoreError::Cancelled => FondError::Cancelled,
         }
     }
 }
