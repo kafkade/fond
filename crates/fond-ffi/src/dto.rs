@@ -10,11 +10,35 @@ use fond_core::scale::{ScaledIngredient, ScaledRecipe, ScalingWarning};
 use fond_domain::{
     Block, BlockKind, Cookware, Recipe, RecipeFilter, RecipeIngredient, SectionedBlock, Step, Timer,
 };
-use fond_store::{RecipeSummary, SearchResult, TagCount};
+use fond_store::{CipherInfo, RecipeSummary, SearchResult, TagCount};
 use fond_timeline::{
     DurationSource, ScheduledNode, ScheduledTimeline, StepDuration, TaskType, Timeline,
     TimelineNode,
 };
+
+/// The SQLite library linked into the process (see [`crate::storage_engine`]).
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct StorageEngineDto {
+    /// `sqlite_version()` of the linked library.
+    pub sqlite_version: String,
+    /// SQLCipher version, or `None` when plain SQLite is linked.
+    pub cipher_version: Option<String>,
+    /// SQLCipher crypto provider (`commoncrypto` on Apple builds).
+    pub cipher_provider: Option<String>,
+    /// Version string reported by the crypto provider.
+    pub cipher_provider_version: Option<String>,
+}
+
+impl From<CipherInfo> for StorageEngineDto {
+    fn from(info: CipherInfo) -> Self {
+        Self {
+            sqlite_version: info.sqlite_version,
+            cipher_version: info.cipher_version,
+            cipher_provider: info.cipher_provider,
+            cipher_provider_version: info.cipher_provider_version,
+        }
+    }
+}
 
 /// A recipe file that failed to parse during reindexing.
 #[derive(Debug, Clone, uniffi::Record)]

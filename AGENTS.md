@@ -1,4 +1,4 @@
-# Copilot Instructions for fond
+# Agent instructions for fond
 
 ## Project Overview
 
@@ -90,6 +90,7 @@ Later additions (not yet scaffolded):
 
 - Alpha scope (wins on scope): `docs/release-alpha.md`
 - Alpha product direction: `docs/adr/024-iphone-mac-first-product-direction.md`
+- Sync protocol (byte-exact; changes must update `test-vectors/sync-v1/` and pass `cargo test -p fond-store --test sync_v1_vectors`): `docs/adr/025-sync-protocol-v1.md`
 - Full product roadmap and domain research: `ROADMAP.md`
 - Architecture Decision Records: `docs/adr/`
 - CLI command reference: see ADR-004 (`docs/adr/004-cli-design.md`)

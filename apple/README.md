@@ -119,7 +119,8 @@ arrow-key navigation and trackpad hover; ⌘R starts cook mode from a recipe.
 ```text
 apple/
   build-xcframework.sh   Build Swift bindings + Fond.xcframework from fond-ffi
-  FondKit/               Swift package wrapping the bindings + framework
+  scripts/               SQLCipher build env, linkage check, photo-blob probe
+  FondKit/               Swift package wrapping the bindings + framework (+ tests)
   FondApp/               Multiplatform SwiftUI app (iOS + macOS) — project.yml
   FondWatch/             watchOS companion app (active timers & alerts)
   FondWatchWidget/       watchOS "Next up" complication / Smart Stack widget
@@ -135,7 +136,7 @@ recreate them with the steps below.
 ## Prerequisites
 
 - Rust toolchain (`rustup`)
-- Xcode 15+ (`xcodebuild`, `lipo`)
+- Xcode 26+ (`xcodebuild`, `lipo`, `nm`)
 - [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`)
 
 ## Build & run
@@ -144,6 +145,9 @@ recreate them with the steps below.
 # 1. Build the Rust core into a Swift-ready xcframework + bindings.
 #    (Adds the Apple Rust targets and builds release libs for each.)
 ./apple/build-xcframework.sh
+
+# Optional: prove the package links SQLCipher on CommonCrypto.
+(cd apple/FondKit && xcodebuild -scheme FondKit -destination 'platform=macOS' test)
 
 # 2. Generate the Xcode project for the app.
 cd apple/FondApp
@@ -163,6 +167,29 @@ app for the iOS destination). Start cook mode on the phone and the same timers,
 a haptic alert. The `FondWatch`/`FondWatchWidget` targets don't link the
 xcframework, but the shared project still resolves the `FondKit` package, so run
 `build-xcframework.sh` first regardless.
+
+### SQLCipher
+
+`build-xcframework.sh` builds the Rust core with the `sqlcipher` feature: a bundled
+SQLCipher whose crypto provider is Apple's **CommonCrypto**, so no OpenSSL is built
+or linked and the app never uses the system `libsqlite3`. Consumers link the
+`Security` and `CoreFoundation` frameworks (FondKit's `Package.swift` does).
+
+- The script sources `scripts/sqlcipher-env.sh`. libsqlite3-sys links OpenSSL
+  instead of CommonCrypto when `OPENSSL_DIR` is set, or both `OPENSSL_LIB_DIR` and
+  `OPENSSL_INCLUDE_DIR` are (also in target-prefixed form), and changing those does
+  not trigger a rebuild. `LIBSQLITE3_SYS_USE_PKG_CONFIG` would skip the bundled
+  build and `LIBSQLITE3_FLAGS` changes compile flags. The file unsets all of them.
+  Source it before any `--features sqlcipher` cargo command on a Mac, and run
+  `cargo clean -p libsqlite3-sys` if a cached build picked up OpenSSL.
+- Every slice is checked by `scripts/check-sqlcipher-linkage.sh` (SQLite and the
+  CommonCrypto provider defined in the archive, no OpenSSL symbols).
+- `FondKit`'s test calls `storageEngine()` and expects provider `commoncrypto`.
+- The libraries target iOS 17 / macOS 14 to match the current app; override with
+  `IOS_MIN` / `MACOS_MIN` (the alpha target raises both to 26.0).
+- The app still opens its plaintext legacy index through `FondClient`; the encrypted
+  vault arrives with #175 and #177. Results and measurements:
+  [docs/spikes/005-sqlcipher-xcframework.md](../docs/spikes/005-sqlcipher-xcframework.md).
 
 On first launch the app copies the bundled `SampleData/recipes/*.cook` into its
 Application Support directory and calls `FondClient.reindex()` to (re)build the

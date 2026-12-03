@@ -5,6 +5,7 @@
 //! from those files. The database is disposable; the files are sacred.
 
 pub mod backup;
+mod cipher;
 mod cook_log;
 pub mod crypto;
 mod db;
@@ -24,6 +25,7 @@ mod scoreboard;
 mod user;
 mod write;
 
+pub use cipher::{CipherInfo, DB_KEY_LEN, DbKey, cipher_version, ensure_sqlcipher, probe_engine};
 pub use cook_log::*;
 pub use db::*;
 pub use error::*;

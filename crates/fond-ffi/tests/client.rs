@@ -536,3 +536,18 @@ fn preview_ingredients_parses_inline_markup() {
     assert!(names.contains(&"milk"));
     assert!(names.contains(&"salt"));
 }
+
+#[test]
+fn storage_engine_reports_the_linked_sqlite() {
+    let engine = fond_ffi::storage_engine().unwrap();
+    assert!(!engine.sqlite_version.is_empty());
+    if cfg!(feature = "sqlcipher") {
+        assert!(engine.cipher_version.is_some());
+        if cfg!(target_vendor = "apple") {
+            assert_eq!(engine.cipher_provider.as_deref(), Some("commoncrypto"));
+        }
+    } else {
+        assert_eq!(engine.cipher_version, None);
+        assert_eq!(engine.cipher_provider, None);
+    }
+}

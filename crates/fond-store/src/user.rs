@@ -480,8 +480,7 @@ mod tests {
     use super::*;
 
     fn setup_db() -> FondDb {
-        let db = FondDb::open_memory().unwrap();
-        db
+        FondDb::open_memory().unwrap()
     }
 
     fn insert_recipe_with_ingredients(db: &FondDb, slug: &str, ingredients: &[&str]) -> i64 {

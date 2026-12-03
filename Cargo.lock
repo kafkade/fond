@@ -1402,6 +1402,7 @@ dependencies = [
  "cooklang",
  "directories",
  "fond-domain",
+ "libc",
  "refinery",
  "rusqlite",
  "serde",

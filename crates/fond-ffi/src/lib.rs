@@ -20,4 +20,14 @@ pub use client::FondClient;
 pub use dto::*;
 pub use error::FondError;
 
+/// Report the SQLite library linked into this binary.
+///
+/// A diagnostic for apps and tests: an Apple build must report a SQLCipher
+/// version and the `commoncrypto` provider. It opens a scratch in-memory
+/// database only; it never touches a data directory.
+#[uniffi::export]
+pub fn storage_engine() -> Result<StorageEngineDto, FondError> {
+    Ok(fond_store::probe_engine()?.into())
+}
+
 uniffi::setup_scaffolding!();

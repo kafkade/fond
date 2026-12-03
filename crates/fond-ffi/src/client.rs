@@ -32,6 +32,9 @@ pub struct FondClient {
 impl FondClient {
     /// Open the fond database under `data_dir`, creating and migrating it if
     /// necessary.
+    ///
+    /// This is the legacy **plaintext** index used by today's app; it is not
+    /// the encrypted vault. Keyed open and close arrive with #175.
     #[uniffi::constructor]
     pub fn new(data_dir: String) -> Result<Arc<Self>, FondError> {
         let data_dir = PathBuf::from(data_dir);

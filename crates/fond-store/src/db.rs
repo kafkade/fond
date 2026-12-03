@@ -1,7 +1,8 @@
 use std::path::Path;
 
 use refinery::embed_migrations;
-use rusqlite::Connection;
+use rusqlite::config::DbConfig;
+use rusqlite::{Connection, OpenFlags};
 
 embed_migrations!("migrations");
 
@@ -20,6 +21,50 @@ impl FondDb {
         let mut conn = Connection::open(path).map_err(|e| crate::StoreError::Database {
             message: format!("failed to open database: {e}"),
         })?;
+        Self::init(&mut conn)?;
+        Ok(Self { conn })
+    }
+
+    /// Open (or create) a SQLCipher-encrypted database file with a raw key and
+    /// run migrations.
+    ///
+    /// Fails without creating the file when the linked SQLite is not SQLCipher
+    /// or `path` is not a plain file path (URI, `:memory:`). Fails before
+    /// migrations when the key is wrong or the file is a plaintext database;
+    /// there is no plaintext fallback. When the key is rejected, closing the
+    /// connection does not checkpoint a pending WAL into the database; SQLite
+    /// may still update the WAL's shared-memory index (`-shm`) or recover a hot
+    /// rollback journal, which restores the pre-crash bytes. Temporary tables
+    /// and indices are kept in memory.
+    pub fn open_keyed(path: &Path, key: &crate::DbKey) -> Result<Self, crate::StoreError> {
+        crate::cipher::ensure_vault_path(path)?;
+        // Check the engine before touching `path`, so plain SQLite creates
+        // nothing on disk.
+        let probe = Connection::open_in_memory()?;
+        crate::cipher::ensure_sqlcipher(&probe)?;
+        drop(probe);
+
+        let flags = OpenFlags::SQLITE_OPEN_READ_WRITE
+            | OpenFlags::SQLITE_OPEN_CREATE
+            | OpenFlags::SQLITE_OPEN_NO_MUTEX
+            | OpenFlags::SQLITE_OPEN_PRIVATE_CACHE;
+        let mut conn =
+            Connection::open_with_flags(path, flags).map_err(|e| crate::StoreError::Database {
+                message: format!("failed to open database: {e}"),
+            })?;
+        // Until the key is proven, closing must not checkpoint a pending WAL
+        // into the database file.
+        conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)?;
+        crate::cipher::apply_key(&conn, key)?;
+        conn.pragma_update(None, "temp_store", "MEMORY")
+            .map_err(|e| crate::StoreError::Database {
+                message: format!("failed to set temp_store: {e}"),
+            })?;
+        conn.query_row("SELECT count(*) FROM sqlite_master", [], |_| Ok(()))
+            .map_err(|_| crate::StoreError::Crypto {
+                message: "wrong key, or not an encrypted fond database".into(),
+            })?;
+        conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, false)?;
         Self::init(&mut conn)?;
         Ok(Self { conn })
     }

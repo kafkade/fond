@@ -38,17 +38,68 @@ jobs:
       - run: cargo clippy --workspace -- -D warnings
       - run: cargo test --workspace
 
+  # SQLCipher on Apple's CommonCrypto (#171, ADR-024 D-04): the linkage the app
+  # ships. Runs on macos-26 so the toolchain is Xcode 26. Proves the keyed-open
+  # tests, the XCFramework slices (scripts/check-sqlcipher-linkage.sh), and that
+  # a FondKit consumer on macOS and the iOS Simulator runs SQLCipher with the
+  # commoncrypto provider and no system libsqlite3. Gated through `CI` below;
+  # the required context name is unchanged, so kafkade/github-infra needs no
+  # update.
+  sqlcipher:
+    name: SQLCipher (Apple, CommonCrypto)
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: sqlcipher
+      - name: Require Xcode 26
+        run: |
+          xcodebuild -version
+          xcodebuild -version | head -1 | grep -Eq '^Xcode 26\.'
+      - name: Clippy and tests with SQLCipher
+        run: |
+          source apple/scripts/sqlcipher-env.sh
+          cargo clippy -p fond-store -p fond-ffi --features sqlcipher --all-targets -- -D warnings
+          cargo test -p fond-store -p fond-ffi --features sqlcipher
+      - name: Build Fond.xcframework (SQLCipher, linkage checked)
+        run: ARCHS=arm64 apple/build-xcframework.sh
+      - name: FondKit tests on macOS and the iOS Simulator
+        working-directory: apple/FondKit
+        run: |
+          xcodebuild -scheme FondKit -destination 'platform=macOS' \
+            -derivedDataPath "${RUNNER_TEMP}/dd" test
+          xcodebuild -scheme FondKit -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
+            -derivedDataPath "${RUNNER_TEMP}/dd" test
+      - name: Test binaries define SQLite and load no libsqlite3
+        run: |
+          for bin in "${RUNNER_TEMP}"/dd/Build/Products/Debug/FondKitTests.xctest/Contents/MacOS/FondKitTests \
+                     "${RUNNER_TEMP}"/dd/Build/Products/Debug-iphonesimulator/FondKitTests.xctest/FondKitTests; do
+            echo "$bin"
+            otool -L "$bin" > "${RUNNER_TEMP}/libs.txt"
+            if grep -i sqlite "${RUNNER_TEMP}/libs.txt"; then echo "links a system SQLite"; exit 1; fi
+            grep -q Security.framework "${RUNNER_TEMP}/libs.txt"
+            nm -m "$bin" > "${RUNNER_TEMP}/syms.txt"
+            grep -Eq '\(__TEXT,__text\) external _sqlite3_open_v2$' "${RUNNER_TEMP}/syms.txt"
+            grep -Eq '\(__TEXT,__text\) external _sqlcipher_cc_setup$' "${RUNNER_TEMP}/syms.txt"
+          done
+
   # Summary job that acts as the single required status check.
   # The branch protection in github-infra requires "CI" to pass.
   ci:
     name: CI
     runs-on: ubuntu-latest
     if: always()
-    needs: [validate, rust]
+    needs: [validate, rust, sqlcipher]
     steps:
       - name: Check results
         run: |
-          if [[ "${{ needs.validate.result }}" != "success" || "${{ needs.rust.result }}" != "success" ]]; then
+          if [[ "${{ needs.validate.result }}" != "success" || "${{ needs.rust.result }}" != "success" || "${{ needs.sqlcipher.result }}" != "success" ]]; then
             echo "One or more jobs failed"
             exit 1
           fi

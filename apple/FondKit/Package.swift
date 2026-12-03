@@ -18,10 +18,21 @@ let package = Package(
         // The compiled Rust core + C headers + module map for every Apple slice.
         .binaryTarget(name: "FondFFI", path: "xcframework/Fond.xcframework"),
         // The generated Swift bindings plus small SwiftUI conveniences.
+        // SQLCipher in the static library uses CommonCrypto, which needs the
+        // Security and CoreFoundation frameworks. Never link libsqlite3.
         .target(
             name: "FondKit",
             dependencies: ["FondFFI"],
-            path: "Sources/FondKit"
+            path: "Sources/FondKit",
+            linkerSettings: [
+                .linkedFramework("Security"),
+                .linkedFramework("CoreFoundation"),
+            ]
+        ),
+        .testTarget(
+            name: "FondKitTests",
+            dependencies: ["FondKit"],
+            path: "Tests/FondKitTests"
         ),
     ]
 )
