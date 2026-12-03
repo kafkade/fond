@@ -1,20 +1,40 @@
 name: FondApp
 options:
-  bundleIdPrefix: dev.kafkade.fond
+  bundleIdPrefix: com.kafkade
   createIntermediateGroups: true
   deploymentTarget:
-    iOS: "17.0"
-    macOS: "14.0"
+    iOS: "26.0"
+    macOS: "26.0"
     watchOS: "10.0"
 
 packages:
   FondKit:
     path: ../FondKit
 
+# Build the Rust core first: ../build-xcframework.sh (FondKit links
+# FondKit/xcframework/Fond.xcframework).
+#
+# Signing: pick a team in Xcode (or set DEVELOPMENT_TEAM on the command line)
+# for signed builds. The team ID, iCloud container, and CloudKit entitlements
+# arrive with #218. Unsigned builds (CODE_SIGNING_ALLOWED=NO, as in CI for
+# iOS) ignore the entitlements; ad-hoc macOS builds pass
+# FOND_MACOS_ENTITLEMENTS=Fond-macOS-AdHoc.entitlements.
+
+settings:
+  base:
+    MARKETING_VERSION: "0.5.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGN_STYLE: Automatic
+    DEVELOPMENT_TEAM: ""
+    SWIFT_VERSION: "5.9"
+    # The Rust core's simulator slice may be arm64 only (CI builds ARCHS=arm64).
+    "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64
+
 targets:
+  # One app for iPhone and Mac (ADR-024 D-03).
   Fond:
     type: application
-    # Single multiplatform target: builds natively for both iOS and macOS.
+    platform: auto
     supportedDestinations: [iOS, macOS]
     sources:
       - path: Sources
@@ -28,39 +48,50 @@ targets:
     dependencies:
       - package: FondKit
         product: FondKit
-      # Embed the watchOS companion app — but only in the iOS build; macOS has
-      # no Watch to carry.
+      # Dormant watchOS companion, embedded only in the iOS build; removed from
+      # the project by #174.
       - target: FondWatch
         embed: true
         destinationFilters: [iOS]
-    entitlements:
-      path: Fond.entitlements
-      properties:
-        # Sandbox + user-selected read/write so the app can read and write the
-        # folder the user picks (issue #104). On iOS the document picker grants a
-        # security-scoped URL; on a signed/sandboxed macOS build this entitlement
-        # is what keeps that access valid. Inert on the unsigned local PoC.
-        com.apple.security.app-sandbox: true
-        com.apple.security.files.user-selected.read-write: true
     settings:
       base:
         PRODUCT_NAME: Fond
-        PRODUCT_BUNDLE_IDENTIFIER: dev.kafkade.fond
-        MARKETING_VERSION: "0.5.0"
-        CURRENT_PROJECT_VERSION: "1"
-        SWIFT_VERSION: "5.9"
+        PRODUCT_BUNDLE_IDENTIFIER: com.kafkade.fond
         GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_CFBundleDisplayName: Fond
+        INFOPLIST_KEY_CFBundleDisplayName: fond
         INFOPLIST_KEY_LSApplicationCategoryType: "public.app-category.food-and-drink"
-        INFOPLIST_KEY_UILaunchScreen_Generation: YES
-        # Local PoC: no signing team required to build/run.
-        CODE_SIGN_STYLE: Automatic
-        CODE_SIGNING_REQUIRED: NO
-        CODE_SIGNING_ALLOWED: NO
+        "INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphone*]": YES
+        "INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphone*]": YES
+        # iOS: Keychain group for the vault key. macOS: App Sandbox, user-selected
+        # files, Keychain group (ad-hoc builds swap in the AdHoc file).
+        "CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]": Fond-iOS.entitlements
+        "CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]": Fond-iOS.entitlements
+        FOND_MACOS_ENTITLEMENTS: Fond-macOS.entitlements
+        "CODE_SIGN_ENTITLEMENTS[sdk=macosx*]": "$(FOND_MACOS_ENTITLEMENTS)"
+        "ENABLE_HARDENED_RUNTIME[sdk=macosx*]": YES
 
-  # watchOS companion app: a thin timer/alert/control surface. It does NOT link
-  # FondKit / the Rust core — it renders the relayed CookSessionPayload it
-  # receives from the phone over WatchConnectivity (ADR-011 / issue #75).
+  # App-level unit tests, hosted in the app.
+  FondTests:
+    type: bundle.unit-test
+    platform: auto
+    supportedDestinations: [iOS, macOS]
+    sources:
+      - path: Tests/FondTests
+    dependencies:
+      - target: Fond
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.kafkade.fond.tests
+        GENERATE_INFOPLIST_FILE: YES
+        # The app executable sits at a different place in the Mac bundle.
+        "TEST_HOST[sdk=macosx*]": "$(BUILT_PRODUCTS_DIR)/Fond.app/Contents/MacOS/Fond"
+        "TEST_HOST[sdk=iphone*]": "$(BUILT_PRODUCTS_DIR)/Fond.app/Fond"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+
+  # Dormant (ADR-024 D-01) watchOS companion app: a thin timer/alert/control
+  # surface. It does NOT link FondKit / the Rust core — it renders the relayed
+  # CookSessionPayload it receives from the phone over WatchConnectivity.
+  # Removed from the project by #174.
   FondWatch:
     type: application
     platform: watchOS
@@ -74,26 +105,20 @@ targets:
     info:
       path: ../FondWatch/Info.plist
       properties:
-        CFBundleDisplayName: Fond
+        CFBundleDisplayName: fond
         WKApplication: true
-        WKCompanionAppBundleIdentifier: dev.kafkade.fond
+        WKCompanionAppBundleIdentifier: com.kafkade.fond
     entitlements:
       path: ../FondWatch/FondWatch.entitlements
       properties:
         com.apple.security.application-groups:
-          - group.dev.kafkade.fond
+          - group.com.kafkade.fond
     settings:
       base:
         PRODUCT_NAME: Fond
-        PRODUCT_BUNDLE_IDENTIFIER: dev.kafkade.fond.watchkitapp
-        MARKETING_VERSION: "0.5.0"
-        CURRENT_PROJECT_VERSION: "1"
-        SWIFT_VERSION: "5.9"
-        CODE_SIGN_STYLE: Automatic
-        CODE_SIGNING_REQUIRED: NO
-        CODE_SIGNING_ALLOWED: NO
+        PRODUCT_BUNDLE_IDENTIFIER: com.kafkade.fond.watchkitapp
 
-  # watchOS "Next up" complication / Smart Stack widget.
+  # Dormant watchOS "Next up" complication / Smart Stack widget (#174).
   FondWatchWidget:
     type: app-extension
     platform: watchOS
@@ -104,21 +129,29 @@ targets:
     info:
       path: ../FondWatchWidget/Info.plist
       properties:
-        CFBundleDisplayName: Fond Next Up
+        CFBundleDisplayName: fond Next Up
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     entitlements:
       path: ../FondWatchWidget/FondWatchWidget.entitlements
       properties:
         com.apple.security.application-groups:
-          - group.dev.kafkade.fond
+          - group.com.kafkade.fond
     settings:
       base:
         PRODUCT_NAME: FondNextUp
-        PRODUCT_BUNDLE_IDENTIFIER: dev.kafkade.fond.watchkitapp.widget
-        MARKETING_VERSION: "0.5.0"
-        CURRENT_PROJECT_VERSION: "1"
-        SWIFT_VERSION: "5.9"
-        CODE_SIGN_STYLE: Automatic
-        CODE_SIGNING_REQUIRED: NO
-        CODE_SIGNING_ALLOWED: NO
+        PRODUCT_BUNDLE_IDENTIFIER: com.kafkade.fond.watchkitapp.widget
+
+schemes:
+  Fond:
+    build:
+      targets:
+        Fond: all
+    run:
+      config: Debug
+    test:
+      config: Debug
+      gatherCoverageData: false
+      targets:
+        - FondTests
+        - package: FondKit/FondKitTests

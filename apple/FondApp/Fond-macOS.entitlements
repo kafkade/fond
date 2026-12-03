@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>com.apple.security.app-sandbox</key>
+	<true/>
+	<!-- Folders and files the user picks (today's synced-folder library; later
+	     import, backup, and export destinations). -->
+	<key>com.apple.security.files.user-selected.read-write</key>
+	<true/>
+	<!-- Keychain group for the device-local vault key (ADR-024 D-06, #178); the
+	     data-protection keychain on macOS needs it. iCloud/CloudKit are added with #218. -->
+	<key>keychain-access-groups</key>
+	<array>
+		<string>$(AppIdentifierPrefix)com.kafkade.fond</string>
+	</array>
+</dict>
+</plist>

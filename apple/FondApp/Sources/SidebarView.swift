@@ -41,7 +41,7 @@ struct SidebarView: View {
                 }
             }
         }
-        .navigationTitle("Fond")
+        .navigationTitle("fond")
         #if os(iOS)
         .listStyle(.sidebar)
         #endif
