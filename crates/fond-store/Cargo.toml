@@ -8,6 +8,14 @@ license.workspace = true
 repository.workspace = true
 readme = "README.md"
 
+[features]
+# Link a bundled SQLCipher instead of plain SQLite (ADR-024 D-04). On Apple
+# targets the crypto provider is CommonCrypto (Security framework); elsewhere
+# it is the system libcrypto. Off by default: the CLI's file-based home stays on
+# plain SQLite. Apple builds go through apple/scripts/sqlcipher-env.sh so an
+# OPENSSL_* variable cannot switch the provider to OpenSSL.
+sqlcipher = ["rusqlite/bundled-sqlcipher"]
+
 [dependencies]
 fond-domain.workspace = true
 thiserror.workspace = true
@@ -26,3 +34,10 @@ blake3.workspace = true
 
 [dev-dependencies]
 tempfile = "3"
+# Incremental blob I/O and getrusage for examples/photo_blob_probe.rs.
+rusqlite = { workspace = true, features = ["blob"] }
+libc = "0.2"
+
+[[example]]
+name = "photo_blob_probe"
+required-features = ["sqlcipher"]

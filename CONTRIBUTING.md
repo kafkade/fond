@@ -59,7 +59,7 @@ cargo run -p fond -- --help
 
 ## Architecture
 
-See `.github/copilot-instructions.md` for the full architecture overview and `docs/adr/` for Architecture Decision Records.
+See [`AGENTS.md`](AGENTS.md) for the full architecture overview and `docs/adr/` for Architecture Decision Records.
 
 ## License
 

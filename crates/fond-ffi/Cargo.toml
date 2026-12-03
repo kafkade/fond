@@ -23,6 +23,9 @@ required-features = ["bindgen"]
 [features]
 # The bindgen CLI pulls in extra deps, so it is opt-in.
 bindgen = ["uniffi/cli"]
+# Link SQLCipher (CommonCrypto on Apple) instead of plain SQLite. Enabled by
+# apple/build-xcframework.sh; see fond-store's `sqlcipher` feature.
+sqlcipher = ["fond-store/sqlcipher"]
 
 [dependencies]
 fond-domain.workspace = true

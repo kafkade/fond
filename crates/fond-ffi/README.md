@@ -27,10 +27,14 @@ for single-household, low-concurrency use.
 
 See [`apple/build-xcframework.sh`](../../apple/build-xcframework.sh), which:
 
-1. Builds the static libraries for the Apple targets.
+1. Builds the static libraries for the Apple targets with the `sqlcipher`
+   feature (SQLCipher on CommonCrypto) and checks each slice's linkage.
 2. Runs the in-crate `uniffi-bindgen` binary (`--features bindgen`) to emit the
    Swift bindings + C headers + module map.
 3. Assembles `Fond.xcframework` consumed by the `FondKit` Swift package.
+
+`storage_engine()` reports the linked SQLite, SQLCipher version, and crypto
+provider; Apple builds must report `commoncrypto`.
 
 ## Scope
 
