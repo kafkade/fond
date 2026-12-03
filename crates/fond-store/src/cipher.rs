@@ -85,7 +85,7 @@ pub fn cipher_version(conn: &Connection) -> Result<Option<String>, StoreError> {
 /// database written in plaintext. Plain SQLite returns no row for
 /// `PRAGMA cipher_version`.
 pub fn ensure_sqlcipher(conn: &Connection) -> Result<String, StoreError> {
-    cipher_version(conn)?.ok_or_else(|| StoreError::Crypto {
+    cipher_version(conn)?.ok_or_else(|| StoreError::EncryptionUnavailable {
         message: "SQLCipher is not active (another SQLite library is linked); refusing to open \
                   without encryption"
             .into(),

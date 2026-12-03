@@ -32,6 +32,8 @@ fond-domain.workspace = true
 fond-core.workspace = true
 fond-store.workspace = true
 fond-timeline.workspace = true
+rusqlite.workspace = true
+zeroize.workspace = true
 uniffi = { workspace = true }
 thiserror.workspace = true
 chrono.workspace = true

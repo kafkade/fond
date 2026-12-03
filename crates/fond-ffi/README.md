@@ -16,12 +16,24 @@ The crate exposes a single interface object, [`FondClient`], plus a set of
 plain data-transfer records. Callers never touch internal types, so the FFI
 ABI stays stable across internal refactors.
 
-## Why a `Mutex`
+## Opening, closing, and threading
 
-`FondClient` wraps `Mutex<FondDb>` because `rusqlite::Connection` is `!Send`,
-while UniFFI interface objects are `Arc`-wrapped and must be `Send + Sync`.
-This mirrors the trade-off already made in `fond-web`'s `AppState` and is fine
-for single-household, low-concurrency use.
+- `FondClient::open_encrypted(data_dir, key)` opens or creates the
+  SQLCipher database `<data_dir>/vault.db` with a raw 32-byte key. Rust uses
+  the key once and zeroizes it. A wrong key or a plaintext file returns
+  `WrongKey`, a build without SQLCipher returns `EncryptionUnavailable`, and
+  there is no plaintext fallback. `FondClient::new(data_dir)` opens today's
+  plaintext legacy index (`fond.db`) and fails on an encrypted file.
+- Each client owns one `fond-db` thread that opens the database, runs every
+  call, and closes it. Calls from any thread are queued there. Network work
+  never runs on that thread.
+- `close()` relocks: it cancels in-flight and queued calls (they return
+  `Cancelled` and commit nothing), interrupts a running statement, waits for
+  the thread, and closes the connection. Later calls return `Closed`. Dropping
+  the client closes it too.
+- Panics never cross the FFI. A panic returns `Internal`, without its message,
+  and poisons the client: later calls return `Poisoned` until it is closed and
+  reopened.
 
 ## Generating Swift bindings
 

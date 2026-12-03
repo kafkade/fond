@@ -25,16 +25,42 @@ pub struct ReindexReport {
 /// Only derived tables are touched (recipes, ingredients, steps,
 /// cookware, tags, FTS). Overlay tables (users, etc.) are preserved.
 pub fn reindex(db: &FondDb, recipes_dir: &Path) -> Result<ReindexReport, StoreError> {
+    reindex_cancellable(db, recipes_dir, &|| false)
+}
+
+/// [`reindex`], checking `cancelled` between files and between inserts.
+///
+/// Returns [`StoreError::Cancelled`] as soon as `cancelled` reports `true`;
+/// the rebuild transaction is rolled back, so the previous index is intact.
+pub fn reindex_cancellable(
+    db: &FondDb,
+    recipes_dir: &Path,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<ReindexReport, StoreError> {
     // Phase 1: parse all .cook files (outside transaction)
     let mut parsed = Vec::new();
     let mut errors = Vec::new();
 
     if recipes_dir.exists() {
         for entry in fs::read_dir(recipes_dir)?.flatten() {
+            if cancelled() {
+                return Err(StoreError::Cancelled);
+            }
             let path = entry.path();
             if path.extension().and_then(|e| e.to_str()) == Some("cook") {
-                let file_name = path.file_name().unwrap().to_str().unwrap().to_string();
-                let file_stem = path.file_stem().unwrap().to_str().unwrap().to_string();
+                let (Some(file_name), Some(file_stem)) = (
+                    path.file_name().and_then(|n| n.to_str()),
+                    path.file_stem().and_then(|n| n.to_str()),
+                ) else {
+                    errors.push((
+                        path.file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_default(),
+                        "file name is not valid UTF-8".to_string(),
+                    ));
+                    continue;
+                };
+                let (file_name, file_stem) = (file_name.to_string(), file_stem.to_string());
                 match fs::read_to_string(&path) {
                     Ok(content) => {
                         let hash = content_hash(&content);
@@ -83,6 +109,9 @@ pub fn reindex(db: &FondDb, recipes_dir: &Path) -> Result<ReindexReport, StoreEr
     // We can't use RecipeRepository directly since it needs &FondDb,
     // so we inline the insert logic here using the transaction.
     for (file_path, recipe, hash) in &parsed {
+        if cancelled() {
+            return Err(StoreError::Cancelled);
+        }
         insert_recipe_in_tx(&tx, file_path, recipe, hash)?;
     }
 

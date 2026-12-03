@@ -15,6 +15,7 @@
 mod client;
 mod dto;
 mod error;
+mod handle;
 
 pub use client::FondClient;
 pub use dto::*;

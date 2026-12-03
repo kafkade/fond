@@ -37,7 +37,7 @@ pub use nutrition::*;
 pub use pantry::*;
 pub use paths::*;
 pub use rating::*;
-pub use reindex::{ReindexReport, reindex};
+pub use reindex::{ReindexReport, reindex, reindex_cancellable};
 pub use repo::*;
 pub use scoreboard::*;
 pub use user::*;

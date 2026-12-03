@@ -10,7 +10,9 @@ fn keyed_open_refuses_plain_sqlite() {
     let path = dir.path().join("vault.db");
 
     match FondDb::open_keyed(&path, &DbKey::from_bytes([9; 32])) {
-        Err(StoreError::Crypto { message }) => assert!(message.contains("SQLCipher is not active")),
+        Err(StoreError::EncryptionUnavailable { message }) => {
+            assert!(message.contains("SQLCipher is not active"))
+        }
         Err(other) => panic!("expected the SQLCipher guard, got {other}"),
         Ok(_) => panic!("plain SQLite must not open a keyed vault"),
     }

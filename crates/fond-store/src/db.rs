@@ -61,9 +61,7 @@ impl FondDb {
                 message: format!("failed to set temp_store: {e}"),
             })?;
         conn.query_row("SELECT count(*) FROM sqlite_master", [], |_| Ok(()))
-            .map_err(|_| crate::StoreError::Crypto {
-                message: "wrong key, or not an encrypted fond database".into(),
-            })?;
+            .map_err(|_| crate::StoreError::WrongKey)?;
         conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, false)?;
         Self::init(&mut conn)?;
         Ok(Self { conn })
