@@ -20,7 +20,7 @@ final class RecipesFolderWatcher {
     private var fileDescriptor: CInt = -1
     private var source: DispatchSourceFileSystemObject?
     private var pending: DispatchWorkItem?
-    private let queue = DispatchQueue(label: "dev.kafkade.fond.recipes-watcher")
+    private let queue = DispatchQueue(label: "com.kafkade.fond.recipes-watcher")
 
     /// - Parameters:
     ///   - directory: the `recipes/` directory to observe.

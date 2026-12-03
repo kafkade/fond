@@ -2,11 +2,11 @@
 
 > **Re-baseline (2026-12-01):** this app is now fond's primary product — see
 > [ADR-024](../docs/adr/024-iphone-mac-first-product-direction.md) and the alpha scope in
-> [docs/release-alpha.md](../docs/release-alpha.md). Planned changes: one target with bundle ID
-> `com.kafkade.fond` on iOS 26 / macOS 26, an encrypted SQLCipher vault replacing the plaintext
-> sample and synced-folder libraries (with a guided migration), opt-in end-to-end encrypted
-> CloudKit sync, and the watchOS companion and widget becoming dormant. This README describes the
-> app as it is today.
+> [docs/release-alpha.md](../docs/release-alpha.md). Done: one multiplatform target with bundle ID
+> `com.kafkade.fond` on iOS 26 / macOS 26, with app tests in CI (#173). Planned: an encrypted
+> SQLCipher vault replacing the plaintext sample and synced-folder libraries (with a guided
+> migration), opt-in end-to-end encrypted CloudKit sync, and the watchOS companion and widget
+> becoming dormant. This README describes the app as it is today.
 
 This directory holds fond's Apple-platform front-ends. They are **skins over the
 Rust core** — all recipe logic (parsing, search, scaling, cooking timelines)
@@ -95,7 +95,7 @@ On the wrist you get:
 - **Start / pause / +1 min / cancel / advance / end** controls that send messages
   back to the phone, which mutates the authoritative session and re-broadcasts.
 
-The App Group (`group.dev.kafkade.fond`) shares the latest snapshot from the
+The App Group (`group.com.kafkade.fond`) shares the latest snapshot from the
 Watch app to its widget; on unsigned local PoC builds the group container isn't
 provisioned, so the widget reads whatever the app last wrote within its own
 sandbox — fully wired for a signed build.
@@ -121,7 +121,8 @@ apple/
   build-xcframework.sh   Build Swift bindings + Fond.xcframework from fond-ffi
   scripts/               SQLCipher build env, linkage check, photo-blob probe
   FondKit/               Swift package wrapping the bindings + framework (+ tests)
-  FondApp/               Multiplatform SwiftUI app (iOS + macOS) — project.yml
+  FondApp/               Multiplatform SwiftUI app (iOS + macOS) — project.yml,
+                         entitlements, and Tests/FondTests (hosted app tests)
   FondWatch/             watchOS companion app (active timers & alerts)
   FondWatchWidget/       watchOS "Next up" complication / Smart Stack widget
   Shared/                Plain Codable relay payload shared by app + watch + widget
@@ -131,7 +132,9 @@ apple/
 Generated artifacts (`FondKit/xcframework/`, `FondKit/Sources/FondKit/fond_ffi.swift`,
 `FondApp/FondApp.xcodeproj`, `SampleData/fond.db`, and the `FondWatch*/Info.plist`
 and `*.entitlements` files XcodeGen generates from `project.yml`) are git-ignored —
-recreate them with the steps below.
+recreate them with the steps below. The app's own entitlements
+(`FondApp/Fond-iOS.entitlements`, `Fond-macOS.entitlements`,
+`Fond-macOS-AdHoc.entitlements`) are committed.
 
 ## Prerequisites
 
@@ -155,10 +158,23 @@ xcodegen generate
 
 # 3. Build / run.
 open FondApp.xcodeproj          # then ⌘R, choosing the My Mac or a Simulator
-# …or headless:
+
+# 4. Test (app tests + FondKit tests), as CI does. iOS runs unsigned; macOS is
+#    ad-hoc signed with the sandbox-only entitlements.
 xcodebuild -project FondApp.xcodeproj -scheme Fond \
-  -destination 'platform=macOS' build
+  -destination 'platform=iOS Simulator,name=iPhone 17 Pro' test CODE_SIGNING_ALLOWED=NO
+xcodebuild -project FondApp.xcodeproj -scheme Fond -destination 'platform=macOS' test \
+  CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= \
+  FOND_MACOS_ENTITLEMENTS=Fond-macOS-AdHoc.entitlements
 ```
+
+**Target and signing.** One `Fond` target builds for iPhone and Mac: bundle ID
+`com.kafkade.fond`, display name "fond", iOS 26 / macOS 26. The macOS build is
+sandboxed with user-selected file access, and both platforms carry a Keychain
+group (`$(AppIdentifierPrefix)com.kafkade.fond`) for the vault key. To run on a
+device or a signed Mac build, pick your team in Xcode (no team ID is committed).
+Without a team, build macOS with the ad-hoc override above. The iCloud container
+and CloudKit entitlements arrive with #218.
 
 To run the **watchOS companion**, pick the `FondWatch` scheme with a paired
 iPhone + Apple Watch simulator (the watch app is embedded in the iOS `Fond`
@@ -184,11 +200,13 @@ or linked and the app never uses the system `libsqlite3`. Consumers link the
   `cargo clean -p libsqlite3-sys` if a cached build picked up OpenSSL.
 - Every slice is checked by `scripts/check-sqlcipher-linkage.sh` (SQLite and the
   CommonCrypto provider defined in the archive, no OpenSSL symbols).
-- `FondKit`'s test calls `storageEngine()` and expects provider `commoncrypto`.
-- The libraries target iOS 17 / macOS 14 to match the current app; override with
-  `IOS_MIN` / `MACOS_MIN` (the alpha target raises both to 26.0).
+- `FondKit`'s test and the app's `FondTests` call `storageEngine()` and expect
+  provider `commoncrypto`. CI also checks that the app binaries define SQLite
+  themselves and load no `libsqlite3`.
+- The libraries target iOS 26 / macOS 26 like the app; override with
+  `IOS_MIN` / `MACOS_MIN`.
 - The app still opens its plaintext legacy index through `FondClient`; the encrypted
-  vault arrives with #175 and #177. Results and measurements:
+  vault (`FondClient.openEncrypted`, #175) is wired into the app with #177 and #178. Results and measurements:
   [docs/spikes/005-sqlcipher-xcframework.md](../docs/spikes/005-sqlcipher-xcframework.md).
 
 On first launch the app copies the bundled `SampleData/recipes/*.cook` into its

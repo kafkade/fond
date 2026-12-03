@@ -24,8 +24,8 @@ TARGET_DIR="${CARGO_TARGET_DIR:-${REPO_ROOT}/target}"
 
 # shellcheck source=SCRIPTDIR/sqlcipher-env.sh
 source "${SCRIPT_DIR}/sqlcipher-env.sh"
-export IPHONEOS_DEPLOYMENT_TARGET="${IOS_MIN:-17.0}"
-export MACOSX_DEPLOYMENT_TARGET="${MACOS_MIN:-14.0}"
+export IPHONEOS_DEPLOYMENT_TARGET="${IOS_MIN:-26.0}"
+export MACOSX_DEPLOYMENT_TARGET="${MACOS_MIN:-26.0}"
 
 udid=""
 work="$(mktemp -d "${TMPDIR:-/tmp}/fond-photo-probe.XXXXXX")"

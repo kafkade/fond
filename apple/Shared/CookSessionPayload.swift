@@ -14,7 +14,7 @@ public enum FondWatchLink {
     /// App Group container shared by the app targets and the widget extension.
     /// Declared in each target's entitlements; used to hand the widget the
     /// latest session snapshot.
-    public static let appGroup = "group.dev.kafkade.fond"
+    public static let appGroup = "group.com.kafkade.fond"
 
     /// Key under which the encoded `CookSessionPayload` travels in a WCSession
     /// application context.

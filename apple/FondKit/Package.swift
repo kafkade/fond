@@ -7,9 +7,10 @@ import PackageDescription
 // building anything that depends on this package.
 let package = Package(
     name: "FondKit",
+    // ADR-024 D-03: iOS 26 / macOS 26.
     platforms: [
-        .iOS(.v17),
-        .macOS(.v14),
+        .iOS("26.0"),
+        .macOS("26.0"),
     ],
     products: [
         .library(name: "FondKit", targets: ["FondKit"]),

@@ -110,7 +110,7 @@ struct SettingsView: View {
                 }
             }
         } footer: {
-            Text("Point Fond at a folder your devices sync (iCloud Drive or Syncthing). Fond treats it as your recipe home: it reads and writes `.cook` files under a `recipes/` subfolder there, so edits reach the CLI and your other devices.")
+            Text("Point fond at a folder your devices sync (iCloud Drive or Syncthing). fond treats it as your recipe home: it reads and writes `.cook` files under a `recipes/` subfolder there, so edits reach the CLI and your other devices.")
         }
     }
 
@@ -119,7 +119,7 @@ struct SettingsView: View {
             GuidanceRow(
                 systemImage: "arrow.triangle.2.circlepath",
                 title: "Use one shared home",
-                detail: "Point every device — and the CLI — at the same folder (e.g. ~/fond). Fond writes `.cook` files atomically so a sync daemon never sees a half-written file."
+                detail: "Point every device — and the CLI — at the same folder (e.g. ~/fond). fond writes `.cook` files atomically so a sync daemon never sees a half-written file."
             )
             GuidanceRow(
                 systemImage: "externaldrive.badge.xmark",
@@ -129,7 +129,7 @@ struct SettingsView: View {
             GuidanceRow(
                 systemImage: "exclamationmark.arrow.triangle.2.circlepath",
                 title: "Concurrent edits",
-                detail: "Editing the same recipe on two offline devices relies on your file-sync tool’s conflict handling. Fond flags a conflict if a file changed on disk since you opened it."
+                detail: "Editing the same recipe on two offline devices relies on your file-sync tool’s conflict handling. fond flags a conflict if a file changed on disk since you opened it."
             )
         }
     }

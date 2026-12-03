@@ -18,7 +18,7 @@
 #   apple/build-xcframework.sh                  # sqlcipher, arm64 + x86_64
 #   ARCHS=arm64 apple/build-xcframework.sh      # arm64 slices only (CI)
 #   FEATURES="" apple/build-xcframework.sh      # plain SQLite (no linkage check)
-#   IOS_MIN=26.0 MACOS_MIN=26.0 apple/build-xcframework.sh
+#   IOS_MIN=26.0 MACOS_MIN=26.0 apple/build-xcframework.sh   # the defaults
 #
 # Requirements: Rust toolchain, Xcode (xcodebuild/lipo/nm), and the Apple Rust
 # targets (the script adds them for you).
@@ -36,9 +36,9 @@ FEATURES="${FEATURES-sqlcipher}"
 ARCHS="${ARCHS:-arm64 x86_64}"
 # Rust and the C compiler (SQLCipher) must agree on the deployment target, or
 # the link fails (`___chkstk_darwin`) or warns about newer objects. These match
-# FondKit's Package.swift; #173 raises both to 26.0 with the new app target.
-export IPHONEOS_DEPLOYMENT_TARGET="${IOS_MIN:-17.0}"
-export MACOSX_DEPLOYMENT_TARGET="${MACOS_MIN:-14.0}"
+# FondKit's Package.swift and the app target (ADR-024 D-03).
+export IPHONEOS_DEPLOYMENT_TARGET="${IOS_MIN:-26.0}"
+export MACOSX_DEPLOYMENT_TARGET="${MACOS_MIN:-26.0}"
 
 KIT_DIR="${SCRIPT_DIR}/FondKit"
 SWIFT_OUT="${KIT_DIR}/Sources/FondKit"

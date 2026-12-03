@@ -229,11 +229,12 @@ final class AppModel: ObservableObject {
 
     // MARK: - Seeding (sample library only)
 
-    /// Create `~/Library/Application Support/fond/recipes`, copying any bundled
-    /// `.cook` files that aren't there yet (idempotent).
-    static func prepareSampleDataDir() throws -> URL {
+    /// Create `<support>/fond/recipes` (Application Support by default), copying
+    /// any bundled `.cook` files that aren't there yet (idempotent; existing
+    /// files are never overwritten).
+    static func prepareSampleDataDir(in support: URL? = nil, bundle: Bundle = .main) throws -> URL {
         let fm = FileManager.default
-        let support = try fm.url(
+        let support = try support ?? fm.url(
             for: .applicationSupportDirectory,
             in: .userDomainMask,
             appropriateFor: nil,
@@ -243,7 +244,7 @@ final class AppModel: ObservableObject {
         let recipesDir = dataDir.appendingPathComponent("recipes", isDirectory: true)
         try fm.createDirectory(at: recipesDir, withIntermediateDirectories: true)
 
-        if let bundled = Bundle.main.url(forResource: "recipes", withExtension: nil) {
+        if let bundled = bundle.url(forResource: "recipes", withExtension: nil) {
             let files = try fm.contentsOfDirectory(at: bundled, includingPropertiesForKeys: nil)
             for file in files where file.pathExtension == "cook" {
                 let dest = recipesDir.appendingPathComponent(file.lastPathComponent)
