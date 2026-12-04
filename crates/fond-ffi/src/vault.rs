@@ -211,6 +211,19 @@ impl FondVault {
         self.handle.run(|ctx| Ok(ctx.db.is_populated()?))
     }
 
+    /// The owner's sync choice on this device: `None` until they decide.
+    /// Enrollment (#186) starts only after `Some(true)`.
+    pub fn sync_opt_in(&self) -> Result<Option<bool>, FondError> {
+        self.handle.run(|ctx| Ok(ctx.db.sync_opt_in()?))
+    }
+
+    /// Record the owner's sync choice on this device (device-local, never
+    /// synced).
+    pub fn set_sync_opt_in(&self, enabled: bool) -> Result<(), FondError> {
+        self.handle
+            .run(move |ctx| Ok(ctx.db.set_sync_opt_in(enabled)?))
+    }
+
     /// Number of visible recipes.
     pub fn count_recipes(&self) -> Result<u64, FondError> {
         self.handle.run(|ctx| Ok(ctx.db.count_recipes()?))

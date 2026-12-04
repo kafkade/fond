@@ -34,7 +34,7 @@ what is in it, which rows are authoritative, and what later work (#184, #186, #1
 | Provenance | `sources` | Synced import source IDs |
 | People | `users`, `notes`, `ratings`, `cook_logs`, `diets` | Personal rows carry `owner` |
 | Kitchen | `pantry_items`, `grocery_lists`, `grocery_items`, `meal_plans`, `meal_entries` | Household |
-| Device-local | `vault_meta`, `hlc_state`, `photo_thumbnails` | Never synced; thumbnails are regenerable |
+| Device-local | `vault_meta`, `hlc_state`, `photo_thumbnails` | Never synced; thumbnails are regenerable; `vault_meta.sync_opt_in` holds the owner's sync choice (below) |
 | Projection | `proj_recipes`, `proj_ingredients`, `proj_steps`, `proj_cookware`, `proj_tags`, `proj_fts` | Rebuildable; never authored |
 
 Every entity row has `scope` (`household` or `personal`, fixed per kind and enforced by a `CHECK`) and `owner`
@@ -58,6 +58,13 @@ can arrive before its target; local writes still check that a referenced recipe,
   `vault_meta.owner_user`. Opening a vault writes nothing, so an untouched vault is not populated
   (`Vault::is_populated` checks every authored entity table, tombstones included) and can still join a library
   (ADR-025 §7.3). Binding the owner to a joined or restored library's user is #186 / #184.
+
+## Sync choice
+
+`vault_meta.sync_opt_in` is `1` or `0` once the owner decides on this device (onboarding or Settings, #178) and
+absent until then. It is not an op, not authored data (`is_populated` ignores it), and not included in snapshots.
+Enrollment (#186) starts only when it is `1`, so nothing is uploaded before the owner opts in on that device
+(ADR-025 §7.3, R-18).
 
 ## Recipes
 

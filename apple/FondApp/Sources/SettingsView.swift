@@ -10,6 +10,7 @@ import UniformTypeIdentifiers
 /// which grants the app a security-scoped URL; `AppModel` persists it as a
 /// bookmark so the choice survives relaunch.
 struct SettingsView: View {
+    @EnvironmentObject private var vault: VaultController
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
 
@@ -17,8 +18,24 @@ struct SettingsView: View {
     @State private var confirmReset = false
 
     var body: some View {
+        if vault.state == .unlocked {
+            settings
+        } else {
+            // The Mac's Settings window is reachable while locked; it shows
+            // nothing and changes nothing until the vault is unlocked.
+            ContentUnavailableView(
+                "fond is locked",
+                systemImage: "lock.fill",
+                description: Text("Unlock fond to change its settings.")
+            )
+        }
+    }
+
+    private var settings: some View {
         NavigationStack {
             Form {
+                securitySection
+                iCloudSyncSection
                 locationSection
                 syncGuidanceSection
                 if case .failed(let message) = model.state {
@@ -28,7 +45,7 @@ struct SettingsView: View {
                     }
                 }
             }
-            .navigationTitle("Recipe Storage")
+            .navigationTitle("Settings")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
@@ -60,6 +77,37 @@ struct SettingsView: View {
     }
 
     // MARK: - Sections
+
+    private var securitySection: some View {
+        Section {
+            Button {
+                dismiss()
+                vault.lock()
+            } label: {
+                Label("Lock fond", systemImage: "lock.fill")
+            }
+        } header: {
+            Text("Security")
+        } footer: {
+            Text("Your library is encrypted on this device and unlocks with Face ID, Touch ID, or your device passcode. fond locks itself when it leaves the screen (iPhone) or when your Mac locks or sleeps; ⌘L locks it right away.")
+        }
+    }
+
+    private var iCloudSyncSection: some View {
+        Section {
+            Toggle(
+                "Sync When Available",
+                isOn: Binding(
+                    get: { vault.syncOptIn == true },
+                    set: { vault.setSyncOptIn($0) }
+                )
+            )
+        } header: {
+            Text("iCloud Sync")
+        } footer: {
+            Text(SyncCopy.explanation)
+        }
+    }
 
     @ViewBuilder
     private var locationSection: some View {

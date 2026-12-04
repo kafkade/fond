@@ -52,6 +52,8 @@ mod migrations {
 const MIGRATION_TABLE: &str = "vault_schema_history";
 /// Value of `vault_meta.format`.
 const FORMAT: &str = "fond-vault";
+/// `vault_meta` key of the device-local sync choice.
+const SYNC_OPT_IN: &str = "sync_opt_in";
 /// The newest vault format this build reads and writes.
 pub const FORMAT_VERSION: u32 = 1;
 
@@ -151,6 +153,29 @@ impl Vault {
     /// The persisted hybrid logical clock.
     pub fn hlc(&self) -> Result<Hlc, StoreError> {
         hlc::load(&self.conn)
+    }
+
+    /// Whether the owner chose to sync this vault (`None` until they decide).
+    ///
+    /// A device-local setting in `vault_meta`, never an op: it is recorded on
+    /// this device by the owner (onboarding or Settings), and enrollment (#186)
+    /// starts only when it is `Some(true)` (ADR-025 §7.3, R-18).
+    pub fn sync_opt_in(&self) -> Result<Option<bool>, StoreError> {
+        Ok(match meta_get(&self.conn, SYNC_OPT_IN)?.as_deref() {
+            Some("1") => Some(true),
+            Some("0") => Some(false),
+            _ => None,
+        })
+    }
+
+    /// Record the owner's sync choice on this device.
+    pub fn set_sync_opt_in(&self, enabled: bool) -> Result<(), StoreError> {
+        self.conn.execute(
+            "INSERT INTO vault_meta (key, value) VALUES (?1, ?2) \
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            [SYNC_OPT_IN, if enabled { "1" } else { "0" }],
+        )?;
+        Ok(())
     }
 }
 

@@ -1281,3 +1281,18 @@ fn reopening_writes_no_ops() {
         .unwrap();
     assert_eq!(ops, 0);
 }
+
+#[test]
+fn the_sync_choice_is_device_local_and_starts_undecided() {
+    let v = vault();
+    assert_eq!(v.sync_opt_in().unwrap(), None);
+    v.set_sync_opt_in(true).unwrap();
+    assert_eq!(v.sync_opt_in().unwrap(), Some(true));
+    v.set_sync_opt_in(false).unwrap();
+    assert_eq!(v.sync_opt_in().unwrap(), Some(false));
+    assert!(v.outbox().unwrap().is_empty(), "not an op");
+    assert!(!v.is_populated().unwrap(), "not authored data");
+    let before = authored_fingerprint(&v);
+    v.rebuild_projections(&|| false).unwrap();
+    assert_eq!(authored_fingerprint(&v), before);
+}

@@ -60,15 +60,29 @@ final class AppModel: ObservableObject {
     /// Watches the bound folder for external (sync) changes and triggers a reindex.
     private var watcher: RecipesFolderWatcher?
 
-    init() {
-        Task { await bootstrap() }
+    /// Nothing opens until the vault is unlocked (#178): the whole app sits
+    /// behind it. `open()` runs on unlock and `close()` on relock.
+    init() {}
+
+    // MARK: - Open and close (driven by the vault lock)
+
+    /// Open the library after the vault unlocks.
+    func open() {
+        bootstrap()
+    }
+
+    /// Close the library on relock: release the client, the folder watcher,
+    /// and the security scope, and drop loaded recipes from memory.
+    func close() {
+        teardownBinding()
+        state = .loading
     }
 
     // MARK: - Bootstrap
 
     /// Resolve the persisted folder bookmark if present, otherwise fall back to
     /// the seeded sample library, and open the client there.
-    func bootstrap() async {
+    func bootstrap() {
         state = .loading
         do {
             if let folder = try SecurityScopedFolder.resolve(forKey: Self.bookmarkDefaultsKey) {
@@ -163,6 +177,7 @@ final class AppModel: ObservableObject {
     private func teardownBinding() {
         watcher?.stop()
         watcher = nil
+        client?.close()
         client = nil
         recipes = []
         tags = []

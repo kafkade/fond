@@ -3,8 +3,9 @@
 > **Re-baseline (2026-12-01):** this app is now fond's primary product — see
 > [ADR-024](../docs/adr/024-iphone-mac-first-product-direction.md) and the alpha scope in
 > [docs/release-alpha.md](../docs/release-alpha.md). Done: one multiplatform target with bundle ID
-> `com.kafkade.fond` on iOS 26 / macOS 26, with app tests in CI (#173). Planned: an encrypted
-> SQLCipher vault replacing the plaintext sample and synced-folder libraries (with a guided
+> `com.kafkade.fond` on iOS 26 / macOS 26, with app tests in CI (#173); onboarding, an encrypted
+> vault, and Face ID / Touch ID unlock and relock (#178, see [Vault and unlock](#vault-and-unlock)).
+> Planned: moving the plaintext sample and synced-folder libraries into the vault (with a guided
 > migration) and opt-in end-to-end encrypted CloudKit sync. The watchOS companion and widget are
 > dormant (#174). This README describes the app as it is today.
 
@@ -22,6 +23,40 @@ back to the canonical `.cook` files with a lossless Cooklang round-trip) with an
 mode with live kitchen timers). The watchOS companion is dormant (see below). The app can also point at a
 **user-chosen synced folder** so its edits reach the CLI and other devices — see
 [Using the app with a synced folder](#using-the-app-with-a-synced-folder).
+
+## Vault and unlock
+
+The whole app sits behind an encrypted vault (R-01). Nothing opens until it is unlocked, and
+relocking closes everything.
+
+- **First launch** shows onboarding. "Create My Library" generates a random 32-byte key, stores it
+  in the Keychain, and creates `Application Support/Vault/vault.db` (SQLCipher) with it. No Apple
+  Account or network is involved. The next screen asks about iCloud sync. The choice is recorded
+  on this device only, in the vault, and sync starts only after a later update adds it (#186).
+- **The key** is a Keychain item that is not synchronizable, `WhenUnlockedThisDeviceOnly`, and
+  protected by `.userPresence` (Face ID / Touch ID with passcode fallback), in the data-protection
+  keychain on macOS too. Each vault has its own item, named by the random, non-secret
+  `Vault/key-id` file, so creating a new vault never touches an older vault's key. Rust zeroizes
+  its copy after opening and Swift wipes its buffer.
+- **Unlock** asks for Face ID / Touch ID at launch and when the app returns from the background.
+  A cancelled or failed prompt leaves the app locked; there is no plaintext fallback.
+- **Relock**: on iPhone, whenever the app goes to the background; on Mac, when the screen locks,
+  the display or the Mac sleeps, or the user switches away; anywhere with **Lock fond** (⌘L) or
+  Settings. Relock closes the vault (cancelling its work) and the legacy library, and drops loaded
+  recipes. Kitchen timers keep running.
+- **A vault this device can't open** (its key is missing, for example after restoring a device
+  from a backup, since the key is device-only, or the key doesn't match) is never overwritten. The
+  app explains this and offers **Set Aside and Start a New Library**, which moves the vault into
+  `Vault/set-aside-<timestamp>/` and never deletes it or its key.
+- Until migration (#179) and the vault-backed views (#180), unlocking also opens today's legacy
+  library (sample or synced folder) described below.
+
+**Development builds.** The key needs the Keychain group entitlement. Unsigned simulator builds
+(`CODE_SIGNING_ALLOWED=NO`) and ad-hoc Mac builds don't carry it, so creating a library there fails
+with a clear message (`-34018`) and nothing falls back. Run from Xcode with your team selected, and
+on the Simulator enroll Face ID (Features ▸ Face ID ▸ Enrolled) or set a passcode. The app's unit
+tests use an in-memory key store and never touch the Keychain. Checks on physical devices are
+tracked in #218.
 
 ## Using the app with a synced folder
 
@@ -178,12 +213,12 @@ or linked and the app never uses the system `libsqlite3`. Consumers link the
   themselves and load no `libsqlite3`.
 - The libraries target iOS 26 / macOS 26 like the app; override with
   `IOS_MIN` / `MACOS_MIN`.
-- The app still opens its plaintext legacy index through `FondClient`; the encrypted
-  vault (`FondVault.open`, #177; format in [docs/vault-format-v1.md](../docs/vault-format-v1.md)) is
-  wired into the app with #178. Results and measurements:
+- The app opens the encrypted vault (`FondVault.open`, #177; format in
+  [docs/vault-format-v1.md](../docs/vault-format-v1.md)) on unlock (#178), and still serves its
+  views from the plaintext legacy index through `FondClient` until #180. Results and measurements:
   [docs/spikes/005-sqlcipher-xcframework.md](../docs/spikes/005-sqlcipher-xcframework.md).
 
-On first launch the app copies the bundled `SampleData/recipes/*.cook` into its
+After the first unlock the app copies the bundled `SampleData/recipes/*.cook` into its
 Application Support directory and calls `FondClient.reindex()` to (re)build the
 SQLite index — reinforcing that the database is a disposable, rebuildable
 derivative of the `.cook` source files.
