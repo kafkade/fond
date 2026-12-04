@@ -7,7 +7,6 @@ import SwiftUI
 struct FondApp: App {
     @StateObject private var model = AppModel()
     @StateObject private var session = CookSessionModel()
-    @StateObject private var relay = PhoneSessionRelay()
 
     @Environment(\.scenePhase) private var scenePhase
 
@@ -16,7 +15,6 @@ struct FondApp: App {
             RootView()
                 .environmentObject(model)
                 .environmentObject(session)
-                .onAppear { relay.bind(to: session) }
         }
         #if os(macOS)
         .defaultSize(width: 1100, height: 720)

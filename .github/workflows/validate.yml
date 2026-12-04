@@ -6,6 +6,15 @@ on:
   pull_request:
     branches: [main]
 
+env:
+  # The active crates of the iPhone + Mac alpha; must match `default-members` in
+  # Cargo.toml (`--workspace` would ignore default-members, so the set is passed
+  # explicitly). The CLI developer tool and the dormant crates build in the
+  # non-gating `devtool` job.
+  ACTIVE_PACKAGES: >-
+    -p fond-core -p fond-domain -p fond-import -p fond-scrape -p fond-store
+    -p fond-timeline -p fond-ffi
+
 jobs:
   validate:
     name: Validate
@@ -34,9 +43,36 @@ jobs:
         with:
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
-      - run: cargo fmt --check
-      - run: cargo clippy --workspace -- -D warnings
-      - run: cargo test --workspace
+      # Formatting stays workspace-wide, dormant crates included.
+      - run: cargo fmt --all --check
+      - name: Clippy (active crates)
+        shell: bash
+        run: | # ACTIVE_PACKAGES is split into -p flags on purpose
+          # shellcheck disable=SC2086
+          cargo clippy $ACTIVE_PACKAGES -- -D warnings
+      - name: Tests (active crates)
+        shell: bash
+        run: | # ACTIVE_PACKAGES is split into -p flags on purpose
+          # shellcheck disable=SC2086
+          cargo test $ACTIVE_PACKAGES
+
+  # The CLI developer tool and the dormant crates it pulls in (fond-web,
+  # fond-voice): still built, linted, and tested so they don't rot, but
+  # deliberately NOT in the `ci` job's `needs`, so a failure here never blocks a
+  # merge (ADR-024 D-15, release-alpha.md OD-1).
+  devtool:
+    name: CLI and dormant crates (non-gating)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: devtool
+      - run: cargo clippy -p fond -p fond-web -p fond-voice -- -D warnings
+      - run: cargo test -p fond -p fond-web -p fond-voice
 
   # The iPhone + Mac app (#173, ADR-024 D-03) and its SQLCipher linkage (#171).
   # Runs on macos-26 so the toolchain is Xcode 26. Proves the keyed-open tests,

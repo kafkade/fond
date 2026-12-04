@@ -47,6 +47,9 @@ the three icons carry the same weight side by side.
 **Never put the ember dot directly on olive.** The two are almost equally light,
 so the dot only reads because the paper of the pan sits between them.
 
+Every kafkade app's tile colour and measured contrast are in the
+[colour registry](https://github.com/kafkade/brand/blob/main/docs/colour-registry.md).
+
 ## Typography
 
 - **Wordmark:** Space Grotesk SemiBold, tracking −0.02em, outlined in the SVGs so
