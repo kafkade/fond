@@ -99,6 +99,12 @@ mod encrypted {
         let id = {
             let vault = FondVault::open(data_dir.clone(), vec![7; 32]).unwrap();
             assert!(!vault.is_populated().unwrap());
+            assert_eq!(vault.sync_opt_in().unwrap(), None);
+            vault.set_sync_opt_in(true).unwrap();
+            assert!(
+                !vault.is_populated().unwrap(),
+                "a choice is not authored data"
+            );
             let id = vault.create_recipe(ADOBO.into(), None).unwrap();
             let photo = vault.attach_photo(id.clone(), vec![1, 2, 3]).unwrap();
             assert_eq!(vault.photo_bytes(photo).unwrap().unwrap(), [1, 2, 3]);
@@ -113,6 +119,7 @@ mod encrypted {
 
         let vault = FondVault::open(data_dir, vec![7; 32]).unwrap();
         assert_eq!(vault.count_recipes().unwrap(), 1);
+        assert_eq!(vault.sync_opt_in().unwrap(), Some(true));
         let recipe = vault.get_recipe(id.clone()).unwrap().unwrap();
         assert_eq!(recipe.text, ADOBO);
         assert_eq!(recipe.slug, "chicken-adobo");

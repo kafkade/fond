@@ -15,6 +15,7 @@ enum SidebarSelection: Hashable {
 /// and a pointer hover shows the standard selection affordance.
 struct SidebarView: View {
     @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var vault: VaultController
     @Binding var selection: SidebarSelection?
     @State private var showingSettings = false
 
@@ -50,7 +51,7 @@ struct SidebarView: View {
                 Button {
                     showingSettings = true
                 } label: {
-                    Label("Recipe Storage", systemImage: "gearshape")
+                    Label("Settings", systemImage: "gearshape")
                 }
             }
         }
@@ -61,6 +62,7 @@ struct SidebarView: View {
         }
         .sheet(isPresented: $showingSettings) {
             SettingsView()
+                .environmentObject(vault)
                 .environmentObject(model)
         }
     }
