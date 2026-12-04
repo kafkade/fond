@@ -50,7 +50,12 @@ pub fn parse_paprikarecipes_archive(data: &[u8]) -> (Vec<PaprikaRecipe>, Vec<Par
             }
         };
 
-        let name = entry.name().to_string();
+        // Only used in error messages, so a name that doesn't decode must not
+        // stop the import; fall back to a lossy rendering of the raw bytes.
+        let name = entry
+            .name()
+            .map(|n| n.into_owned())
+            .unwrap_or_else(|_| String::from_utf8_lossy(entry.name_raw()).into_owned());
 
         if entry.is_dir() {
             continue;

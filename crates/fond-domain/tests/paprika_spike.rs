@@ -136,7 +136,7 @@ fn parse_paprikarecipes_archive(data: &[u8]) -> (Vec<PaprikaRecipe>, Vec<String>
 
     for i in 0..archive.len() {
         let mut entry = archive.by_index(i).unwrap();
-        let name = entry.name().to_string();
+        let name = entry.name().expect("entry name").into_owned();
 
         if entry.is_dir() {
             continue;
