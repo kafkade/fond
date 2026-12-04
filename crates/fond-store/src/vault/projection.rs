@@ -1,0 +1,438 @@
+//! Projections: structured recipe rows, tags, full-text search, and display
+//! slugs, derived from authored rows (ADR-024 D-04).
+//!
+//! Every recipe mutation re-projects that recipe in its own transaction, and
+//! [`Vault::rebuild_projections`] recreates every projection from scratch. The
+//! rebuild runs under a SQLite authorizer that allows writes only to the
+//! projection tables, so it cannot modify an authored row even by mistake (or
+//! through a trigger).
+
+use std::collections::{BTreeMap, HashSet};
+
+use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
+use rusqlite::{Connection, OptionalExtension, params};
+use uuid::Uuid;
+
+use super::Vault;
+use super::ids::{parse_uuid, uuid_text};
+use super::recipe::{Graph, in_conflict, revision_text};
+use crate::StoreError;
+
+/// Tables a projection may write (the FTS5 shadow tables included).
+const PROJECTION_TABLES: &[&str] = &[
+    "proj_recipes",
+    "proj_ingredients",
+    "proj_steps",
+    "proj_cookware",
+    "proj_tags",
+    "proj_fts",
+    "proj_fts_data",
+    "proj_fts_idx",
+    "proj_fts_content",
+    "proj_fts_docsize",
+    "proj_fts_config",
+];
+
+/// A projected (visible) recipe.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectedRecipe {
+    pub id: Uuid,
+    /// The display slug: the authored slug, or `slug-2`, `slug-3`, … when
+    /// several visible recipes share one (ADR-025 §6.3).
+    pub slug: String,
+    pub title: String,
+    pub description: String,
+    pub total_time_minutes: Option<u32>,
+    pub tags: Vec<String>,
+    pub in_conflict: bool,
+    /// The displayed text did not parse; the title falls back to the slug.
+    pub parse_error: bool,
+}
+
+/// A full-text search hit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VaultSearchHit {
+    pub id: Uuid,
+    pub slug: String,
+    pub title: String,
+}
+
+/// Result of [`Vault::rebuild_projections`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RebuildReport {
+    /// Visible recipes projected.
+    pub projected: usize,
+    /// Projected recipes whose text did not parse.
+    pub parse_errors: usize,
+}
+
+fn delete_projection(conn: &Connection, recipe: &str) -> Result<(), StoreError> {
+    let pid: Option<i64> = conn
+        .query_row(
+            "SELECT pid FROM proj_recipes WHERE recipe = ?1",
+            [recipe],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if let Some(pid) = pid {
+        conn.execute("DELETE FROM proj_fts WHERE rowid = ?1", [pid])?;
+        conn.execute("DELETE FROM proj_tags WHERE pid = ?1", [pid])?;
+        conn.execute("DELETE FROM proj_cookware WHERE pid = ?1", [pid])?;
+        conn.execute("DELETE FROM proj_steps WHERE pid = ?1", [pid])?;
+        conn.execute("DELETE FROM proj_ingredients WHERE pid = ?1", [pid])?;
+        conn.execute("DELETE FROM proj_recipes WHERE pid = ?1", [pid])?;
+    }
+    Ok(())
+}
+
+/// Re-project one recipe from its authored rows. Returns `Some(parse_error)`
+/// when the recipe is visible and projected, `None` when it is hidden.
+pub(crate) fn project_recipe(conn: &Connection, id: Uuid) -> Result<Option<bool>, StoreError> {
+    let rid = uuid_text(id);
+    delete_projection(conn, &rid)?;
+    let slug: Option<String> = conn
+        .query_row("SELECT slug FROM recipes WHERE id = ?1", [&rid], |r| {
+            r.get(0)
+        })
+        .optional()?;
+    let Some(slug) = slug else {
+        return Ok(None);
+    };
+    let state = Graph::load(conn, id)?.state();
+    if !state.visible() {
+        return Ok(None);
+    }
+    let shown = state.uncovered[0].clone();
+    let text = revision_text(conn, &shown)?.unwrap_or_default();
+    let conflict = in_conflict(conn, &state)?;
+    let parsed = fond_domain::parse_cook(&text, &slug).ok();
+    let parse_error = parsed.is_none();
+    let empty = |o: &Option<String>| o.clone().unwrap_or_default();
+
+    let (title, recipe) = match &parsed {
+        Some(r) => (r.title.clone(), Some(r)),
+        None => (fond_domain::title_from_stem(&slug), None),
+    };
+    conn.execute(
+        "INSERT INTO proj_recipes (recipe, slug, title, description, servings, recipe_yield, \
+         prep_time, cook_time, total_time, total_time_minutes, source, source_url, \
+         displayed_rev, heads, in_conflict, parse_error) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+        params![
+            rid,
+            slug,
+            title,
+            recipe.map(|r| empty(&r.description)).unwrap_or_default(),
+            recipe.map(|r| empty(&r.servings)).unwrap_or_default(),
+            recipe.map(|r| empty(&r.recipe_yield)).unwrap_or_default(),
+            recipe.map(|r| empty(&r.prep_time)).unwrap_or_default(),
+            recipe.map(|r| empty(&r.cook_time)).unwrap_or_default(),
+            recipe.map(|r| empty(&r.total_time)).unwrap_or_default(),
+            recipe.and_then(crate::repo::compute_total_time_minutes),
+            recipe.map(|r| empty(&r.source)).unwrap_or_default(),
+            recipe.map(|r| empty(&r.source_url)).unwrap_or_default(),
+            shown,
+            state.uncovered.len() as i64,
+            conflict,
+            parse_error,
+        ],
+    )?;
+    let pid = conn.last_insert_rowid();
+
+    let mut ingredients_text = Vec::new();
+    let mut steps_text = Vec::new();
+    let mut tags: Vec<String> = Vec::new();
+    if let Some(r) = recipe {
+        for (i, ing) in r.ingredients.iter().enumerate() {
+            conn.execute(
+                "INSERT INTO proj_ingredients (pid, sort_order, name, quantity, unit, note, optional) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![
+                    pid,
+                    i as i64,
+                    ing.name,
+                    empty(&ing.quantity),
+                    empty(&ing.unit),
+                    empty(&ing.note),
+                    ing.optional
+                ],
+            )?;
+            ingredients_text.push(ing.name.as_str());
+        }
+        for step in &r.steps {
+            conn.execute(
+                "INSERT INTO proj_steps (pid, sort_order, section, body) VALUES (?1, ?2, ?3, ?4)",
+                params![pid, i64::from(step.order), empty(&step.section), step.body],
+            )?;
+            steps_text.push(step.body.as_str());
+        }
+        for cw in &r.cookware {
+            conn.execute(
+                "INSERT INTO proj_cookware (pid, name, quantity) VALUES (?1, ?2, ?3)",
+                params![pid, cw.name, empty(&cw.quantity)],
+            )?;
+        }
+        for tag in &r.tags {
+            conn.execute(
+                "INSERT OR IGNORE INTO proj_tags (name, pid) VALUES (?1, ?2)",
+                params![tag, pid],
+            )?;
+            tags.push(tag.clone());
+        }
+    }
+    conn.execute(
+        "INSERT INTO proj_fts (rowid, title, ingredients_text, steps_text, tags_text) \
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![
+            pid,
+            title,
+            ingredients_text.join(" "),
+            steps_text.join(" "),
+            tags.join(" ")
+        ],
+    )?;
+    Ok(Some(parse_error))
+}
+
+/// Re-project one recipe after a mutation and reassign display slugs, so the
+/// incremental projection always equals a rebuild.
+pub(crate) fn reproject(conn: &Connection, id: Uuid) -> Result<(), StoreError> {
+    project_recipe(conn, id)?;
+    refresh_display_slugs(conn)
+}
+
+/// Assign display slugs (ADR-025 §6.3): among visible recipes sharing an
+/// authored slug, the lowest ID keeps it and the rest get `-2`, `-3`, … in ID
+/// order, skipping names another recipe already holds.
+pub(crate) fn refresh_display_slugs(conn: &Connection) -> Result<(), StoreError> {
+    let rows: Vec<(i64, String, String, String)> = conn
+        .prepare(
+            "SELECT p.pid, p.recipe, r.slug, p.slug FROM proj_recipes p \
+             JOIN recipes r ON r.id = p.recipe ORDER BY r.slug, p.recipe",
+        )?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+        .collect::<Result<_, _>>()?;
+    let mut groups: BTreeMap<&str, Vec<&(i64, String, String, String)>> = BTreeMap::new();
+    for row in &rows {
+        groups.entry(row.2.as_str()).or_default().push(row);
+    }
+    let mut taken: HashSet<String> = groups.keys().map(|s| (*s).to_string()).collect();
+    let mut assigned: Vec<(i64, String, &str)> = Vec::new();
+    for (slug, members) in &groups {
+        for (i, row) in members.iter().enumerate() {
+            let name = if i == 0 {
+                (*slug).to_string()
+            } else {
+                let mut n = 2u32;
+                loop {
+                    let candidate = format!("{slug}-{n}");
+                    if taken.insert(candidate.clone()) {
+                        break candidate;
+                    }
+                    n += 1;
+                }
+            };
+            assigned.push((row.0, name, row.3.as_str()));
+        }
+    }
+    for (pid, name, current) in assigned {
+        if name != current {
+            conn.execute(
+                "UPDATE proj_recipes SET slug = ?1 WHERE pid = ?2",
+                params![name, pid],
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// Restricts the connection to projection writes while alive.
+struct ProjectionGuard<'c> {
+    conn: &'c Connection,
+}
+
+impl<'c> ProjectionGuard<'c> {
+    fn install(conn: &'c Connection) -> Result<Self, StoreError> {
+        // Statements prepared earlier were authorized without the guard.
+        conn.flush_prepared_statement_cache();
+        conn.authorizer(Some(projection_only))?;
+        Ok(Self { conn })
+    }
+}
+
+impl Drop for ProjectionGuard<'_> {
+    fn drop(&mut self) {
+        self.conn.flush_prepared_statement_cache();
+        let _ = self
+            .conn
+            .authorizer(None::<fn(AuthContext<'_>) -> Authorization>);
+    }
+}
+
+fn projection_only(ctx: AuthContext<'_>) -> Authorization {
+    let main = ctx.database_name == Some("main");
+    let writable = |table: &str| main && PROJECTION_TABLES.contains(&table);
+    match ctx.action {
+        AuthAction::Read { .. }
+        | AuthAction::Select
+        | AuthAction::Function { .. }
+        | AuthAction::Recursive
+        | AuthAction::Transaction { .. }
+        | AuthAction::Savepoint { .. } => Authorization::Allow,
+        // FTS5 reads `data_version` to detect other writers; it is read-only.
+        AuthAction::Pragma {
+            pragma_name: "data_version",
+            pragma_value: None,
+        } => Authorization::Allow,
+        AuthAction::Insert { table_name } | AuthAction::Delete { table_name }
+            if writable(table_name) =>
+        {
+            Authorization::Allow
+        }
+        AuthAction::Update { table_name, .. } if writable(table_name) => Authorization::Allow,
+        _ => Authorization::Deny,
+    }
+}
+
+impl Vault {
+    /// Recreate every projection from authored rows in one transaction.
+    ///
+    /// Runs under an authorizer that denies any write outside the projection
+    /// tables, so authored rows are never modified. `cancelled` is checked
+    /// between recipes and before commit; a cancelled rebuild rolls back and
+    /// keeps the previous projection.
+    pub fn rebuild_projections(
+        &self,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<RebuildReport, StoreError> {
+        let conn = self.conn();
+        let tx = conn.unchecked_transaction()?;
+        // The guard covers everything up to and including the commit.
+        let guard = ProjectionGuard::install(conn)?;
+        let ids: Vec<String> = tx
+            .prepare("SELECT id FROM recipes ORDER BY id")?
+            .query_map([], |r| r.get(0))?
+            .collect::<Result<_, _>>()?;
+        tx.execute_batch(
+            "DELETE FROM proj_fts; DELETE FROM proj_tags; DELETE FROM proj_cookware; \
+             DELETE FROM proj_steps; DELETE FROM proj_ingredients; DELETE FROM proj_recipes;",
+        )?;
+        let mut report = RebuildReport {
+            projected: 0,
+            parse_errors: 0,
+        };
+        for id in ids {
+            if cancelled() {
+                return Err(StoreError::Cancelled);
+            }
+            let Some(uuid) = parse_uuid(&id) else {
+                continue;
+            };
+            if let Some(parse_error) = project_recipe(&tx, uuid)? {
+                report.projected += 1;
+                report.parse_errors += usize::from(parse_error);
+            }
+        }
+        refresh_display_slugs(&tx)?;
+        if cancelled() {
+            return Err(StoreError::Cancelled);
+        }
+        tx.commit()?;
+        drop(guard);
+        Ok(report)
+    }
+
+    /// Visible recipes, by display slug.
+    pub fn list_recipes(&self) -> Result<Vec<ProjectedRecipe>, StoreError> {
+        let conn = self.conn();
+        let mut tags_stmt =
+            conn.prepare("SELECT name FROM proj_tags WHERE pid = ?1 ORDER BY name")?;
+        let rows: Vec<(i64, ProjectedRecipe)> = conn
+            .prepare(
+                "SELECT pid, recipe, slug, title, description, total_time_minutes, in_conflict, \
+                 parse_error FROM proj_recipes ORDER BY slug",
+            )?
+            .query_map([], |r| {
+                let id: String = r.get(1)?;
+                Ok((
+                    r.get(0)?,
+                    ProjectedRecipe {
+                        id: parse_uuid(&id).unwrap_or_default(),
+                        slug: r.get(2)?,
+                        title: r.get(3)?,
+                        description: r.get(4)?,
+                        total_time_minutes: r
+                            .get::<_, Option<i64>>(5)?
+                            .and_then(|m| u32::try_from(m).ok()),
+                        tags: Vec::new(),
+                        in_conflict: r.get(6)?,
+                        parse_error: r.get(7)?,
+                    },
+                ))
+            })?
+            .collect::<Result<_, _>>()?;
+        let mut out = Vec::with_capacity(rows.len());
+        for (pid, mut recipe) in rows {
+            recipe.tags = tags_stmt
+                .query_map([pid], |r| r.get(0))?
+                .collect::<Result<_, _>>()?;
+            out.push(recipe);
+        }
+        Ok(out)
+    }
+
+    /// Number of visible recipes.
+    pub fn count_recipes(&self) -> Result<u64, StoreError> {
+        let n: i64 = self
+            .conn()
+            .query_row("SELECT count(*) FROM proj_recipes", [], |r| r.get(0))?;
+        Ok(u64::try_from(n).unwrap_or(0))
+    }
+
+    /// The visible recipe with this display slug.
+    pub fn recipe_id_by_slug(&self, slug: &str) -> Result<Option<Uuid>, StoreError> {
+        let id: Option<String> = self
+            .conn()
+            .query_row(
+                "SELECT recipe FROM proj_recipes WHERE slug = ?1",
+                [slug],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(id.and_then(|s| parse_uuid(&s)))
+    }
+
+    /// Full-text search over title, ingredients, steps, and tags. The query is
+    /// escaped for FTS5, so raw user input is safe.
+    pub fn search(&self, query: &str) -> Result<Vec<VaultSearchHit>, StoreError> {
+        let escaped = fond_domain::escape_fts5_query(query);
+        if escaped.is_empty() {
+            return Ok(Vec::new());
+        }
+        let hits = self
+            .conn()
+            .prepare(
+                "SELECT p.recipe, p.slug, p.title FROM proj_fts f \
+                 JOIN proj_recipes p ON p.pid = f.rowid \
+                 WHERE proj_fts MATCH ?1 ORDER BY rank",
+            )?
+            .query_map([escaped], |r| {
+                let id: String = r.get(0)?;
+                Ok(VaultSearchHit {
+                    id: parse_uuid(&id).unwrap_or_default(),
+                    slug: r.get(1)?,
+                    title: r.get(2)?,
+                })
+            })?
+            .collect::<Result<_, _>>()?;
+        Ok(hits)
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests_support {
+    /// Install the rebuild guard on `conn` for a direct authorizer test.
+    pub fn guard(conn: &rusqlite::Connection) -> impl Drop + '_ {
+        super::ProjectionGuard::install(conn).expect("guard")
+    }
+}

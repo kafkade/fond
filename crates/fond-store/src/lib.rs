@@ -1,8 +1,13 @@
 //! SQLite persistence, migrations, and FTS5 search for fond.
 //!
-//! The database is a derived index — `.cook` recipe files on disk
-//! are the source of truth, and `fond reindex` rebuilds the DB
-//! from those files. The database is disposable; the files are sacred.
+//! Two storage models live here:
+//!
+//! - [`vault`]: the app's encrypted vault (ADR-024). It is authoritative: it
+//!   holds each recipe's exact Cooklang bytes, revisions, photos, and every
+//!   other authored entity, and opens only with a key through SQLCipher.
+//! - [`FondDb`]: the CLI developer tool's file-based home (ADR-002). `.cook`
+//!   files on disk are the source of truth and `fond reindex` rebuilds the
+//!   derived tables of `fond.db` from them.
 
 pub mod backup;
 mod cipher;
@@ -23,6 +28,7 @@ pub mod reindex;
 mod repo;
 mod scoreboard;
 mod user;
+pub mod vault;
 mod write;
 
 pub use cipher::{CipherInfo, DB_KEY_LEN, DbKey, cipher_version, ensure_sqlcipher, probe_engine};
@@ -41,4 +47,5 @@ pub use reindex::{ReindexReport, reindex, reindex_cancellable};
 pub use repo::*;
 pub use scoreboard::*;
 pub use user::*;
+pub use vault::Vault;
 pub use write::*;

@@ -1,5 +1,5 @@
-//! The [`FondClient`] interface object — the single entry point exposed to
-//! foreign callers.
+//! The [`FondClient`] interface object: the plaintext legacy index over
+//! `.cook` files. The encrypted vault is [`crate::FondVault`].
 //!
 //! Every operation runs on the handle's owner thread (see [`crate::handle`]).
 //! A client is opened once, used from any thread, and closed explicitly with
@@ -12,18 +12,14 @@ use chrono::NaiveDateTime;
 use fond_core::scale::{ScaleFactor, ScaleOptions, scale_recipe_with};
 use fond_domain::{Block, CookDocument, Recipe, escape_fts5_query, parse_cook, slugify};
 use fond_store::{
-    DB_KEY_LEN, DbKey, FondDb, RecipeRepository, bytes_hash, content_hash, read_recipe_file,
-    reindex_cancellable, remove_old_file_after_rename, write_recipe_file,
+    FondDb, RecipeRepository, bytes_hash, content_hash, read_recipe_file, reindex_cancellable,
+    remove_old_file_after_rename, write_recipe_file,
 };
 use fond_timeline::{build_timeline, schedule_backward};
-use zeroize::Zeroize;
 
 use crate::dto::*;
 use crate::error::FondError;
 use crate::handle::DbHandle;
-
-/// File name of the encrypted database inside the data directory.
-const ENCRYPTED_DB_FILE: &str = "vault.db";
 
 /// A handle onto a fond data directory.
 ///
@@ -32,7 +28,7 @@ const ENCRYPTED_DB_FILE: &str = "vault.db";
 /// called from any thread and are serialized there.
 #[derive(uniffi::Object)]
 pub struct FondClient {
-    handle: DbHandle,
+    handle: DbHandle<FondDb>,
     data_dir: Arc<PathBuf>,
 }
 
@@ -41,46 +37,14 @@ impl FondClient {
     /// Open the **plaintext** legacy index at `<data_dir>/fond.db`, creating
     /// and migrating it if necessary.
     ///
-    /// This is today's app library, not the encrypted vault. It fails on an
-    /// encrypted database: there is no plaintext fallback.
+    /// This is today's app library, not the encrypted vault (see
+    /// [`crate::FondVault`]). It fails on an encrypted database: there is no
+    /// plaintext fallback.
     #[uniffi::constructor]
     pub fn new(data_dir: String) -> Result<Arc<Self>, FondError> {
         let data_dir = PathBuf::from(data_dir);
         let db_path = data_dir.join("fond.db");
         let handle = DbHandle::open(move || FondDb::open(&db_path))?;
-        Ok(Arc::new(Self {
-            handle,
-            data_dir: Arc::new(data_dir),
-        }))
-    }
-
-    /// Open (or create) the SQLCipher-encrypted database at
-    /// `<data_dir>/vault.db` with a raw 32-byte key.
-    ///
-    /// The key is used once, on the owner thread, and zeroized; Rust keeps no
-    /// copy. Fails with [`FondError::WrongKey`] for a wrong key or a plaintext
-    /// file, and with [`FondError::EncryptionUnavailable`] when SQLCipher is not
-    /// linked. The caller should zeroize its own copy of `key`.
-    #[uniffi::constructor]
-    pub fn open_encrypted(data_dir: String, key: Vec<u8>) -> Result<Arc<Self>, FondError> {
-        let mut key = key;
-        if key.len() != DB_KEY_LEN {
-            key.zeroize();
-            return Err(FondError::InvalidArgument {
-                message: format!("the database key must be {DB_KEY_LEN} bytes"),
-            });
-        }
-        let mut bytes = [0u8; DB_KEY_LEN];
-        bytes.copy_from_slice(&key);
-        key.zeroize();
-        let db_key = DbKey::from_bytes(bytes);
-        bytes.zeroize();
-
-        let data_dir = PathBuf::from(data_dir);
-        let db_path = data_dir.join(ENCRYPTED_DB_FILE);
-        // `db_key` moves to the owner thread and is dropped (zeroized) there
-        // right after the open.
-        let handle = DbHandle::open(move || FondDb::open_keyed(&db_path, &db_key))?;
         Ok(Arc::new(Self {
             handle,
             data_dir: Arc::new(data_dir),

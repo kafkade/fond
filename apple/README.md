@@ -179,7 +179,8 @@ or linked and the app never uses the system `libsqlite3`. Consumers link the
 - The libraries target iOS 26 / macOS 26 like the app; override with
   `IOS_MIN` / `MACOS_MIN`.
 - The app still opens its plaintext legacy index through `FondClient`; the encrypted
-  vault (`FondClient.openEncrypted`, #175) is wired into the app with #177 and #178. Results and measurements:
+  vault (`FondVault.open`, #177; format in [docs/vault-format-v1.md](../docs/vault-format-v1.md)) is
+  wired into the app with #178. Results and measurements:
   [docs/spikes/005-sqlcipher-xcframework.md](../docs/spikes/005-sqlcipher-xcframework.md).
 
 On first launch the app copies the bundled `SampleData/recipes/*.cook` into its

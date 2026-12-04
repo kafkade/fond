@@ -507,7 +507,7 @@ impl<'a> RecipeRepository<'a> {
 /// Compute total_time_minutes from the recipe's time fields.
 ///
 /// Tries `total_time` first, then falls back to `prep_time + cook_time`.
-fn compute_total_time_minutes(recipe: &fond_domain::Recipe) -> Option<u32> {
+pub(crate) fn compute_total_time_minutes(recipe: &fond_domain::Recipe) -> Option<u32> {
     // Try total_time first
     if let Some(ref total) = recipe.total_time
         && let Some(mins) = parse_time_minutes(total)

@@ -27,20 +27,38 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use fond_store::{FondDb, StoreError};
+use fond_store::{FondDb, StoreError, Vault};
 use rusqlite::InterruptHandle;
 
 use crate::error::FondError;
 
-type Job = Box<dyn FnOnce(&FondDb) + Send>;
+/// A database a handle can own: the legacy index or the vault.
+pub(crate) trait HandleDb: 'static {
+    /// Interrupts the statement running on this database from another thread.
+    fn interrupt_handle(&self) -> InterruptHandle;
+}
+
+impl HandleDb for FondDb {
+    fn interrupt_handle(&self) -> InterruptHandle {
+        self.conn().get_interrupt_handle()
+    }
+}
+
+impl HandleDb for Vault {
+    fn interrupt_handle(&self) -> InterruptHandle {
+        Vault::interrupt_handle(self)
+    }
+}
+
+type Job<T> = Box<dyn FnOnce(&T) + Send>;
 
 /// What a job sees: the database and the handle's cancel flag.
-pub(crate) struct Ctx<'a> {
-    pub db: &'a FondDb,
+pub(crate) struct Ctx<'a, T> {
+    pub db: &'a T,
     cancel: &'a AtomicBool,
 }
 
-impl Ctx<'_> {
+impl<T> Ctx<'_, T> {
     /// Whether the handle is closing; long operations stop and return
     /// [`FondError::Cancelled`].
     pub fn is_cancelled(&self) -> bool {
@@ -48,27 +66,27 @@ impl Ctx<'_> {
     }
 }
 
-struct Worker {
-    jobs: mpsc::Sender<Job>,
+struct Worker<T> {
+    jobs: mpsc::Sender<Job<T>>,
     thread: JoinHandle<()>,
     interrupt: InterruptHandle,
 }
 
 /// A database owned by a dedicated thread.
-pub(crate) struct DbHandle {
-    worker: Mutex<Option<Worker>>,
+pub(crate) struct DbHandle<T: HandleDb> {
+    worker: Mutex<Option<Worker<T>>>,
     cancel: Arc<AtomicBool>,
     poisoned: Arc<AtomicBool>,
 }
 
-impl DbHandle {
+impl<T: HandleDb> DbHandle<T> {
     /// Spawn the owner thread and open the database on it with `open`.
     pub fn open<F>(open: F) -> Result<Self, FondError>
     where
-        F: FnOnce() -> Result<FondDb, StoreError> + Send + 'static,
+        F: FnOnce() -> Result<T, StoreError> + Send + 'static,
     {
         let (ready_tx, ready_rx) = mpsc::sync_channel::<Result<InterruptHandle, FondError>>(1);
-        let (jobs_tx, jobs_rx) = mpsc::channel::<Job>();
+        let (jobs_tx, jobs_rx) = mpsc::channel::<Job<T>>();
 
         let thread = thread::Builder::new()
             .name("fond-db".into())
@@ -86,7 +104,7 @@ impl DbHandle {
                         return;
                     }
                 };
-                if ready_tx.send(Ok(db.conn().get_interrupt_handle())).is_err() {
+                if ready_tx.send(Ok(db.interrupt_handle())).is_err() {
                     return;
                 }
                 // Runs until every sender is gone (close or drop); the
@@ -128,7 +146,7 @@ impl DbHandle {
     pub fn run<R, F>(&self, f: F) -> Result<R, FondError>
     where
         R: Send + 'static,
-        F: FnOnce(&Ctx<'_>) -> Result<R, FondError> + Send + 'static,
+        F: FnOnce(&Ctx<'_, T>) -> Result<R, FondError> + Send + 'static,
     {
         if self.poisoned.load(Ordering::SeqCst) {
             return Err(FondError::Poisoned);
@@ -136,9 +154,12 @@ impl DbHandle {
         let (result_tx, result_rx) = mpsc::sync_channel::<Result<R, FondError>>(1);
         let cancel = Arc::clone(&self.cancel);
         let poisoned = Arc::clone(&self.poisoned);
-        let job: Job = Box::new(move |db| {
+        let job: Job<T> = Box::new(move |db| {
             let result = if cancel.load(Ordering::SeqCst) {
                 Err(FondError::Cancelled)
+            } else if poisoned.load(Ordering::SeqCst) {
+                // An earlier job panicked after this one was queued.
+                Err(FondError::Poisoned)
             } else {
                 let ctx = Ctx {
                     db,
@@ -215,7 +236,7 @@ impl DbHandle {
     }
 }
 
-impl Drop for DbHandle {
+impl<T: HandleDb> Drop for DbHandle<T> {
     fn drop(&mut self) {
         self.close();
     }
@@ -228,7 +249,7 @@ mod tests {
 
     use super::*;
 
-    fn open_memory() -> DbHandle {
+    fn open_memory() -> DbHandle<FondDb> {
         DbHandle::open(FondDb::open_memory).unwrap()
     }
 
@@ -362,6 +383,41 @@ mod tests {
     }
 
     #[test]
+    fn jobs_queued_before_a_panic_do_not_run() {
+        let handle = Arc::new(open_memory());
+        let started = Arc::new(Barrier::new(2));
+        let ran = Arc::new(AtomicBool::new(false));
+        let panicker = {
+            let handle = Arc::clone(&handle);
+            let started = Arc::clone(&started);
+            thread::spawn(move || {
+                handle.run(move |_| -> Result<(), FondError> {
+                    started.wait();
+                    thread::sleep(Duration::from_millis(50));
+                    panic!("boom")
+                })
+            })
+        };
+        started.wait();
+        let queued = {
+            let handle = Arc::clone(&handle);
+            let ran = Arc::clone(&ran);
+            thread::spawn(move || {
+                handle.run(move |_| {
+                    ran.store(true, Ordering::SeqCst);
+                    Ok(())
+                })
+            })
+        };
+        assert!(matches!(
+            panicker.join().unwrap(),
+            Err(FondError::Internal { .. })
+        ));
+        assert!(matches!(queued.join().unwrap(), Err(FondError::Poisoned)));
+        assert!(!ran.load(Ordering::SeqCst));
+    }
+
+    #[test]
     fn a_poisoned_lock_maps_to_an_error_and_close_still_works() {
         let handle = Arc::new(open_memory());
         let h = Arc::clone(&handle);
@@ -377,9 +433,11 @@ mod tests {
 
     #[test]
     fn open_errors_and_panics_are_returned() {
-        let err = DbHandle::open(|| Err(StoreError::WrongKey)).err().unwrap();
+        let err = DbHandle::<FondDb>::open(|| Err(StoreError::WrongKey))
+            .err()
+            .unwrap();
         assert!(matches!(err, FondError::WrongKey));
-        let err = DbHandle::open(|| panic!("boom")).err().unwrap();
+        let err = DbHandle::<FondDb>::open(|| panic!("boom")).err().unwrap();
         assert!(matches!(err, FondError::Internal { .. }));
     }
 }

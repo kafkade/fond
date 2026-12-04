@@ -33,6 +33,34 @@ pub enum StoreError {
     /// The operation was cancelled before it finished; nothing was committed.
     #[error("operation cancelled")]
     Cancelled,
+
+    /// The file is not a fond vault (for a vault open), or is a vault (for a
+    /// CLI-schema open).
+    #[error("not a fond vault, or a vault opened as a CLI database")]
+    NotAVault,
+
+    /// The vault was written by a newer fond.
+    #[error("vault format {found} is newer than this build supports")]
+    UnsupportedVaultFormat { found: String },
+
+    /// A vault record does not exist. `what` names the kind and ID, never
+    /// content.
+    #[error("not found: {what}")]
+    NotFound { what: String },
+
+    /// A vault mutation was rejected by validation. Messages name fields and
+    /// rules, never values or recipe text.
+    #[error("invalid: {message}")]
+    Invalid { message: String },
+
+    /// A value exceeds a size limit.
+    #[error("{what} is too large (limit {limit} bytes)")]
+    TooLarge { what: String, limit: u64 },
+
+    /// The hybrid logical clock cannot advance until the wall clock catches up;
+    /// retry shortly. Nothing was written.
+    #[error("the clock is behind the last recorded write; try again shortly")]
+    ClockBehind,
 }
 
 impl From<std::io::Error> for StoreError {

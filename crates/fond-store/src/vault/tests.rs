@@ -1,0 +1,1283 @@
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use rusqlite::types::Value as SqlValue;
+use serde_json::Value;
+use uuid::Uuid;
+
+use super::*;
+
+const MARKER: &str = "FOND-VAULT-MARKER-5d1e";
+
+fn vault() -> Vault {
+    Vault::open_in_memory_for_tests()
+}
+
+/// A vault whose clock reads from the returned cell.
+fn vault_at(ms: u64) -> (Vault, Arc<AtomicU64>) {
+    let mut v = vault();
+    let now = Arc::new(AtomicU64::new(ms));
+    let cell = Arc::clone(&now);
+    v.set_clock(Arc::new(move || cell.load(Ordering::SeqCst)));
+    (v, now)
+}
+
+fn drafts(v: &Vault) -> Vec<Value> {
+    v.outbox()
+        .unwrap()
+        .into_iter()
+        .flat_map(|e| e.ops)
+        .map(|op| {
+            let json: Value = serde_json::from_slice(&op.draft).unwrap();
+            // Every draft is canonical.
+            assert_eq!(
+                Json::from_value(&json).unwrap().to_canonical(),
+                op.draft,
+                "draft is not canonical"
+            );
+            json
+        })
+        .collect()
+}
+
+fn count(v: &Vault, table: &str) -> i64 {
+    v.conn()
+        .query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))
+        .unwrap()
+}
+
+/// BLAKE3 over every non-projection table, row by row.
+fn authored_fingerprint(v: &Vault) -> String {
+    let conn = v.conn();
+    let tables: Vec<String> = conn
+        .prepare(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'proj_%' \
+             AND name NOT LIKE 'sqlite_%' ORDER BY name",
+        )
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert!(tables.len() > 20, "fingerprint covers the authored tables");
+    let mut hasher = blake3::Hasher::new();
+    for table in tables {
+        hasher.update(table.as_bytes());
+        let mut stmt = conn
+            .prepare(&format!("SELECT * FROM \"{table}\" ORDER BY 1"))
+            .unwrap();
+        let n = stmt.column_count();
+        let mut rows = stmt.query([]).unwrap();
+        while let Some(row) = rows.next().unwrap() {
+            for i in 0..n {
+                let v: SqlValue = row.get(i).unwrap();
+                hasher.update(format!("{v:?}|").as_bytes());
+            }
+        }
+    }
+    hasher.finalize().to_hex().to_string()
+}
+
+fn projection_dump(v: &Vault) -> Vec<String> {
+    let conn = v.conn();
+    let mut out = Vec::new();
+    for sql in [
+        "SELECT recipe, slug, title, description, total_time_minutes, displayed_rev, heads, \
+         in_conflict, parse_error FROM proj_recipes ORDER BY recipe",
+        "SELECT p.recipe, i.sort_order, i.name, i.quantity, i.unit FROM proj_ingredients i \
+         JOIN proj_recipes p USING (pid) ORDER BY 1, 2",
+        "SELECT p.recipe, s.sort_order, s.body FROM proj_steps s JOIN proj_recipes p USING (pid) \
+         ORDER BY 1, 2, 3",
+        "SELECT p.recipe, t.name FROM proj_tags t JOIN proj_recipes p USING (pid) ORDER BY 1, 2",
+        "SELECT p.recipe, f.title, f.tags_text FROM proj_fts f JOIN proj_recipes p \
+         ON p.pid = f.rowid ORDER BY 1",
+    ] {
+        let mut stmt = conn.prepare(sql).unwrap();
+        let n = stmt.column_count();
+        let mut rows = stmt.query([]).unwrap();
+        while let Some(row) = rows.next().unwrap() {
+            let cols: Vec<String> = (0..n)
+                .map(|i| format!("{:?}", row.get::<_, SqlValue>(i).unwrap()))
+                .collect();
+            out.push(cols.join("|"));
+        }
+    }
+    out
+}
+
+const ADOBO: &str = "---\ntitle: Chicken Adobo\ntags: [filipino, braise]\n---\n\
+Combine @chicken thighs{1%kg} with @soy sauce{120%ml} and @vinegar{80%ml}.\n\n\
+Simmer for ~{40%minutes}.\n";
+
+/// Cooklang byte fixtures (N-04): comments, unknown metadata, line endings,
+/// whitespace, BOM, and non-ASCII.
+fn fixtures() -> Vec<String> {
+    vec![
+        "-- a line comment\nMix @flour{200%g} [- block\ncomment -] and @water{120%ml}.\n".into(),
+        "---\ntitle: Odd Meta\nx-unknown: keep me\nnested:\n  deep: [1, 2]\n---\n\
+         >> legacy: value\n>> another-unknown: 3\n\nStir.\n"
+            .into(),
+        "---\r\ntitle: CRLF\r\n---\r\nBoil @water{1%l}.\r\n\r\nServe.\r\n".into(),
+        "Line one\r\nLine two\nLine three\rLine four\n".into(),
+        "Trailing spaces   \n\tTabbed step with @salt{}.\t\n\n\n\nExtra blank lines.   ".into(),
+        "\u{feff}BOM first: @sugar{1%tbsp}.\n".into(),
+        "Crème brûlée — 焦糖布丁 with @crème fraîche{100%g} 🍮\n".into(),
+        "No trailing newline".into(),
+        "\n\n  \n".into(),
+        format!("Quote \" backslash \\ control \u{1} DEL \u{7f} {MARKER}\n"),
+    ]
+}
+
+// ── opening and identity ────────────────────────────────────────────
+
+#[test]
+fn a_fresh_vault_is_empty_and_unpopulated_until_the_first_mutation() {
+    let v = vault();
+    assert!(!v.is_populated().unwrap());
+    assert!(v.owner().unwrap().is_none());
+    assert!(v.outbox().unwrap().is_empty());
+
+    let id = v.create_recipe(ADOBO, None).unwrap();
+    assert!(v.is_populated().unwrap());
+    let owner = v.owner().unwrap().expect("owner created");
+    assert_eq!(owner.get_version_num(), 7);
+    assert_eq!(id.get_version_num(), 7);
+
+    // The first transaction creates the owner, then the recipe.
+    let outbox = v.outbox().unwrap();
+    assert_eq!(outbox.len(), 1);
+    let ops: Vec<(&str, &str)> = outbox[0]
+        .ops
+        .iter()
+        .map(|o| (o.entity.as_str(), o.op.as_str()))
+        .collect();
+    assert_eq!(ops, [("user", "put"), ("recipe", "put"), ("recipe", "rev")]);
+    let user = v.entity(EntityKind::User, owner).unwrap().unwrap();
+    assert_eq!(user["name"], FieldValue::Text("Me".into()));
+}
+
+#[test]
+fn op_drafts_follow_the_protocol_shape() {
+    let v = vault();
+    let id = v.create_recipe(ADOBO, Some("adobo")).unwrap();
+    let all = drafts(&v);
+    let put = &all[1];
+    assert_eq!(put["entity"], "recipe");
+    assert_eq!(put["eid"], id.to_string());
+    assert_eq!(put["op"], "put");
+    assert_eq!(put["schema"], 1);
+    assert_eq!(put["scope"], "household");
+    assert!(put.get("owner").is_none());
+    assert_eq!(put["set"], serde_json::json!({"slug": "adobo"}));
+    let rev = &all[2];
+    assert_eq!(rev["op"], "rev");
+    assert_eq!(rev["parents"], serde_json::json!([]));
+    assert_eq!(rev["text"], ADOBO);
+    // The revision ID is the op ID.
+    let view = v.recipe(id).unwrap().unwrap();
+    assert_eq!(rev["id"], view.displayed_rev.to_string());
+    let ids: std::collections::HashSet<_> = all.iter().map(|d| d["id"].clone()).collect();
+    assert_eq!(ids.len(), all.len());
+}
+
+// ── exact bytes ─────────────────────────────────────────────────────
+
+#[test]
+fn recipe_text_is_stored_and_carried_byte_for_byte() {
+    let v = vault();
+    for (i, text) in fixtures().iter().enumerate() {
+        let id = v
+            .create_recipe(text, Some(&format!("fixture-{i}")))
+            .unwrap();
+        let view = v.recipe(id).unwrap().unwrap();
+        assert_eq!(view.text.as_bytes(), text.as_bytes(), "fixture {i}");
+        assert!(!view.text.contains(&id.to_string()));
+        let stored: Vec<u8> = v
+            .conn()
+            .query_row(
+                "SELECT text FROM recipe_revisions WHERE id = ?1",
+                [view.displayed_rev.to_string()],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(stored, text.as_bytes());
+        assert_eq!(
+            fond_domain::CookDocument::parse(text).emit(),
+            *text,
+            "edit layer round-trips fixture {i}"
+        );
+        assert_eq!(
+            v.save_recipe_text(id, view.displayed_rev, text).unwrap(),
+            SaveOutcome::NoChange
+        );
+    }
+    let revs: Vec<String> = drafts(&v)
+        .into_iter()
+        .filter(|d| d["op"] == "rev")
+        .map(|d| d["text"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(revs, fixtures());
+}
+
+// ── revisions, conflicts, delete, restore ───────────────────────────
+
+#[test]
+fn a_stale_save_adds_a_head_and_never_overwrites() {
+    let v = vault();
+    let id = v.create_recipe("v1\n", Some("r")).unwrap();
+    let base = v.recipe(id).unwrap().unwrap().displayed_rev;
+
+    let SaveOutcome::Saved {
+        rev: a,
+        in_conflict: false,
+    } = v.save_recipe_text(id, base, "v2-a\n").unwrap()
+    else {
+        panic!("first save is not a conflict");
+    };
+    // A second editor still holds `base`.
+    let SaveOutcome::Saved {
+        rev: b,
+        in_conflict: true,
+    } = v.save_recipe_text(id, base, "v2-b\n").unwrap()
+    else {
+        panic!("stale save conflicts");
+    };
+    let view = v.recipe(id).unwrap().unwrap();
+    assert!(view.in_conflict && view.visible);
+    assert_eq!(view.heads.len(), 2);
+    assert!(view.heads.contains(&a) && view.heads.contains(&b));
+    assert_eq!(v.revision_text(id, a).unwrap().unwrap(), "v2-a\n");
+    assert_eq!(v.revision_text(id, b).unwrap().unwrap(), "v2-b\n");
+    assert!(v.list_recipes().unwrap()[0].in_conflict);
+
+    // A resolution names the heads it supersedes; a third edit that lands
+    // first (based on `a`) stays a head.
+    let SaveOutcome::Saved { rev: c, .. } = v.save_recipe_text(id, a, "v3-c\n").unwrap() else {
+        panic!()
+    };
+    assert!(
+        v.resolve_recipe_conflict(id, &[a, b], "merged\n").is_err(),
+        "a is no longer a head"
+    );
+    let r = v.resolve_recipe_conflict(id, &[b], "merged\n").unwrap();
+    let view = v.recipe(id).unwrap().unwrap();
+    assert_eq!(view.heads.len(), 2);
+    assert!(view.heads.contains(&c) && view.heads.contains(&r));
+    let resolved = v.resolve_recipe_conflict(id, &[c, r], "final\n").unwrap();
+    let view = v.recipe(id).unwrap().unwrap();
+    assert_eq!(view.heads, vec![resolved]);
+    assert!(!view.in_conflict);
+    assert_eq!(view.text, "final\n");
+
+    let rev_draft = drafts(&v)
+        .into_iter()
+        .find(|d| d["id"] == resolved.to_string())
+        .unwrap();
+    let mut expected = vec![c.to_string(), r.to_string()];
+    expected.sort();
+    assert_eq!(rev_draft["parents"], serde_json::json!(expected));
+    assert!(v.save_recipe_text(id, Uuid::now_v7(), "x").is_err());
+}
+
+#[test]
+fn byte_identical_heads_are_not_a_conflict() {
+    let v = vault();
+    let id = v.create_recipe("v1\n", Some("r")).unwrap();
+    let base = v.recipe(id).unwrap().unwrap().displayed_rev;
+    v.save_recipe_text(id, base, "same\n").unwrap();
+    let out = v.save_recipe_text(id, base, "same\n").unwrap();
+    assert!(matches!(
+        out,
+        SaveOutcome::Saved {
+            in_conflict: false,
+            ..
+        }
+    ));
+    assert_eq!(v.recipe(id).unwrap().unwrap().heads.len(), 2);
+}
+
+#[test]
+fn delete_covers_heads_and_photos_in_one_transaction_and_restore_brings_text_back() {
+    let v = vault();
+    let id = v.create_recipe(ADOBO, Some("adobo")).unwrap();
+    let base = v.recipe(id).unwrap().unwrap().displayed_rev;
+    v.save_recipe_text(id, base, "edit a\n").unwrap();
+    v.save_recipe_text(id, base, "edit b\n").unwrap();
+    let p1 = v.attach_photo(id, b"photo-one").unwrap();
+    let p2 = v.attach_photo(id, b"photo-two").unwrap();
+    let removed = v.attach_photo(id, b"photo-three").unwrap();
+    v.remove_photo(removed).unwrap();
+    let heads = v.recipe(id).unwrap().unwrap().heads;
+
+    assert!(v.delete_recipe(id).unwrap());
+    assert!(!v.delete_recipe(id).unwrap(), "second delete is a no-op");
+    let last = v.outbox().unwrap().pop().unwrap();
+    let kinds: Vec<_> = last
+        .ops
+        .iter()
+        .map(|o| (o.entity.as_str(), o.op.as_str()))
+        .collect();
+    assert_eq!(
+        kinds,
+        [("recipe", "del"), ("photo", "put"), ("photo", "put")]
+    );
+    let del: Value = serde_json::from_slice(&last.ops[0].draft).unwrap();
+    let mut covers: Vec<String> = heads.iter().map(Uuid::to_string).collect();
+    covers.sort();
+    assert_eq!(del["covers"], serde_json::json!(covers));
+    for op in &last.ops[1..] {
+        let d: Value = serde_json::from_slice(&op.draft).unwrap();
+        assert_eq!(d["set"], serde_json::json!({"deleted": true}));
+    }
+
+    let view = v.recipe(id).unwrap().unwrap();
+    assert!(!view.visible);
+    assert!(view.heads.is_empty());
+    assert_eq!(view.covered_heads, heads);
+    assert_eq!(v.count_recipes().unwrap(), 0);
+    assert!(v.photos_for_recipe(id).unwrap().is_empty());
+    assert!(v.photo(p1).unwrap().unwrap().deleted);
+    assert!(v.save_recipe_text(id, heads[0], "nope\n").is_err());
+    assert!(v.attach_photo(id, b"x").is_err());
+
+    let restored = v.restore_recipe(id).unwrap();
+    let view = v.recipe(id).unwrap().unwrap();
+    assert!(view.visible);
+    assert_eq!(view.heads, vec![restored]);
+    // The highest-ordered covered head's exact bytes.
+    assert_eq!(view.text, v.revision_text(id, heads[0]).unwrap().unwrap());
+    let rev: Value = drafts(&v).pop().unwrap();
+    assert_eq!(rev["parents"], serde_json::json!(covers));
+    assert!(v.photo(p2).unwrap().unwrap().deleted, "photos stay deleted");
+    assert!(v.restore_recipe(id).is_err(), "not deleted");
+}
+
+#[test]
+fn rename_keeps_ids_and_display_slugs_resolve_collisions_by_id() {
+    let v = vault();
+    let a = v.create_recipe("a\n", Some("soup")).unwrap();
+    let b = v.create_recipe("b\n", Some("soup")).unwrap();
+    let taken = v.create_recipe("c\n", Some("soup-2")).unwrap();
+    let slug_of = |id| {
+        v.list_recipes()
+            .unwrap()
+            .into_iter()
+            .find(|r| r.id == id)
+            .unwrap()
+            .slug
+    };
+    let (low, high) = if a.to_string() < b.to_string() {
+        (a, b)
+    } else {
+        (b, a)
+    };
+    assert_eq!(slug_of(low), "soup");
+    assert_eq!(slug_of(taken), "soup-2");
+    assert_eq!(slug_of(high), "soup-3");
+
+    let note = v
+        .put(
+            EntityKind::Note,
+            None,
+            &[
+                ("recipe", FieldValue::Text(high.to_string())),
+                ("body", FieldValue::Text("salt more".into())),
+            ],
+            &[],
+        )
+        .unwrap();
+    assert!(v.rename_recipe(high, "stew").unwrap());
+    assert!(!v.rename_recipe(high, "stew").unwrap());
+    assert_eq!(slug_of(high), "stew");
+    assert_eq!(v.recipe_id_by_slug("stew").unwrap(), Some(high));
+    let n = v.entity(EntityKind::Note, note).unwrap().unwrap();
+    assert_eq!(n["recipe"], FieldValue::Text(high.to_string()));
+    let expected = if high == a { "a\n" } else { "b\n" };
+    assert_eq!(v.recipe(high).unwrap().unwrap().text, expected);
+    for bad in ["", "Has Caps", "white space", "ünï"] {
+        assert!(v.rename_recipe(high, bad).is_err());
+    }
+
+    v.delete_recipe(low).unwrap();
+    assert_eq!(slug_of(taken), "soup-2");
+    assert_eq!(v.recipe_id_by_slug("soup").unwrap(), None);
+}
+
+// ── import provenance ───────────────────────────────────────────────
+
+#[test]
+fn import_is_idempotent_and_ids_converge_across_devices() {
+    let key = SourceKey::paprika("A1B2C3D4-E5F6-4711-8899-AABBCCDDEEFF").unwrap();
+    let phone = vault();
+    let mac = vault();
+    let ImportOutcome::Created { recipe, source } =
+        phone.import_recipe(&key, ADOBO, None, None).unwrap()
+    else {
+        panic!("first import creates");
+    };
+    let ImportOutcome::Created {
+        recipe: recipe2,
+        source: source2,
+    } = mac.import_recipe(&key, ADOBO, None, None).unwrap()
+    else {
+        panic!();
+    };
+    assert_eq!((recipe, source), (recipe2, source2));
+    assert_eq!(recipe, key.recipe_id());
+    assert_eq!(source.to_string(), "018379f8-adf7-84f8-b11a-d6981676964d");
+
+    // Edit, then re-import: nothing is overwritten.
+    let base = phone.recipe(recipe).unwrap().unwrap().displayed_rev;
+    phone.save_recipe_text(recipe, base, "edited\n").unwrap();
+    let before = phone.outbox().unwrap().len();
+    assert_eq!(
+        phone.import_recipe(&key, ADOBO, None, None).unwrap(),
+        ImportOutcome::Existing { recipe, source }
+    );
+    assert_eq!(phone.outbox().unwrap().len(), before);
+    assert_eq!(phone.recipe(recipe).unwrap().unwrap().text, "edited\n");
+    assert_eq!(phone.list_recipes().unwrap()[0].slug, "chicken-adobo");
+
+    let info = phone.find_source(&key).unwrap().unwrap();
+    assert_eq!(info.namespace, "paprika");
+    assert_eq!(info.key, "A1B2C3D4-E5F6-4711-8899-AABBCCDDEEFF");
+    assert!(!info.deleted);
+    let d = drafts(&phone)
+        .into_iter()
+        .find(|d| d["entity"] == "source")
+        .unwrap();
+    assert_eq!(d["set"]["recipe"], recipe.to_string());
+    assert!(d["set"]["imported"].as_str().unwrap().ends_with('Z'));
+
+    let capture = SourceKey::capture("pasted text");
+    phone
+        .import_recipe(&capture, "pasted text\n", Some("pasted"), Some("My Book"))
+        .unwrap();
+    assert_eq!(
+        phone
+            .find_source(&capture)
+            .unwrap()
+            .unwrap()
+            .label
+            .as_deref(),
+        Some("My Book")
+    );
+}
+
+// ── generic put ─────────────────────────────────────────────────────
+
+#[test]
+fn every_structured_entity_round_trips_through_put_with_scope_and_owner() {
+    let v = vault();
+    let recipe = v.create_recipe(ADOBO, None).unwrap();
+    let r = || FieldValue::Text(recipe.to_string());
+    let t = |s: &str| FieldValue::Text(s.into());
+    let owner = v.owner().unwrap().unwrap();
+
+    let note = v
+        .put(
+            EntityKind::Note,
+            None,
+            &[("recipe", r()), ("body", t("good"))],
+            &[],
+        )
+        .unwrap();
+    let rating = v
+        .put(
+            EntityKind::Rating,
+            None,
+            &[("recipe", r()), ("score", FieldValue::Int(4))],
+            &[],
+        )
+        .unwrap();
+    let rating2 = v
+        .put(
+            EntityKind::Rating,
+            None,
+            &[("recipe", r()), ("score", FieldValue::Int(5))],
+            &[],
+        )
+        .unwrap();
+    assert_eq!(rating, rating2, "one rating slot per recipe and user");
+    assert_eq!(
+        rating,
+        derive_eid(&["rating", &recipe.to_string(), &owner.to_string()])
+    );
+    let log = v
+        .put(
+            EntityKind::CookLog,
+            None,
+            &[
+                ("recipe", r()),
+                ("started", t("2026-12-01T18:00:00Z")),
+                ("finished", t("2026-12-01T18:45:00Z")),
+                ("steps_done", FieldValue::Int(3)),
+                ("notes", t("crispy")),
+            ],
+            &[],
+        )
+        .unwrap();
+    v.put(EntityKind::CookLog, Some(log), &[], &["notes"])
+        .unwrap();
+    let diet = v
+        .put(
+            EntityKind::Diet,
+            None,
+            &[("kind", t("allergen")), ("value", t("sesame"))],
+            &[],
+        )
+        .unwrap();
+    let milk = v
+        .put(
+            EntityKind::PantryItem,
+            None,
+            &[("name", t("Milk")), ("present", FieldValue::Bool(true))],
+            &[],
+        )
+        .unwrap();
+    let milk2 = v
+        .put(
+            EntityKind::PantryItem,
+            None,
+            &[
+                ("name", t(" milk\u{a0}")),
+                ("present", FieldValue::Bool(false)),
+            ],
+            &[],
+        )
+        .unwrap();
+    assert_eq!(milk, milk2);
+    assert_eq!(milk, derive_eid(&["pantry", "milk"]));
+    let list = v
+        .put(
+            EntityKind::GroceryList,
+            None,
+            &[("name", t("Saturday"))],
+            &[],
+        )
+        .unwrap();
+    let item = v
+        .put(
+            EntityKind::GroceryItem,
+            None,
+            &[
+                ("list", t(&list.to_string())),
+                ("name", t("eggs")),
+                ("checked", FieldValue::Bool(false)),
+                ("recipe", r()),
+            ],
+            &[],
+        )
+        .unwrap();
+    v.put(
+        EntityKind::GroceryItem,
+        Some(item),
+        &[("checked", FieldValue::Bool(true))],
+        &[],
+    )
+    .unwrap();
+    let plan = v
+        .put(
+            EntityKind::MealPlan,
+            None,
+            &[("name", t("Week 49")), ("start", t("2026-11-30"))],
+            &[],
+        )
+        .unwrap();
+    let entry = v
+        .put(
+            EntityKind::MealEntry,
+            None,
+            &[
+                ("plan", t(&plan.to_string())),
+                ("date", t("2026-12-02")),
+                ("meal", t("dinner")),
+                ("recipe", r()),
+            ],
+            &[],
+        )
+        .unwrap();
+    v.put(EntityKind::User, Some(owner), &[("name", t("Javier"))], &[])
+        .unwrap();
+
+    let get = |k, id| v.entity(k, id).unwrap().unwrap();
+    assert_eq!(get(EntityKind::Note, note)["owner"], t(&owner.to_string()));
+    assert_eq!(get(EntityKind::Note, note)["scope"], t("personal"));
+    assert_eq!(get(EntityKind::Rating, rating)["score"], FieldValue::Int(5));
+    assert!(!get(EntityKind::CookLog, log).contains_key("notes"));
+    assert_eq!(get(EntityKind::Diet, diet)["value"], t("sesame"));
+    let m = get(EntityKind::PantryItem, milk);
+    assert_eq!(m["name"], t(" milk\u{a0}"));
+    assert_eq!(m["present"], FieldValue::Bool(false));
+    assert_eq!(m["scope"], t("household"));
+    assert!(!m.contains_key("owner"));
+    assert_eq!(
+        get(EntityKind::GroceryItem, item)["checked"],
+        FieldValue::Bool(true)
+    );
+    assert_eq!(get(EntityKind::MealEntry, entry)["meal"], t("dinner"));
+    assert_eq!(get(EntityKind::User, owner)["name"], t("Javier"));
+
+    // Ops carry scope and owner; creating puts set deleted:false, updates never do.
+    for d in drafts(&v).iter().filter(|d| d["op"] == "put") {
+        let personal =
+            ["note", "rating", "cook_log", "diet"].contains(&d["entity"].as_str().unwrap());
+        assert_eq!(d["scope"], if personal { "personal" } else { "household" });
+        assert_eq!(d.get("owner").is_some(), personal);
+        if personal {
+            assert_eq!(d["owner"], owner.to_string());
+        }
+    }
+    let ops_of = |id: Uuid| -> Vec<Value> {
+        drafts(&v)
+            .into_iter()
+            .filter(|d| d["eid"] == id.to_string())
+            .collect()
+    };
+    let item_ops = ops_of(item);
+    assert_eq!(item_ops[0]["set"]["deleted"], false);
+    assert!(item_ops[1]["set"].get("deleted").is_none());
+    assert_eq!(ops_of(log)[1]["unset"], serde_json::json!(["notes"]));
+
+    // Delete and restore are explicit tombstone puts.
+    assert!(v.delete_entity(EntityKind::Note, note).unwrap());
+    assert!(!v.delete_entity(EntityKind::Note, note).unwrap());
+    assert!(
+        v.put(EntityKind::Note, Some(note), &[("body", t("x"))], &[])
+            .is_err(),
+        "a deleted entity must be restored first"
+    );
+    assert!(v.restore_entity(EntityKind::Note, note).unwrap());
+    assert_eq!(
+        get(EntityKind::Note, note)["deleted"],
+        FieldValue::Bool(false)
+    );
+    assert!(v.delete_entity(EntityKind::Recipe, recipe).is_err());
+}
+
+#[test]
+fn put_validation_rejects_bad_input_without_echoing_values_or_writing() {
+    let v = vault();
+    let recipe = v.create_recipe(ADOBO, None).unwrap();
+    let before = authored_fingerprint(&v);
+    let r = FieldValue::Text(recipe.to_string());
+    let m = FieldValue::Text(MARKER.into());
+    let b = FieldValue::Bool;
+    let t = |s: &str| FieldValue::Text(s.into());
+    let random = || FieldValue::Text(Uuid::now_v7().to_string());
+    type Case<'a> = (
+        EntityKind,
+        Option<Uuid>,
+        Vec<(&'a str, FieldValue)>,
+        Vec<&'a str>,
+    );
+    let cases: Vec<Case<'_>> = vec![
+        (
+            EntityKind::Note,
+            None,
+            vec![("recipe", r.clone()), ("bogus", m.clone())],
+            vec![],
+        ),
+        (
+            EntityKind::Note,
+            None,
+            vec![("recipe", r.clone()), ("body", FieldValue::Int(1))],
+            vec![],
+        ),
+        (EntityKind::Note, None, vec![("recipe", r.clone())], vec![]),
+        (
+            EntityKind::Note,
+            None,
+            vec![
+                ("recipe", r.clone()),
+                ("body", m.clone()),
+                ("deleted", b(true)),
+            ],
+            vec![],
+        ),
+        (
+            EntityKind::Note,
+            None,
+            vec![("recipe", m.clone()), ("body", m.clone())],
+            vec![],
+        ),
+        (
+            EntityKind::Note,
+            None,
+            vec![("recipe", random()), ("body", m.clone())],
+            vec![],
+        ),
+        (
+            EntityKind::Note,
+            Some(Uuid::now_v7()),
+            vec![("body", m.clone())],
+            vec![],
+        ),
+        (
+            EntityKind::Note,
+            None,
+            vec![
+                ("recipe", r.clone()),
+                ("body", m.clone()),
+                ("body", m.clone()),
+            ],
+            vec![],
+        ),
+        (
+            EntityKind::Rating,
+            None,
+            vec![("recipe", r.clone()), ("score", FieldValue::Int(6))],
+            vec![],
+        ),
+        (
+            EntityKind::Rating,
+            Some(Uuid::now_v7()),
+            vec![("recipe", r.clone()), ("score", FieldValue::Int(3))],
+            vec![],
+        ),
+        (
+            EntityKind::Diet,
+            None,
+            vec![("kind", m.clone()), ("value", m.clone())],
+            vec![],
+        ),
+        (
+            EntityKind::PantryItem,
+            None,
+            vec![("present", b(true))],
+            vec![],
+        ),
+        (
+            EntityKind::PantryItem,
+            None,
+            vec![
+                ("name", m.clone()),
+                ("present", b(true)),
+                ("expiry", t("2026-2-1")),
+            ],
+            vec![],
+        ),
+        (
+            EntityKind::PantryItem,
+            None,
+            vec![("name", m.clone()), ("present", b(true))],
+            vec!["name"],
+        ),
+        (
+            EntityKind::PantryItem,
+            None,
+            vec![
+                ("name", m.clone()),
+                ("present", b(true)),
+                ("qty", m.clone()),
+            ],
+            vec!["qty"],
+        ),
+        (
+            EntityKind::CookLog,
+            None,
+            vec![
+                ("recipe", r.clone()),
+                ("started", t("2026-12-01 18:00:00")),
+                ("finished", t("2026-12-01T18:00:00.5Z")),
+            ],
+            vec![],
+        ),
+        (
+            EntityKind::GroceryItem,
+            None,
+            vec![
+                ("list", random()),
+                ("name", m.clone()),
+                ("checked", b(false)),
+            ],
+            vec![],
+        ),
+        (
+            EntityKind::PantryItem,
+            None,
+            vec![
+                ("name", m.clone()),
+                ("present", b(true)),
+                ("expiry", t("+10000-01-01")),
+            ],
+            vec![],
+        ),
+        (
+            EntityKind::CookLog,
+            None,
+            vec![
+                ("recipe", r.clone()),
+                ("started", t("+10000-01-01T00:00:00Z")),
+                ("finished", t("2026-12-01T18:00:00Z")),
+            ],
+            vec![],
+        ),
+        (
+            EntityKind::Note,
+            None,
+            vec![("recipe", r.clone()), (MARKER, m.clone())],
+            vec![],
+        ),
+        (
+            EntityKind::Note,
+            Some(Uuid::now_v7()),
+            vec![("body", t("x"))],
+            vec![MARKER],
+        ),
+        (EntityKind::User, None, vec![("name", m.clone())], vec![]),
+        (EntityKind::Recipe, None, vec![("slug", m.clone())], vec![]),
+        (EntityKind::Photo, None, vec![], vec![]),
+        (EntityKind::Note, None, vec![], vec![]),
+    ];
+    for (i, (kind, id, set, unset)) in cases.into_iter().enumerate() {
+        let err = v
+            .put(kind, id, &set, &unset)
+            .expect_err(&format!("case {i}"));
+        assert!(!err.to_string().contains(MARKER), "case {i}: {err}");
+    }
+    assert_eq!(authored_fingerprint(&v), before, "nothing was written");
+}
+
+// ── transactions, size cap, HLC ─────────────────────────────────────
+
+#[test]
+fn an_oversized_change_is_refused_before_commit_and_leaves_nothing() {
+    let v = vault();
+    v.create_recipe("small\n", Some("s")).unwrap();
+    let before = authored_fingerprint(&v);
+    let hlc = v.hlc().unwrap();
+    let big = "x".repeat(MAX_BATCH_BODY);
+    let err = v.create_recipe(&big, Some("big")).unwrap_err();
+    assert!(matches!(err, crate::StoreError::TooLarge { .. }));
+    assert_eq!(authored_fingerprint(&v), before);
+    assert_eq!(v.hlc().unwrap(), hlc);
+    assert_eq!(v.count_recipes().unwrap(), 1);
+
+    // Just under the cap commits.
+    let fits = "y".repeat(MAX_BATCH_BODY - 20 * 1024);
+    v.create_recipe(&fits, Some("fits")).unwrap();
+}
+
+#[test]
+fn hlc_ticks_per_op_never_moves_back_and_fails_closed_on_overflow() {
+    let (v, now) = vault_at(1_000_000);
+    v.create_recipe("a\n", Some("a")).unwrap();
+    let hlcs: Vec<Hlc> = v.outbox().unwrap()[0].ops.iter().map(|o| o.hlc).collect();
+    assert_eq!(
+        hlcs,
+        [
+            Hlc { w: 1_000_000, c: 0 },
+            Hlc { w: 1_000_000, c: 1 },
+            Hlc { w: 1_000_000, c: 2 }
+        ]
+    );
+    assert_eq!(
+        drafts(&v)[2]["hlc"],
+        serde_json::json!({"c": 2, "w": 1_000_000u64})
+    );
+
+    now.store(500, Ordering::SeqCst); // clock set backwards
+    v.create_recipe("b\n", Some("b")).unwrap();
+    assert_eq!(v.hlc().unwrap(), Hlc { w: 1_000_000, c: 4 });
+
+    v.conn()
+        .execute("UPDATE hlc_state SET c = 65535", [])
+        .unwrap();
+    let before = authored_fingerprint(&v);
+    let err = v.create_recipe("c\n", Some("c")).unwrap_err();
+    assert!(matches!(err, crate::StoreError::ClockBehind));
+    assert_eq!(authored_fingerprint(&v), before);
+
+    now.store(1_000_001, Ordering::SeqCst);
+    v.create_recipe("c\n", Some("c")).unwrap();
+    assert_eq!(v.hlc().unwrap().w, 1_000_001);
+}
+
+// ── photos ──────────────────────────────────────────────────────────
+
+#[test]
+fn photos_are_bounded_blobs_with_local_asset_references() {
+    let v = vault();
+    let recipe = v.create_recipe(ADOBO, None).unwrap();
+    let bytes: Vec<u8> = (0..300_000u32).map(|i| (i % 251) as u8).collect();
+    let photo = v.attach_photo(recipe, &bytes).unwrap();
+    assert_eq!(v.photo_bytes(photo).unwrap().unwrap(), bytes);
+    let info = v.photo(photo).unwrap().unwrap();
+    assert_eq!((info.pos, info.len, info.deleted), (0, 300_000, false));
+
+    let d = drafts(&v).pop().unwrap();
+    assert_eq!(d["entity"], "photo");
+    assert_eq!(
+        d["set"]["asset"],
+        serde_json::json!({"id": info.asset.to_string(), "len": 300_000})
+    );
+    assert_eq!(d["set"]["pos"], 0);
+
+    assert!(v.attach_photo(recipe, b"").is_err());
+    let err = v
+        .attach_photo(recipe, &vec![0u8; MAX_PHOTO_BYTES + 1])
+        .unwrap_err();
+    assert!(matches!(err, crate::StoreError::TooLarge { .. }));
+    let max = v.attach_photo(recipe, &vec![1u8; MAX_PHOTO_BYTES]).unwrap();
+    assert_eq!(v.photo(max).unwrap().unwrap().pos, 1);
+
+    let thumb = Thumbnail {
+        bytes: vec![9; 1000],
+        width: 64,
+        height: 48,
+    };
+    v.set_photo_thumbnail(photo, &thumb).unwrap();
+    assert_eq!(v.photo_thumbnail(photo).unwrap().unwrap(), thumb);
+    let big = Thumbnail {
+        bytes: vec![0; MAX_THUMBNAIL_BYTES + 1],
+        width: 1,
+        height: 1,
+    };
+    assert!(v.set_photo_thumbnail(photo, &big).is_err());
+    let ops_before = count(&v, "ops");
+    v.set_photo_thumbnail(photo, &thumb).unwrap();
+    assert_eq!(count(&v, "ops"), ops_before, "thumbnails are device-local");
+
+    let new_asset = v.replace_photo(photo, b"replacement").unwrap();
+    assert_ne!(new_asset, info.asset);
+    assert_eq!(v.photo_bytes(photo).unwrap().unwrap(), b"replacement");
+    assert_eq!(count(&v, "photo_asset_bytes"), 3, "the old asset is kept");
+    assert!(
+        v.photo_thumbnail(photo).unwrap().is_none(),
+        "thumbnail follows the asset"
+    );
+
+    assert!(v.remove_photo(photo).unwrap());
+    assert!(!v.remove_photo(photo).unwrap());
+    assert_eq!(v.photos_for_recipe(recipe).unwrap().len(), 1);
+    assert!(v.replace_photo(photo, b"x").is_err());
+}
+
+// ── projections ─────────────────────────────────────────────────────
+
+fn populate(v: &Vault) -> Uuid {
+    let id = v.create_recipe(ADOBO, None).unwrap();
+    v.create_recipe(
+        "---\ntitle: Toast\ntags: [quick]\n---\nToast @bread{2%slices}.\n",
+        None,
+    )
+    .unwrap();
+    let gone = v.create_recipe("gone\n", Some("gone")).unwrap();
+    v.attach_photo(gone, b"img").unwrap();
+    v.delete_recipe(gone).unwrap();
+    let base = v.recipe(id).unwrap().unwrap().displayed_rev;
+    v.save_recipe_text(id, base, &format!("{ADOBO}Add @garlic{{6%cloves}}.\n"))
+        .unwrap();
+    v.save_recipe_text(id, base, "---\ntitle: Adobo B\n---\nOther.\n")
+        .unwrap();
+    v.attach_photo(id, b"adobo photo").unwrap();
+    v.import_recipe(
+        &SourceKey::url("https://Example.com/r#x").unwrap(),
+        "url\n",
+        Some("from-url"),
+        None,
+    )
+    .unwrap();
+    v.put(
+        EntityKind::Rating,
+        None,
+        &[
+            ("recipe", FieldValue::Text(id.to_string())),
+            ("score", FieldValue::Int(5)),
+        ],
+        &[],
+    )
+    .unwrap();
+    v.put(
+        EntityKind::PantryItem,
+        None,
+        &[
+            ("name", FieldValue::Text("Rice".into())),
+            ("present", FieldValue::Bool(true)),
+        ],
+        &[],
+    )
+    .unwrap();
+    id
+}
+
+#[test]
+fn rebuild_reproduces_the_projection_and_never_touches_authored_rows() {
+    let v = vault();
+    let adobo = populate(&v);
+    let incremental = projection_dump(&v);
+    assert_eq!(v.count_recipes().unwrap(), 3);
+    let before = authored_fingerprint(&v);
+
+    v.conn()
+        .execute_batch("DELETE FROM proj_fts; DELETE FROM proj_tags; DELETE FROM proj_recipes;")
+        .unwrap();
+    let report = v.rebuild_projections(&|| false).unwrap();
+    assert_eq!(report.projected, 3);
+    assert_eq!(projection_dump(&v), incremental);
+    assert_eq!(authored_fingerprint(&v), before);
+
+    // The displayed (newest) head is the one indexed.
+    assert!(v.search("soy").unwrap().is_empty());
+    let hits = v.search("other").unwrap();
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].id, adobo);
+    assert_eq!(v.search("quick").unwrap().len(), 1);
+    assert!(v.search("\"unbalanced").is_ok());
+    let listed = v.list_recipes().unwrap();
+    let toast = listed.iter().find(|r| r.slug == "toast").unwrap();
+    assert_eq!(toast.tags, ["quick"]);
+    assert!(listed.iter().find(|r| r.id == adobo).unwrap().in_conflict);
+}
+
+#[test]
+fn a_cancelled_rebuild_rolls_back() {
+    let v = vault();
+    populate(&v);
+    // A distinguishable projection that only survives if the rebuild rolls back.
+    v.conn()
+        .execute("UPDATE proj_recipes SET title = 'STALE-PROJECTION'", [])
+        .unwrap();
+    let projection = projection_dump(&v);
+    let before = authored_fingerprint(&v);
+    let calls = std::cell::Cell::new(0);
+    let err = v
+        .rebuild_projections(&|| {
+            calls.set(calls.get() + 1);
+            calls.get() > 2
+        })
+        .unwrap_err();
+    assert!(matches!(err, crate::StoreError::Cancelled));
+    assert_eq!(projection_dump(&v), projection);
+    assert!(
+        projection
+            .iter()
+            .any(|row| row.contains("STALE-PROJECTION"))
+    );
+    assert_eq!(authored_fingerprint(&v), before);
+}
+
+/// The incremental projection equals a full rebuild, and display slugs stay
+/// unique.
+fn assert_projection_consistent(v: &Vault, step: &str) {
+    let incremental = projection_dump(v);
+    let slugs: Vec<String> = v
+        .list_recipes()
+        .unwrap()
+        .into_iter()
+        .map(|r| r.slug)
+        .collect();
+    let unique: std::collections::HashSet<_> = slugs.iter().collect();
+    assert_eq!(
+        unique.len(),
+        slugs.len(),
+        "{step}: duplicate display slugs {slugs:?}"
+    );
+    v.rebuild_projections(&|| false).unwrap();
+    assert_eq!(projection_dump(v), incremental, "{step}");
+}
+
+#[test]
+fn every_recipe_change_keeps_the_incremental_projection_equal_to_a_rebuild() {
+    let v = vault();
+    let a = v.create_recipe("Untitled one.\n", Some("soup")).unwrap();
+    let b = v.create_recipe("Untitled two.\n", Some("soup")).unwrap();
+    assert_projection_consistent(&v, "create");
+    let rev = |id| v.recipe(id).unwrap().unwrap().displayed_rev;
+    v.save_recipe_text(a, rev(a), "Edited one.\n").unwrap();
+    assert_projection_consistent(&v, "save a");
+    v.save_recipe_text(b, rev(b), "Edited two.\n").unwrap();
+    assert_projection_consistent(&v, "save b");
+    let base = rev(a);
+    v.save_recipe_text(a, base, "Head x.\n").unwrap();
+    v.save_recipe_text(a, base, "Head y.\n").unwrap();
+    assert_projection_consistent(&v, "conflict");
+    let heads = v.recipe(a).unwrap().unwrap().heads;
+    v.resolve_recipe_conflict(a, &heads, "Resolved.\n").unwrap();
+    assert_projection_consistent(&v, "resolve");
+    v.rename_recipe(b, "stew").unwrap();
+    assert_projection_consistent(&v, "rename");
+    assert_eq!(
+        v.list_recipes()
+            .unwrap()
+            .iter()
+            .find(|r| r.id == b)
+            .unwrap()
+            .title,
+        fond_domain::title_from_stem("stew"),
+        "rename re-projects the fallback title"
+    );
+    v.rename_recipe(b, "soup").unwrap();
+    assert_projection_consistent(&v, "rename back");
+    v.delete_recipe(a).unwrap();
+    assert_projection_consistent(&v, "delete");
+    v.restore_recipe(a).unwrap();
+    assert_projection_consistent(&v, "restore");
+}
+
+#[test]
+fn the_rebuild_guard_denies_writes_outside_the_projection() {
+    let v = vault();
+    populate(&v);
+    let before = authored_fingerprint(&v);
+    // A trigger that would write an authored table from a projection insert.
+    v.conn()
+        .execute_batch(
+            "CREATE TRIGGER sneaky AFTER INSERT ON proj_recipes BEGIN \
+             UPDATE users SET name = 'pwned'; END;",
+        )
+        .unwrap();
+    let err = v.rebuild_projections(&|| false).unwrap_err();
+    assert!(matches!(err, crate::StoreError::Database { .. }), "{err}");
+    v.conn().execute_batch("DROP TRIGGER sneaky;").unwrap();
+    assert_eq!(authored_fingerprint(&v), before);
+
+    // The guard is removed afterwards; the vault still works.
+    v.rebuild_projections(&|| false).unwrap();
+    v.create_recipe("after\n", Some("after")).unwrap();
+
+    // Direct check of the authorizer on statements run under the guard.
+    let tx = v.conn().unchecked_transaction().unwrap();
+    let guard = super::projection::tests_support::guard(&tx);
+    for sql in [
+        "UPDATE recipes SET slug = 'x'",
+        "DELETE FROM ops",
+        "INSERT INTO vault_meta (key, value) VALUES ('k', 'v')",
+        "UPDATE hlc_state SET c = 0",
+        "DELETE FROM photo_asset_bytes",
+        "CREATE TABLE t (x)",
+        "CREATE TEMP TABLE t (x)",
+        "PRAGMA journal_mode = DELETE",
+        "ATTACH ':memory:' AS other",
+        "DROP TABLE proj_tags",
+    ] {
+        assert!(tx.execute_batch(sql).is_err(), "{sql}");
+    }
+    tx.execute_batch("DELETE FROM proj_tags; DELETE FROM proj_fts;")
+        .unwrap();
+    drop(guard);
+}
+
+// ── format guards ───────────────────────────────────────────────────
+
+#[test]
+fn cli_and_vault_schemas_refuse_each_other() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("vault-schema.db");
+    {
+        let mut conn = rusqlite::Connection::open(&path).unwrap();
+        super::init(&mut conn).unwrap();
+        assert!(is_vault(&conn).unwrap());
+        super::check_format(&conn).unwrap();
+    }
+    assert!(matches!(
+        crate::FondDb::open(&path),
+        Err(crate::StoreError::NotAVault)
+    ));
+
+    let cli = dir.path().join("cli.db");
+    drop(crate::FondDb::open(&cli).unwrap());
+    let conn = rusqlite::Connection::open(&cli).unwrap();
+    assert!(!is_vault(&conn).unwrap());
+    assert!(matches!(
+        super::check_format(&conn),
+        Err(crate::StoreError::NotAVault)
+    ));
+
+    let newer = dir.path().join("newer.db");
+    let mut conn = rusqlite::Connection::open(&newer).unwrap();
+    super::init(&mut conn).unwrap();
+    conn.execute(
+        "UPDATE vault_meta SET value = '2' WHERE key = 'format_version'",
+        [],
+    )
+    .unwrap();
+    assert!(matches!(
+        super::check_format(&conn),
+        Err(crate::StoreError::UnsupportedVaultFormat { .. })
+    ));
+}
+
+#[test]
+fn an_empty_file_is_claimed_by_the_first_opener() {
+    let dir = tempfile::tempdir().unwrap();
+    // A vault claims the empty file before migrating: the CLI then refuses it.
+    let path = dir.path().join("claimed-vault.db");
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    super::check_format(&conn).unwrap();
+    drop(conn);
+    assert!(matches!(
+        crate::FondDb::open(&path),
+        Err(crate::StoreError::NotAVault)
+    ));
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    super::check_format(&conn).unwrap();
+
+    // And the other way round.
+    let path = dir.path().join("claimed-cli.db");
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    super::claim_format(&conn, super::Format::Cli).unwrap();
+    assert!(matches!(
+        super::check_format(&conn),
+        Err(crate::StoreError::NotAVault)
+    ));
+    drop(conn);
+    drop(crate::FondDb::open(&path).unwrap());
+
+    // An empty file with an unknown application ID belongs to neither.
+    let path = dir.path().join("foreign.db");
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    conn.execute_batch("PRAGMA application_id = 42").unwrap();
+    assert!(matches!(
+        super::check_format(&conn),
+        Err(crate::StoreError::NotAVault)
+    ));
+    drop(conn);
+    assert!(matches!(
+        crate::FondDb::open(&path),
+        Err(crate::StoreError::NotAVault)
+    ));
+}
+
+#[test]
+fn a_claim_waits_for_a_concurrent_migration_instead_of_racing_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("race.db");
+    // Another opener is mid-migration: it holds the write lock and has created
+    // a CLI table but not committed.
+    let cli = rusqlite::Connection::open(&path).unwrap();
+    cli.execute_batch("BEGIN IMMEDIATE; CREATE TABLE refinery_schema_history (v INTEGER);")
+        .unwrap();
+    let vault = rusqlite::Connection::open(&path).unwrap();
+    vault.busy_timeout(std::time::Duration::ZERO).unwrap();
+    // The vault sees an empty file, so it must take the lock; it cannot claim
+    // the file while the other opener holds it.
+    assert!(super::check_format(&vault).is_err());
+    cli.execute_batch("COMMIT").unwrap();
+    // Once the other opener's tables are visible, the file is not a vault.
+    assert!(matches!(
+        super::check_format(&vault),
+        Err(crate::StoreError::NotAVault)
+    ));
+    let id: i32 = vault
+        .query_row("PRAGMA application_id", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(id, 0, "nothing was claimed");
+}
+
+#[test]
+fn reopening_writes_no_ops() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v.db");
+    let mut conn = rusqlite::Connection::open(&path).unwrap();
+    super::init(&mut conn).unwrap();
+    drop(conn);
+    let mut conn = rusqlite::Connection::open(&path).unwrap();
+    super::check_format(&conn).unwrap();
+    super::init(&mut conn).unwrap();
+    let ops: i64 = conn
+        .query_row("SELECT count(*) FROM ops", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(ops, 0);
+}

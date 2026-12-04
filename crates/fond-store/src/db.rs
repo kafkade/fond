@@ -36,32 +36,13 @@ impl FondDb {
     /// may still update the WAL's shared-memory index (`-shm`) or recover a hot
     /// rollback journal, which restores the pre-crash bytes. Temporary tables
     /// and indices are kept in memory.
+    ///
+    /// An app vault (see [`crate::vault`]) is refused with
+    /// [`crate::StoreError::NotAVault`] before anything is written: the CLI
+    /// schema never migrates a vault.
     pub fn open_keyed(path: &Path, key: &crate::DbKey) -> Result<Self, crate::StoreError> {
-        crate::cipher::ensure_vault_path(path)?;
-        // Check the engine before touching `path`, so plain SQLite creates
-        // nothing on disk.
-        let probe = Connection::open_in_memory()?;
-        crate::cipher::ensure_sqlcipher(&probe)?;
-        drop(probe);
-
-        let flags = OpenFlags::SQLITE_OPEN_READ_WRITE
-            | OpenFlags::SQLITE_OPEN_CREATE
-            | OpenFlags::SQLITE_OPEN_NO_MUTEX
-            | OpenFlags::SQLITE_OPEN_PRIVATE_CACHE;
-        let mut conn =
-            Connection::open_with_flags(path, flags).map_err(|e| crate::StoreError::Database {
-                message: format!("failed to open database: {e}"),
-            })?;
-        // Until the key is proven, closing must not checkpoint a pending WAL
-        // into the database file.
-        conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)?;
-        crate::cipher::apply_key(&conn, key)?;
-        conn.pragma_update(None, "temp_store", "MEMORY")
-            .map_err(|e| crate::StoreError::Database {
-                message: format!("failed to set temp_store: {e}"),
-            })?;
-        conn.query_row("SELECT count(*) FROM sqlite_master", [], |_| Ok(()))
-            .map_err(|_| crate::StoreError::WrongKey)?;
+        let mut conn = open_keyed_connection(path, key)?;
+        crate::vault::claim_format(&conn, crate::vault::Format::Cli)?;
         conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, false)?;
         Self::init(&mut conn)?;
         Ok(Self { conn })
@@ -77,6 +58,7 @@ impl FondDb {
     }
 
     fn init(conn: &mut Connection) -> Result<(), crate::StoreError> {
+        crate::vault::claim_format(conn, crate::vault::Format::Cli)?;
         conn.execute_batch("PRAGMA foreign_keys = ON;")
             .map_err(|e| crate::StoreError::Database {
                 message: format!("failed to enable foreign keys: {e}"),
@@ -101,4 +83,43 @@ impl FondDb {
     pub fn conn(&self) -> &Connection {
         &self.conn
     }
+}
+
+/// Open `path` with SQLCipher and a raw key, and prove the key.
+///
+/// Fails without creating the file when the linked SQLite is not SQLCipher or
+/// `path` is not a plain file path. Returns the connection with
+/// `NO_CKPT_ON_CLOSE` still **on**: the caller checks the file's format first
+/// and turns it off only once it accepts the file, so a rejected file's WAL is
+/// never checkpointed into it. Temporary tables and indices stay in memory.
+pub(crate) fn open_keyed_connection(
+    path: &Path,
+    key: &crate::DbKey,
+) -> Result<Connection, crate::StoreError> {
+    crate::cipher::ensure_vault_path(path)?;
+    // Check the engine before touching `path`, so plain SQLite creates
+    // nothing on disk.
+    let probe = Connection::open_in_memory()?;
+    crate::cipher::ensure_sqlcipher(&probe)?;
+    drop(probe);
+
+    let flags = OpenFlags::SQLITE_OPEN_READ_WRITE
+        | OpenFlags::SQLITE_OPEN_CREATE
+        | OpenFlags::SQLITE_OPEN_NO_MUTEX
+        | OpenFlags::SQLITE_OPEN_PRIVATE_CACHE;
+    let conn =
+        Connection::open_with_flags(path, flags).map_err(|e| crate::StoreError::Database {
+            message: format!("failed to open database: {e}"),
+        })?;
+    // Until the key is proven and the format accepted, closing must not
+    // checkpoint a pending WAL into the database file.
+    conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)?;
+    crate::cipher::apply_key(&conn, key)?;
+    conn.pragma_update(None, "temp_store", "MEMORY")
+        .map_err(|e| crate::StoreError::Database {
+            message: format!("failed to set temp_store: {e}"),
+        })?;
+    conn.query_row("SELECT count(*) FROM sqlite_master", [], |_| Ok(()))
+        .map_err(|_| crate::StoreError::WrongKey)?;
+    Ok(conn)
 }

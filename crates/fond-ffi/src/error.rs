@@ -73,6 +73,26 @@ pub enum FondError {
     /// content.
     #[error("internal error: {message}")]
     Internal { message: String },
+
+    /// The file is not a fond vault (or a vault was opened as a legacy index).
+    #[error("not a fond vault")]
+    NotAVault,
+
+    /// The vault was written by a newer fond; update the app.
+    #[error("vault format {found} is newer than this app supports")]
+    UnsupportedVaultFormat { found: String },
+
+    /// A vault record does not exist. `what` names the kind and ID only.
+    #[error("not found: {what}")]
+    RecordNotFound { what: String },
+
+    /// A value exceeds a size limit (photo, thumbnail, or one change).
+    #[error("{what} is too large (limit {limit} bytes)")]
+    TooLarge { what: String, limit: u64 },
+
+    /// The device clock is behind the last write; retry shortly.
+    #[error("the clock is behind the last recorded write; try again shortly")]
+    ClockBehind,
 }
 
 impl From<StoreError> for FondError {
@@ -94,6 +114,14 @@ impl From<StoreError> for FondError {
                 FondError::EncryptionUnavailable { message }
             }
             StoreError::Cancelled => FondError::Cancelled,
+            StoreError::NotAVault => FondError::NotAVault,
+            StoreError::UnsupportedVaultFormat { found } => {
+                FondError::UnsupportedVaultFormat { found }
+            }
+            StoreError::NotFound { what } => FondError::RecordNotFound { what },
+            StoreError::Invalid { message } => FondError::InvalidArgument { message },
+            StoreError::TooLarge { what, limit } => FondError::TooLarge { what, limit },
+            StoreError::ClockBehind => FondError::ClockBehind,
         }
     }
 }

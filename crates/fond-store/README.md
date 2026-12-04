@@ -1,10 +1,15 @@
 # fond-store
 
-SQLite persistence, migrations, and FTS5 search for [fond](https://github.com/kafkade/fond) — a local-first, CLI-first personal cooking & recipe manager.
+SQLite persistence, migrations, and FTS5 search for [fond](https://github.com/kafkade/fond) — a local-first personal cooking & recipe manager.
 
-The database is a **derived index** — `.cook` recipe files on disk are the source of truth, and `fond reindex` rebuilds the DB from those files. The database is disposable; the files are sacred.
+Two storage models live here:
+
+- **The app's encrypted vault** (`vault` module, ADR-024) is authoritative. One SQLCipher database per device holds each recipe's exact Cooklang bytes under a durable UUID, its revisions and conflict heads, photos as bounded blobs, and every other authored entity with its scope and owner. Every mutation writes its sync ops and an outbox row in the same transaction. Search and structured recipe rows are projections that `Vault::rebuild_projections` recreates without touching authored rows. Format: [docs/vault-format-v1.md](../../docs/vault-format-v1.md).
+- **The CLI developer tool's home** (`FondDb`, ADR-002) is a **derived index**: `.cook` recipe files on disk are the source of truth, and `fond reindex` rebuilds the DB from those files. The CLI never opens a vault, and a vault never opens a CLI database.
 
 ## Features
+
+- **Vault** (`sqlcipher` feature for keyed open) — `Vault::open_keyed(path, &DbKey)`; typed recipe (create, import with synced source IDs, save, resolve, rename, delete, restore), photo (attach, replace, remove, thumbnails), and field-level `put` APIs; op drafts and outbox for sync (#187); authorizer-guarded projection rebuild; full-text search.
 
 - **FTS5 full-text search** across recipe titles, ingredients, steps, and tags with relevance ranking.
 - **Filtered queries** — combine tag, cuisine, max cook time, and source filters with text search.
