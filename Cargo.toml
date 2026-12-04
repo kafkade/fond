@@ -12,6 +12,19 @@ members = [
     "crates/fond-web",
     "crates/fond-ffi",
 ]
+# The active crates of the iPhone + Mac alpha (docs/release-alpha.md, "Existing
+# out-of-scope code"). Plain `cargo build` / `cargo test` cover only these. The
+# CLI developer tool (`fond`) and the dormant `fond-web` / `fond-voice` build by
+# name (`-p fond`) and in the non-gating CI job.
+default-members = [
+    "crates/fond-core",
+    "crates/fond-domain",
+    "crates/fond-import",
+    "crates/fond-scrape",
+    "crates/fond-store",
+    "crates/fond-timeline",
+    "crates/fond-ffi",
+]
 
 [workspace.package]
 version = "1.0.0"

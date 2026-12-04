@@ -152,7 +152,7 @@ building as an unreleased **developer tool**.
 | `fond-web`, `fond-voice` | `publish = false`; a `DORMANT.md` note per crate; out of gating CI (only through the CLI job). |
 | `FondWatch`, `FondWatchWidget`, `apple/Shared` relay, `PhoneSessionRelay` | Removed from the generated project **and** from the app's startup binding; marked dormant. |
 | Plaintext folder mode in the app (synced folder, sample library seeding) | Replaced by the vault and migration (R-02); removed from the app after migration ships. |
-| `release.yml` (CLI binaries, crates.io publishing) | Triggers disabled before any alpha tag; publishing of library crates is suspended with it; unused registry secrets are removed in coordination with IaC. |
+| `release.yml` (CLI binaries, crates.io publishing) | Moved to `.github/dormant-workflows/` (#174), so no tag or dispatch can run it; publishing of library crates is suspended with it; the unused `CARGO_REGISTRY_TOKEN` secret is removed in coordination with IaC. |
 | Active crates (`fond-core`, `fond-domain`, `fond-store`, `fond-import`, `fond-scrape`, `fond-timeline`, `fond-ffi`, and any new sync crate) | Gated explicitly in CI as the active package set (not `--workspace`). |
 | Required status checks | The required context **`CI`** stays stable; child jobs (including the Apple build, once stable) aggregate into it. Changing a required context must be coordinated with `kafkade/github-infra` (`repos/fond/main.tf`, `required_status_checks`) or PRs block. |
 | Zero-Knowledge Sync issues (#120 – #139) | Labeled `dormant` and moved to *Post-alpha — self-hosted zero-knowledge sync (dormant)*; still valid for a future non-Apple path. #124 (durable recipe IDs) is re-scoped into the alpha (D-05). |

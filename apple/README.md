@@ -5,8 +5,8 @@
 > [docs/release-alpha.md](../docs/release-alpha.md). Done: one multiplatform target with bundle ID
 > `com.kafkade.fond` on iOS 26 / macOS 26, with app tests in CI (#173). Planned: an encrypted
 > SQLCipher vault replacing the plaintext sample and synced-folder libraries (with a guided
-> migration), opt-in end-to-end encrypted CloudKit sync, and the watchOS companion and widget
-> becoming dormant. This README describes the app as it is today.
+> migration) and opt-in end-to-end encrypted CloudKit sync. The watchOS companion and widget are
+> dormant (#174). This README describes the app as it is today.
 
 This directory holds fond's Apple-platform front-ends. They are **skins over the
 Rust core** — all recipe logic (parsing, search, scaling, cooking timelines)
@@ -19,8 +19,7 @@ Scope today: **read, cook mode, and editing** (browse, search, view, scale,
 cooking timeline; plus create/edit/delete recipes and attach photos, written
 back to the canonical `.cook` files with a lossless Cooklang round-trip) with an
 **iPad-optimized adaptive layout** (three-column split view + side-by-side cook
-mode with live kitchen timers) and a **watchOS companion** for active cook
-timers, wrist alerts, and a "Next up" complication. The app can also point at a
+mode with live kitchen timers). The watchOS companion is dormant (see below). The app can also point at a
 **user-chosen synced folder** so its edits reach the CLI and other devices — see
 [Using the app with a synced folder](#using-the-app-with-a-synced-folder).
 
@@ -74,31 +73,14 @@ directory. The app treats that folder as your
   entitlements are inert; a signed build enforces them (macOS can otherwise reach
   `~/fond` directly).
 
-## watchOS companion (active timers & alerts)
+## watchOS companion (dormant)
 
-The Watch app is a thin **timer/alert/control surface** — it does *not* embed the
-Rust core. The phone stays the single owner of `FondClient` and the timeline;
-when you start cook mode there, the app lowers the backward-scheduled
-`ScheduledTimelineDto` + its live timers into a plain `Codable`
-`CookSessionPayload` (in [`Shared/`](Shared/)) and relays it to the Watch over
-**WatchConnectivity** (`updateApplicationContext`). See
+The watchOS companion (`FondWatch`), its "Next up" widget (`FondWatchWidget`), and the phone ⇄ watch
+relay (`Shared/`) are **dormant** for the alpha (ADR-024 D-01, #174): they are not in the generated
+project, not embedded in the app, and not built in CI, and the app no longer binds the relay at
+startup. The code stays in the repository as described in [`FondWatch/DORMANT.md`](FondWatch/DORMANT.md)
+and [`Shared/DORMANT.md`](Shared/DORMANT.md); the design is in
 [ADR-014](../docs/adr/014-watch-companion-relay.md).
-
-On the wrist you get:
-
-- A live **active-timer list** with countdowns derived from relayed absolute
-  deadlines (so both sides stay in sync even if ticks coalesce).
-- **Local notifications + haptics** when a step timer fires — pre-scheduled per
-  running timer so the alert lands even when the app is backgrounded.
-- A **"Next up" complication / Smart Stack widget** (`FondWatchWidget`) showing
-  the imminent step or running timer with an OS-driven live countdown.
-- **Start / pause / +1 min / cancel / advance / end** controls that send messages
-  back to the phone, which mutates the authoritative session and re-broadcasts.
-
-The App Group (`group.com.kafkade.fond`) shares the latest snapshot from the
-Watch app to its widget; on unsigned local PoC builds the group container isn't
-provisioned, so the widget reads whatever the app last wrote within its own
-sandbox — fully wired for a signed build.
 
 ## iPad / adaptive layout
 
@@ -123,16 +105,15 @@ apple/
   FondKit/               Swift package wrapping the bindings + framework (+ tests)
   FondApp/               Multiplatform SwiftUI app (iOS + macOS) — project.yml,
                          entitlements, and Tests/FondTests (hosted app tests)
-  FondWatch/             watchOS companion app (active timers & alerts)
-  FondWatchWidget/       watchOS "Next up" complication / Smart Stack widget
-  Shared/                Plain Codable relay payload shared by app + watch + widget
+  FondWatch/             watchOS companion app — dormant, not in the project
+  FondWatchWidget/       watchOS "Next up" widget — dormant, not in the project
+  Shared/                Phone ⇄ watch relay payload and phone side — dormant
   SampleData/recipes/    Sample .cook files bundled into the app
 ```
 
 Generated artifacts (`FondKit/xcframework/`, `FondKit/Sources/FondKit/fond_ffi.swift`,
-`FondApp/FondApp.xcodeproj`, `SampleData/fond.db`, and the `FondWatch*/Info.plist`
-and `*.entitlements` files XcodeGen generates from `project.yml`) are git-ignored —
-recreate them with the steps below. The app's own entitlements
+`FondApp/FondApp.xcodeproj`, and `SampleData/fond.db`) are git-ignored — recreate them
+with the steps below. The app's own entitlements
 (`FondApp/Fond-iOS.entitlements`, `Fond-macOS.entitlements`,
 `Fond-macOS-AdHoc.entitlements`) are committed.
 
@@ -175,14 +156,6 @@ group (`$(AppIdentifierPrefix)com.kafkade.fond`) for the vault key. To run on a
 device or a signed Mac build, pick your team in Xcode (no team ID is committed).
 Without a team, build macOS with the ad-hoc override above. The iCloud container
 and CloudKit entitlements arrive with #218.
-
-To run the **watchOS companion**, pick the `FondWatch` scheme with a paired
-iPhone + Apple Watch simulator (the watch app is embedded in the iOS `Fond`
-app for the iOS destination). Start cook mode on the phone and the same timers,
-"Next up" step, and wrist controls appear on the Watch; a firing timer produces
-a haptic alert. The `FondWatch`/`FondWatchWidget` targets don't link the
-xcframework, but the shared project still resolves the `FondKit` package, so run
-`build-xcframework.sh` first regardless.
 
 ### SQLCipher
 

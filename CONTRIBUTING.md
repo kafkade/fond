@@ -33,7 +33,7 @@ Be respectful, constructive, and inclusive. We're building a tool for home cooks
 1. Fork the repository
 2. Create a feature branch (`git checkout -b feature/my-feature`)
 3. Make your changes
-4. Ensure all checks pass: `cargo fmt --check && cargo clippy --workspace -- -D warnings && cargo test --workspace`
+4. Ensure all checks pass: `cargo fmt --all --check && cargo clippy -- -D warnings && cargo test`. Without `-p` or `--workspace`, these cover the workspace `default-members`: the active crates of the iPhone + Mac alpha, which the required `CI` check gates. The CLI and dormant crates are checked in a non-gating CI job (see below)
 5. Submit a pull request with a clear description
 
 ### Security Vulnerabilities
@@ -47,15 +47,18 @@ If you discover a security vulnerability, **do not open a public issue**. Instea
 git clone https://github.com/kafkade/fond.git
 cd fond
 
-# Build all crates
-cargo build --workspace
+# Build and test the active crates (the workspace default-members)
+cargo build
+cargo test
 
-# Run tests
-cargo test --workspace
-
-# Run the CLI
+# The CLI developer tool and the dormant crates it uses (non-gating in CI)
+cargo test -p fond -p fond-web -p fond-voice
 cargo run -p fond -- --help
 ```
+
+The CLI is an unreleased developer tool ([`crates/fond/DEVTOOL.md`](crates/fond/DEVTOOL.md)), and
+`fond-web` and `fond-voice` are dormant (their `DORMANT.md`). Nothing is released from tags: the
+release workflow is dormant in `.github/dormant-workflows/`.
 
 ## Architecture
 

@@ -5,7 +5,6 @@ options:
   deploymentTarget:
     iOS: "26.0"
     macOS: "26.0"
-    watchOS: "10.0"
 
 packages:
   FondKit:
@@ -30,6 +29,10 @@ settings:
     # The Rust core's simulator slice may be arm64 only (CI builds ARCHS=arm64).
     "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64
 
+# The watchOS companion (FondWatch, FondWatchWidget) and the phone-side relay
+# (apple/Shared) are dormant and not part of the project (ADR-024 D-01; see their
+# DORMANT.md files).
+
 targets:
   # One app for iPhone and Mac (ADR-024 D-03).
   Fond:
@@ -38,8 +41,6 @@ targets:
     supportedDestinations: [iOS, macOS]
     sources:
       - path: Sources
-      # Plain Codable relay payload shared with the Watch app + widget.
-      - path: ../Shared
       # Bundle the sample .cook files as a folder reference; the app seeds and
       # reindexes them on first launch.
       - path: ../SampleData/recipes
@@ -48,11 +49,6 @@ targets:
     dependencies:
       - package: FondKit
         product: FondKit
-      # Dormant watchOS companion, embedded only in the iOS build; removed from
-      # the project by #174.
-      - target: FondWatch
-        embed: true
-        destinationFilters: [iOS]
     settings:
       base:
         PRODUCT_NAME: Fond
@@ -87,60 +83,6 @@ targets:
         "TEST_HOST[sdk=macosx*]": "$(BUILT_PRODUCTS_DIR)/Fond.app/Contents/MacOS/Fond"
         "TEST_HOST[sdk=iphone*]": "$(BUILT_PRODUCTS_DIR)/Fond.app/Fond"
         BUNDLE_LOADER: "$(TEST_HOST)"
-
-  # Dormant (ADR-024 D-01) watchOS companion app: a thin timer/alert/control
-  # surface. It does NOT link FondKit / the Rust core — it renders the relayed
-  # CookSessionPayload it receives from the phone over WatchConnectivity.
-  # Removed from the project by #174.
-  FondWatch:
-    type: application
-    platform: watchOS
-    deploymentTarget: "10.0"
-    sources:
-      - path: ../FondWatch/Sources
-      - path: ../Shared
-    dependencies:
-      - target: FondWatchWidget
-        embed: true
-    info:
-      path: ../FondWatch/Info.plist
-      properties:
-        CFBundleDisplayName: fond
-        WKApplication: true
-        WKCompanionAppBundleIdentifier: com.kafkade.fond
-    entitlements:
-      path: ../FondWatch/FondWatch.entitlements
-      properties:
-        com.apple.security.application-groups:
-          - group.com.kafkade.fond
-    settings:
-      base:
-        PRODUCT_NAME: Fond
-        PRODUCT_BUNDLE_IDENTIFIER: com.kafkade.fond.watchkitapp
-
-  # Dormant watchOS "Next up" complication / Smart Stack widget (#174).
-  FondWatchWidget:
-    type: app-extension
-    platform: watchOS
-    deploymentTarget: "10.0"
-    sources:
-      - path: ../FondWatchWidget/Sources
-      - path: ../Shared
-    info:
-      path: ../FondWatchWidget/Info.plist
-      properties:
-        CFBundleDisplayName: fond Next Up
-        NSExtension:
-          NSExtensionPointIdentifier: com.apple.widgetkit-extension
-    entitlements:
-      path: ../FondWatchWidget/FondWatchWidget.entitlements
-      properties:
-        com.apple.security.application-groups:
-          - group.com.kafkade.fond
-    settings:
-      base:
-        PRODUCT_NAME: FondNextUp
-        PRODUCT_BUNDLE_IDENTIFIER: com.kafkade.fond.watchkitapp.widget
 
 schemes:
   Fond:

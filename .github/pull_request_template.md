@@ -43,6 +43,6 @@
 
 - [ ] I have read [CONTRIBUTING.md](CONTRIBUTING.md)
 - [ ] `cargo fmt --check` passes
-- [ ] `cargo clippy --workspace -- -D warnings` passes
-- [ ] `cargo test --workspace` passes
+- [ ] `cargo clippy -- -D warnings` passes (active crates)
+- [ ] `cargo test` passes (active crates)
 - [ ] I have updated documentation (if applicable)
