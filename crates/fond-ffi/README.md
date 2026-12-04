@@ -6,34 +6,52 @@ functionality to Swift (and, in principle, other UniFFI-supported languages).
 It is a thin boundary over the pure-Rust core:
 
 ```text
-fond-ffi ──▶ fond-store (SQLite index)
+fond-ffi ──▶ fond-store (encrypted vault, SQLite index)
          ──▶ fond-domain (Recipe parsing/types)
          ──▶ fond-core   (scaling)
          ──▶ fond-timeline (cook-mode DAG + scheduling)
 ```
 
-The crate exposes a single interface object, [`FondClient`], plus a set of
-plain data-transfer records. Callers never touch internal types, so the FFI
-ABI stays stable across internal refactors.
+The crate exposes two interface objects plus a set of plain data-transfer
+records. Callers never touch internal types, so the FFI ABI stays stable across
+internal refactors.
+
+- `FondVault`: the app's encrypted vault ([format v1](../../docs/vault-format-v1.md)).
+- `FondClient`: today's plaintext legacy index over `.cook` files.
 
 ## Opening, closing, and threading
 
-- `FondClient::open_encrypted(data_dir, key)` opens or creates the
-  SQLCipher database `<data_dir>/vault.db` with a raw 32-byte key. Rust uses
-  the key once and zeroizes it. A wrong key or a plaintext file returns
-  `WrongKey`, a build without SQLCipher returns `EncryptionUnavailable`, and
-  there is no plaintext fallback. `FondClient::new(data_dir)` opens today's
-  plaintext legacy index (`fond.db`) and fails on an encrypted file.
-- Each client owns one `fond-db` thread that opens the database, runs every
+- `FondVault::open(data_dir, key)` opens or creates the SQLCipher vault
+  `<data_dir>/vault.db` with a raw 32-byte key. Rust uses the key once and
+  zeroizes it. A wrong key or a plaintext file returns `WrongKey`, an encrypted
+  file that is not a vault returns `NotAVault`, a newer vault returns
+  `UnsupportedVaultFormat`, a build without SQLCipher returns
+  `EncryptionUnavailable`, and there is no plaintext fallback.
+- `FondClient::new(data_dir)` opens today's plaintext legacy index (`fond.db`)
+  and fails on an encrypted file or a vault.
+- Each object owns one `fond-db` thread that opens the database, runs every
   call, and closes it. Calls from any thread are queued there. Network work
   never runs on that thread.
 - `close()` relocks: it cancels in-flight and queued calls (they return
   `Cancelled` and commit nothing), interrupts a running statement, waits for
   the thread, and closes the connection. Later calls return `Closed`. Dropping
-  the client closes it too.
+  the object closes it too.
 - Panics never cross the FFI. A panic returns `Internal`, without its message,
-  and poisons the client: later calls return `Poisoned` until it is closed and
-  reopened.
+  and poisons the object: later and already-queued calls return `Poisoned`
+  until it is closed and reopened.
+
+## Vault surface
+
+`FondVault` takes and returns IDs as lowercase hyphenated UUID strings and
+recipe text as the exact Cooklang string:
+
+- `create_recipe`, `get_recipe` (text, displayed revision, heads, conflict),
+  `save_recipe_text` (one base revision; a stale base adds a head),
+  `resolve_recipe_conflict` (names the heads it supersedes), `rename_recipe`,
+  `delete_recipe` (also removes its photos), `restore_recipe`.
+- `attach_photo` (≤ 10 MiB), `photos`, `photo_bytes`, `remove_photo`.
+- `list_recipes`, `count_recipes`, `search`, `rebuild_projections`
+  (cancelled by `close()`), `is_populated`.
 
 ## Generating Swift bindings
 
@@ -48,7 +66,7 @@ See [`apple/build-xcframework.sh`](../../apple/build-xcframework.sh), which:
 `storage_engine()` reports the linked SQLite, SQLCipher version, and crypto
 provider; Apple builds must report `commoncrypto`.
 
-## Scope
+## Legacy index surface (`FondClient`)
 
 Read, cook mode, and **editing**. Alongside the read/cook methods, `FondClient`
 exposes a write surface that persists changes back to the canonical `.cook`
