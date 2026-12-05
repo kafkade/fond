@@ -21,7 +21,7 @@ use crate::StoreError;
 pub const MAX_BATCH_BODY: usize = 512 * 1024;
 /// Reserved for the batch's own fields (`frontier`, `prev`, `seq`, `stream`,
 /// `v`, and the array punctuation) around the op drafts.
-const BATCH_OVERHEAD_RESERVE: usize = 16 * 1024;
+pub(crate) const BATCH_OVERHEAD_RESERVE: usize = 16 * 1024;
 /// Reserved per asset reference for the `cek` and `hash` that sealing adds.
 const ASSET_REF_RESERVE: usize = 192;
 /// How long a write waits for the wall clock to pass a saturated HLC counter.

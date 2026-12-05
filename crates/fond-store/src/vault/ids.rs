@@ -113,6 +113,22 @@ impl SourceKey {
         }
     }
 
+    /// A `.cook` source from the BLAKE3 digest of its bytes (lowercase hex),
+    /// as computed by a folder scan; equal to [`Self::cook_file`] of them.
+    pub fn cook_digest(hex: &str) -> Result<Self, StoreError> {
+        let ok = hex.len() == 64
+            && hex
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+        if !ok {
+            return Err(invalid("a .cook digest must be 64 lowercase hex digits"));
+        }
+        Ok(Self {
+            namespace: SourceNamespace::Cook,
+            key: hex.to_string(),
+        })
+    }
+
     /// Captured text (pasted or OCR), as UTF-8.
     pub fn capture(text: &str) -> Self {
         Self {

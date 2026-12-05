@@ -4,6 +4,7 @@ import SwiftUI
 /// nothing while fond is locked (the Mac's Settings window is reachable then).
 struct SettingsView: View {
     @EnvironmentObject private var vault: VaultController
+    @EnvironmentObject private var library: LibraryModel
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -21,6 +22,7 @@ struct SettingsView: View {
     private var settings: some View {
         NavigationStack {
             Form {
+                librarySection
                 securitySection
                 iCloudSyncSection
                 if let notice = vault.notice {
@@ -40,6 +42,27 @@ struct SettingsView: View {
                 }
             }
             #endif
+        }
+    }
+
+    private var librarySection: some View {
+        Section {
+            Button {
+                #if os(iOS)
+                // The picker opens once this sheet is gone.
+                library.folderImport.chooseAfterDismiss()
+                dismiss()
+                #else
+                dismiss()
+                library.folderImport.choose()
+                #endif
+            } label: {
+                Label("Import Cooklang Folder…", systemImage: "folder.badge.plus")
+            }
+        } header: {
+            Text("Library")
+        } footer: {
+            Text("Copies the .cook files and their photos from a folder, such as your fond folder, into your encrypted library. The folder isn’t changed.")
         }
     }
 

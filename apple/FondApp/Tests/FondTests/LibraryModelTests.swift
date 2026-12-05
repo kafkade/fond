@@ -202,6 +202,135 @@ final class LibraryModelTests: XCTestCase {
         XCTAssertEqual(library.results?.isEmpty, true, "an earlier search never overwrites the latest")
     }
 
+    /// A fond home with recipes, a photo, a same-name copy, and a link.
+    private func makeFolder() throws -> URL {
+        let root = directory.appendingPathComponent("home-\(UUID().uuidString)", isDirectory: true)
+        let fm = FileManager.default
+        try fm.createDirectory(at: root.appendingPathComponent("recipes/sides"), withIntermediateDirectories: true)
+        try fm.createDirectory(at: root.appendingPathComponent("photos/ab"), withIntermediateDirectories: true)
+        try Data("---\ntitle: Toast\nimage: photos/ab/cd.png\n---\nToast @bread{2%slices}.\n".utf8)
+            .write(to: root.appendingPathComponent("recipes/toast.cook"))
+        try Self.tinyPNG.write(to: root.appendingPathComponent("photos/ab/cd.png"))
+        try Data("Simmer @water{1%l}.\n".utf8).write(to: root.appendingPathComponent("recipes/soup.cook"))
+        try Data("Other toast.\n".utf8).write(to: root.appendingPathComponent("recipes/sides/toast.cook"))
+        try Data([0xFF, 0xFE]).write(to: root.appendingPathComponent("recipes/bad.cook"))
+        return root
+    }
+
+    private func preview(_ model: FolderImportModel) -> FolderImportModel.Plan? {
+        if case .preview(let plan) = model.phase { return plan }
+        return nil
+    }
+
+    private func summary(_ model: FolderImportModel) -> FolderImportModel.Summary? {
+        if case .finished(let summary) = model.phase { return summary }
+        return nil
+    }
+
+    func testAFolderPreviewsThenImportsWithPhotosOnce() async throws {
+        let root = try makeFolder()
+        let library = LibraryModel()
+        library.attach(vault)
+        await eventually("the empty library") { library.phase == .ready }
+        let model = library.folderImport
+
+        model.picked(.success(root))
+        XCTAssertTrue(model.isPresented)
+        await eventually("the preview") { self.preview(model) != nil }
+        let plan = try XCTUnwrap(preview(model))
+        XCTAssertTrue(plan.isHome)
+        XCTAssertEqual(plan.new.map(\.displayPath), ["soup.cook", "toast.cook"])
+        XCTAssertEqual(plan.sameName.map(\.displayPath), ["sides/toast.cook"])
+        XCTAssertEqual(plan.problems.map(\.path), ["bad.cook"])
+        XCTAssertEqual(model.selection.count, 2, "same-name copies are off by default")
+
+        model.startImport()
+        await eventually("the import") { self.summary(model) != nil }
+        let done = try XCTUnwrap(summary(model))
+        XCTAssertEqual(done.added, 2)
+        XCTAssertEqual(done.photos, 1)
+        XCTAssertTrue(done.problems.isEmpty)
+        await eventually("the list") { library.totalCount == 2 }
+        let toast = try XCTUnwrap(library.recipes.first { $0.title == "Toast" })
+        XCTAssertNotNil(toast.coverPhotoId)
+
+        // Again: everything is already there, and nothing is added.
+        model.close()
+        model.picked(.success(root))
+        await eventually("the second preview") { self.preview(model) != nil }
+        let again = try XCTUnwrap(preview(model))
+        XCTAssertTrue(again.new.isEmpty)
+        XCTAssertEqual(again.already.count, 2)
+        XCTAssertEqual(again.sameName.count, 1)
+        model.includedCopies = [again.sameName[0].path]
+        model.startImport()
+        await eventually("the copy") { self.summary(model) != nil }
+        XCTAssertEqual(summary(model)?.added, 1)
+        await eventually("the list") { library.totalCount == 3 }
+        XCTAssertEqual(try vault.photos(recipeId: toast.id).count, 1, "photos aren't added twice")
+    }
+
+    func testARelockClosesTheImportAndForgetsTheFolder() async throws {
+        let root = try makeFolder()
+        let library = LibraryModel()
+        library.attach(vault)
+        await eventually("the empty library") { library.phase == .ready }
+        let model = library.folderImport
+        model.picked(.success(root))
+        await eventually("the preview") { self.preview(model) != nil }
+
+        library.detach()
+        XCTAssertFalse(model.isPresented)
+        XCTAssertEqual(model.phase, .idle)
+        XCTAssertTrue(model.selection.isEmpty)
+        model.startImport()
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(try vault.countRecipes(), 0, "nothing is written after a relock")
+    }
+
+    func testStopBeforeTheFirstWriteImportsNothing() async throws {
+        let root = try makeFolder()
+        let library = LibraryModel()
+        library.attach(vault)
+        await eventually("the empty library") { library.phase == .ready }
+        let model = library.folderImport
+        model.picked(.success(root))
+        await eventually("the preview") { self.preview(model) != nil }
+
+        model.startImport()
+        model.stop()
+        await eventually("the result") { self.summary(model) != nil }
+        let done = try XCTUnwrap(summary(model))
+        XCTAssertTrue(done.stopped)
+        XCTAssertEqual(done.added, 0)
+        XCTAssertEqual(try vault.countRecipes(), 0)
+    }
+
+    func testPhotosAreCheckedAndBigOnesDownsizedInMemory() throws {
+        XCTAssertNil(FolderImportModel.storable(Data("not an image".utf8)))
+        XCTAssertEqual(FolderImportModel.storable(Self.tinyPNG), Self.tinyPNG, "small images are kept as is")
+
+        // A noisy 4000 × 3000 image as an uncompressed TIFF is over 10 MB.
+        let width = 4000, height = 3000
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        var seed: UInt32 = 7
+        for i in 0..<pixels.count {
+            seed = seed &* 1_664_525 &+ 1_013_904_223
+            pixels[i] = UInt8(truncatingIfNeeded: seed >> 24)
+        }
+        let context = try XCTUnwrap(CGContext(
+            data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        let image = try XCTUnwrap(context.makeImage())
+        let data = NSMutableData()
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(data, "public.tiff" as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, image, nil)
+        CGImageDestinationFinalize(destination)
+        XCTAssertGreaterThan(data.length, FolderImportModel.maxStoredPhotoBytes)
+        let stored = try XCTUnwrap(FolderImportModel.storable(data as Data))
+        XCTAssertLessThanOrEqual(stored.count, FolderImportModel.maxStoredPhotoBytes)
+    }
+
     /// A 4 × 4 olive PNG.
     static let tinyPNG: Data = {
         let width = 4, height = 4

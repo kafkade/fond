@@ -11,16 +11,19 @@
 //! `FondClient` covers read, cook mode, and editing that writes `.cook` files.
 //! `FondVault` covers keyed open and close, recipes (exact text, revisions,
 //! conflicts, rename, delete, restore), photos, search, and projection rebuild.
+//! [`CookFolder`] reads a picked folder of `.cook` files for import.
 
 mod client;
 mod dto;
 mod error;
+mod folder;
 mod handle;
 mod vault;
 
 pub use client::FondClient;
 pub use dto::*;
 pub use error::FondError;
+pub use folder::*;
 pub use vault::*;
 
 /// Report the SQLite library linked into this binary.

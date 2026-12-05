@@ -28,4 +28,4 @@ cargo run -p fond -- --data-dir /tmp/fond-scratch init
 cargo run -p fond -- --data-dir /tmp/fond-scratch import paprika ~/Downloads/export.paprikarecipes
 ```
 
-Moving a CLI library into the app is the guided migration (#179), not the CLI.
+Moving a CLI library's recipes and photos into the app is the app's Cooklang folder import (#179), not the CLI.

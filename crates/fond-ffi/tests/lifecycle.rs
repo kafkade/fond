@@ -307,4 +307,134 @@ mod encrypted {
             Err(FondError::RecordNotFound { .. })
         ));
     }
+
+    // Folder reading needs descriptor-relative opens (unix only).
+    #[cfg(unix)]
+    #[test]
+    fn a_cook_folder_previews_then_imports_with_photos_once() {
+        use fond_ffi::{
+            CookFileProbeDto, CookFileStatusDto, CookFolder, CookImportResultDto, ScanCancel,
+        };
+
+        let home = TempDir::new().unwrap();
+        fs::create_dir_all(home.path().join("recipes/sides")).unwrap();
+        fs::create_dir_all(home.path().join("photos/ab")).unwrap();
+        let toast = "---\ntitle: Toast\nimage: photos/ab/cd.jpg\n---\nToast @bread{2%slices}.\n";
+        fs::write(home.path().join("recipes/toast.cook"), toast).unwrap();
+        fs::write(home.path().join("photos/ab/cd.jpg"), b"jpeg").unwrap();
+        fs::write(
+            home.path().join("recipes/sides/toast.cook"),
+            "Other toast.\n",
+        )
+        .unwrap();
+        fs::write(home.path().join("recipes/soup.cook"), SAMPLE).unwrap();
+
+        let dir = TempDir::new().unwrap();
+        let vault =
+            FondVault::open(dir.path().to_string_lossy().into_owned(), vec![7; 32]).unwrap();
+        // soup.cook holds the sample's bytes, already in the library.
+        vault
+            .import_cook_file("Toast & Jam.cook".into(), SAMPLE.as_bytes().to_vec())
+            .unwrap();
+
+        let folder = CookFolder::open(home.path().to_string_lossy().into_owned()).unwrap();
+        let scan = folder.scan(ScanCancel::new()).unwrap();
+        let paths: Vec<_> = scan
+            .recipes
+            .iter()
+            .map(|r| r.display_path.as_str())
+            .collect();
+        assert_eq!(paths, ["soup.cook", "toast.cook", "sides/toast.cook"]);
+        let probes = scan
+            .recipes
+            .iter()
+            .map(|r| CookFileProbeDto {
+                digest: r.digest.clone(),
+                slug: r.slug.clone(),
+                text_json_len: r.text_json_len,
+            })
+            .collect();
+        let status = vault.classify_cook_files(probes).unwrap();
+        assert!(matches!(status[0], CookFileStatusDto::Imported { .. }));
+        assert_eq!(status[1], CookFileStatusDto::New);
+        assert_eq!(status[2], CookFileStatusDto::SameName { recipe_id: None });
+        // Too long beats same name: it can't be selected as a copy.
+        let oversized = vault
+            .classify_cook_files(vec![CookFileProbeDto {
+                digest: scan.recipes[2].digest.clone(),
+                slug: "toast-jam".into(),
+                text_json_len: 10 * 1024 * 1024,
+            }])
+            .unwrap();
+        assert_eq!(oversized, [CookFileStatusDto::TooLarge]);
+
+        let r = &scan.recipes[1];
+        let import = || {
+            let bytes = folder.read_recipe(r.path.clone()).unwrap();
+            let photos = r
+                .photos
+                .iter()
+                .map(|p| folder.read_photo(p.path.clone()).unwrap())
+                .collect();
+            vault
+                .import_cook_recipe(r.file_name.clone(), bytes, photos, r.digest.clone(), false)
+                .unwrap()
+        };
+        let CookImportResultDto::Created {
+            recipe_id,
+            photos: 1,
+        } = import()
+        else {
+            panic!("first import creates the recipe and its photo");
+        };
+        assert_eq!(
+            import(),
+            CookImportResultDto::Existing {
+                recipe_id: recipe_id.clone()
+            }
+        );
+        assert_eq!(vault.photos(recipe_id.clone()).unwrap().len(), 1);
+
+        // The second toast.cook now has a taken name: skipped unless allowed.
+        let side = &scan.recipes[2];
+        let bytes = folder.read_recipe(side.path.clone()).unwrap();
+        assert_eq!(
+            vault
+                .import_cook_recipe(
+                    side.file_name.clone(),
+                    bytes.clone(),
+                    vec![],
+                    side.digest.clone(),
+                    false
+                )
+                .unwrap(),
+            CookImportResultDto::SameName { recipe_id }
+        );
+        // Bytes that changed after the preview are refused.
+        assert_eq!(
+            vault
+                .import_cook_recipe(
+                    side.file_name.clone(),
+                    b"edited\n".to_vec(),
+                    vec![],
+                    side.digest.clone(),
+                    true
+                )
+                .unwrap(),
+            CookImportResultDto::ChangedSincePreview
+        );
+        assert!(matches!(
+            vault
+                .import_cook_recipe(
+                    side.file_name.clone(),
+                    bytes,
+                    vec![],
+                    side.digest.clone(),
+                    true
+                )
+                .unwrap(),
+            CookImportResultDto::Created { photos: 0, .. }
+        ));
+        assert_eq!(vault.count_recipes().unwrap(), 3);
+    }
 }

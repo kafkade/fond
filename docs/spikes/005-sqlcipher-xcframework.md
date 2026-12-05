@@ -172,7 +172,7 @@ together with a crafted `-wal` of a different page size can leak uninitialized m
 - the patched SQLCipher needs rusqlite 0.42.
 
 Before the alpha gate, #219 must land: upstream support, a replacement migration runner, or a backport. Until then,
-only files fond writes itself are low risk. The migration (R-02) reads the owner's own CLI database.
+only files fond writes itself are low risk. The folder import (R-02) reads only `.cook` and image files, never a database.
 
 ## Photo blobs in the vault (ADR-024 D-04)
 

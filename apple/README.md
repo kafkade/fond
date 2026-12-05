@@ -5,9 +5,9 @@
 > [docs/release-alpha.md](../docs/release-alpha.md). Done: one multiplatform target with bundle ID
 > `com.kafkade.fond` on iOS 26 / macOS 26, with app tests in CI (#173); onboarding, an encrypted
 > vault, and Face ID / Touch ID unlock and relock (#178, see [Vault and unlock](#vault-and-unlock));
-> browse, search, tags, the recipe view, and scaling on the vault (#180, see [Library](#library)).
-> Planned: editing on the vault (#181), a guided migration of the CLI home and the old app library
-> (#179), and opt-in end-to-end encrypted CloudKit sync. The watchOS companion and widget are
+> browse, search, tags, the recipe view, and scaling on the vault (#180, see [Library](#library));
+> Cooklang folder import (#179, see [Library](#library)). Planned: editing on the vault (#181) and
+> opt-in end-to-end encrypted CloudKit sync. The watchOS companion and widget are
 > dormant (#174). This README describes the app as it is today.
 
 This directory holds fond's Apple-platform front-ends. They are **skins over the
@@ -48,7 +48,8 @@ relocking closes everything.
   app explains this and offers **Set Aside and Start a New Library**, which moves the vault into
   `Vault/set-aside-<timestamp>/` and never deletes it or its key.
 - The app no longer opens the old plaintext library (the bundled sample folder or a chosen synced
-  folder). Those files stay on disk untouched and come in through the guided migration (#179).
+  folder). Those files stay on disk untouched; the app forgets the old folder bookmark at launch.
+  Recipes from a folder come in through **Import Cooklang Folder** (#179).
 
 **Development builds.** The key needs the Keychain group entitlement. Unsigned simulator builds
 (`CODE_SIGNING_ALLOWED=NO`) and ad-hoc Mac builds don't carry it, so creating a library there fails
@@ -86,9 +87,18 @@ controls) match the in-app tint.
   and flash once (not with Reduce Motion). **Smart scaling** applies the rule-based engine; a
   rule-adjusted quantity carries an ember dot, a button that explains the rule. **Start Cooking**
   (⌘R) opens cook mode on the vault recipe.
-- **An empty library** offers **Add Sample Recipes**, which imports the bundled
-  `SampleData/recipes/*.cook` files byte for byte. Importing them again adds nothing; the action
-  also stays in the list's ••• menu.
+- **An empty library** offers **Import Cooklang Folder** and **Add Sample Recipes**, which
+  imports the bundled `SampleData/recipes/*.cook` files byte for byte. Importing them again adds
+  nothing; both actions also stay in the list's ••• menu.
+- **Import Cooklang Folder** (••• menu, the empty library, Settings ▸ Library, and File ▸ Import
+  Cooklang Folder… ⇧⌘I on Mac; `FolderImportModel`, `FolderImportView`) reads a picked folder: a fond
+  home (`recipes/` plus `photos/`) or any folder of `.cook` files, subfolders included. Rust's
+  `CookFolder` pins the folder and reaches everything below it with no-follow, non-blocking opens,
+  so links never lead out of it; it never writes to it. A preview groups the files (New, Same Name,
+  Already in Your Library, Can't Import) with reasons; same-name copies are off by default. Each
+  recipe and its photos (`image:` paths and same-name images beside it, cover first; remote images
+  are never fetched) are one vault change keyed by the file's bytes, so stopping or relocking keeps
+  what finished and importing again adds only the rest. Photos over 10 MB are downsized in memory.
 - Brand colours come from one token (`Theme.swift`): deep olive tint (light olive in dark) and
   the ember dot. #204 replaces the tint with an asset-catalog accent colour.
 - All vault work runs off the main thread on the vault's owner thread; results from a session
@@ -196,12 +206,13 @@ owner's vault or the Keychain. The capture library is the samples plus a descrip
 (`DesignFixture` in `Sources/DesignCapture.swift`, Debug builds only).
 
 - iPhone and iPad: `DesignSnapshotTests` renders the library and recipe screens (light, dark,
-  accessibility text size, scaled, a rule explanation) when `FOND_SNAPSHOT_DIR` is set, for example
+  accessibility text size, scaled, a rule explanation), the folder import sheet (preview and
+  result), and the empty library when `FOND_SNAPSHOT_DIR` is set, for example
   `TEST_RUNNER_FOND_SNAPSHOT_DIR=/tmp/fond-shots xcodebuild … test -only-testing:FondTests/DesignSnapshotTests`.
   With `TEST_RUNNER_FOND_SNAPSHOT_EXTERNAL=1` it instead keeps each window on screen and writes
   `<name>.ready`, so a host loop can grab real frames with `xcrun simctl io <udid> screenshot`.
 - Mac: the `FondDesignCapture` scheme (not part of `Fond` or CI) runs `FondDesignUITests`, which
-  launches the Debug app with `FOND_DESIGN_CAPTURE=<split|scaled|rule|empty>` (a throwaway vault in a
+  launches the Debug app with `FOND_DESIGN_CAPTURE=<split|scaled|rule|empty|importPreview|importResult>` (a throwaway vault in a
   temp folder) and grabs the real window, sidebar material, toolbar, and popovers included. Run it
   with `TEST_RUNNER_FOND_DESIGN_OUT=1` and optionally
   `TEST_RUNNER_FOND_DESIGN_PHOTOS="<slug>:<base64 JPEG>;…"`; PNGs land in the runner's sandbox temp
@@ -225,7 +236,8 @@ vault.close()                                                     // relock
 ```
 
 `FondClient` is the older plaintext index over a folder of `.cook` files. The app no longer uses
-it; it remains for the CLI-shaped data directory until migration (#179).
+it; it remains for the CLI-shaped data directory. The app reads folders for import with
+`CookFolder` instead.
 
 ## Regenerating after Rust changes
 

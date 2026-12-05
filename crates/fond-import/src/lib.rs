@@ -9,6 +9,8 @@
 //! files but never writes `.cook` files or touches SQLite. The CLI or
 //! calling code handles file writing and indexing.
 
+#[cfg_attr(not(unix), allow(dead_code, unused_imports))]
+pub mod cook_folder;
 mod error;
 pub mod ocr;
 pub mod paprika;

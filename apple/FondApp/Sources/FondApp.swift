@@ -9,8 +9,8 @@ import UIKit
 ///
 /// The whole app sits behind the encrypted vault (R-01): nothing opens until
 /// the owner unlocks it with Face ID / Touch ID, and relock closes everything.
-/// The library is read from the vault (R-03); the legacy plaintext library is
-/// no longer opened and arrives through migration (#179).
+/// The library is read from the vault (R-03); recipes come in through sample
+/// recipes or a Cooklang folder import (#179).
 @main
 struct FondApp: App {
     @StateObject private var vault = VaultController()
@@ -51,12 +51,18 @@ struct FondApp: App {
                 Button("Lock fond") { vault.lock() }
                     .keyboardShortcut("l", modifiers: .command)
             }
+            CommandGroup(after: .importExport) {
+                Button("Import Cooklang Folder…") { library.folderImport.choose() }
+                    .keyboardShortcut("i", modifiers: [.command, .shift])
+                    .disabled(vault.state != .unlocked)
+            }
         }
 
         #if os(macOS)
         Settings {
             SettingsView()
                 .environmentObject(vault)
+                .environmentObject(library)
                 .frame(minWidth: 460, minHeight: 360)
         }
         #endif
@@ -76,6 +82,9 @@ struct FondApp: App {
         // Hosted unit tests launch the app; they must never touch the Keychain.
         guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
         guard vault.state == .checking else { return }
+        // The plaintext synced-folder mode was removed in #180; forget its
+        // bookmark. The folder itself is untouched.
+        UserDefaults.standard.removeObject(forKey: "recipesFolderBookmark")
         vault.onUnlock = { [weak vault, weak library] in
             if let open = vault?.vault { library?.attach(open) }
         }

@@ -139,5 +139,5 @@ HLC, and the projection change, or nothing.
 ## Not in v1
 
 Sealing, streams, upload (#187); remote apply, field-level LWW and conflict rows, quarantine (#195); enrollment
-(#186); snapshots, open export, and the ID manifest (#184); app UI (#178–#183) and migration (#179). The CLI's
+(#186); snapshots, open export, and the ID manifest (#184); app UI (#178–#183) and Cooklang folder import (#179). The CLI's
 `fond reindex` and `fond.db` are unchanged.

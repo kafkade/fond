@@ -245,6 +245,10 @@ Native controls carry their platform shape and states, tinted olive. The compone
 - **Recipe row:** a 52pt photo thumbnail or monogram tile, then a title (headline, up to two lines), a meta line (secondary subheadline: total time · source), and up to two tags (olive caption). A "two versions" symbol trails when the recipe is in conflict.
 - **Monogram tile:** the recipe's initial in title3 semibold olive on olive wash, standing in for a missing photo. It is quiet on purpose.
 
+### Import sheet
+
+- **Folder import:** a native sheet (`Form`, grouped style, on iPhone and Mac) titled "Import Folder", with Cancel and Import in the toolbar. A first section holds the facts as `LabeledContent` (Folder, To import: "4 recipes · 3 photos") and a footer saying the folder isn't changed. Then sections headed New, Same Name, Already in Your Library, and Can't Import, each with its count trailing in tabular digits. Rows are a title (headline) over the path (secondary subheadline, one line, truncated in the middle) and, when there is something to say, a wrapping secondary line ("1 photo left out"). Same-name rows carry a native switch, off by default. Already-imported recipes sit in a collapsed disclosure group. Progress is a native determinate bar with "4 of 9"; the result is an olive checkmark, a title3 headline ("Imported 4 recipes"), and a footer saying the plain-text files remain. No ember, no cards, no custom chrome.
+
 ### Ingredient row (signature)
 
 Name on the left, quantity on the right, a hairline divider below, at least 44pt tall. Unchanged quantities are secondary. After scaling, changed quantities turn semibold olive and flash olive once. The flash holds for 60ms, then fades over 0.9s ease-out, and it is skipped when Reduce Motion is on. "optional" follows the name in secondary caption.
