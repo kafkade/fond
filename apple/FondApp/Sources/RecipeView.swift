@@ -49,7 +49,8 @@ struct RecipeView: View {
             }
             .navigationDestination(isPresented: $cooking) {
                 if let parsed = detail?.parsed {
-                    // Cook mode keeps the system accent until #182 restyles it.
+                    // Cook mode takes the app accent (olive) and its own
+                    // layout until #182 restyles it.
                     CookModeView(recipeID: recipeID, title: parsed.title)
                         .tint(.accentColor)
                 }

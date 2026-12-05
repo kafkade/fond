@@ -109,10 +109,15 @@ components:
     padding: "4px 0"
 ---
 
+<!-- The frontmatter's typography `title:` token is not a document title. -->
+<!-- markdownlint-configure-file { "MD025": { "front_matter_title": "" } } -->
+
 # Design System: fond
 
 ## Overview
 
+<!-- The Impeccable DESIGN.md format parses this exact line. -->
+<!-- markdownlint-disable-next-line MD036 -->
 **Creative North Star: "The Kitchen Fiche"**
 
 A recipe in fond is a kitchen card, not an article. Every recipe screen reads in the same order: a photo band, the title, one line of meta, a story held to two lines with More, then the ingredients beside the method. The cook sees what the dish is and what goes into it in one glance, and the servings control sits right on the card. The world refuses the recipe-blog scroll, where an essay comes before the recipe, and the tabbed Ingredients | Steps split, which hides half the card.
@@ -122,6 +127,7 @@ The chrome is Apple's own. Split views, plain lists, steppers, switches, menus, 
 That behavior is the signature. Changed quantities turn olive and flash olive once. A quantity that a kitchen rule adjusted (leavening, salt, fat) carries a small ember dot, and tapping it explains the rule. Ember appears nowhere else.
 
 **Key Characteristics:**
+
 - Fiche order on every recipe: photo band, title, meta, two-line story, ingredients beside method.
 - Native chrome everywhere; one olive accent; ember only as the rule dot.
 - SF at system text styles; Dynamic Type drives every size.
@@ -134,14 +140,17 @@ That behavior is the signature. Changed quantities turn olive and flash olive on
 One brand voice (olive) on system neutrals, plus a single semantic signal (ember) that the brand reserves.
 
 ### Primary
+
 - **Deep Olive** (`olive`, `olive-dark` in Dark Mode): fond's own colour from the brand guidelines, mirrored in the `AccentColor` asset and `FondTheme.olive`. It tints all system chrome (selection, toolbar icons, switches, steppers, the sidebar), and in content it marks changed quantities, step numbers, row tags, the More button, timer chips, and monogram tiles. Change the asset and `FondTheme` together.
 - **Olive Wash** (`olive-wash`): olive at 12% opacity. The fill behind timer chips and monogram tiles.
 - **Olive Flash** (`olive-flash`): olive at 22% opacity. Only behind a quantity in the moment it changes, then fades to nothing.
 
 ### Secondary
+
 - **Ember** (`ember`, `ember-dark` in Dark Mode): kafkade's family accent and the dot in fond's logo. In the app it marks a rule-adjusted quantity: the 8pt rule dot, the 6pt dot in the rule legend, and the 8pt dot in the rule popover's heading. It has no other use.
 
 ### Neutral
+
 - **System Background** (`system-background`, `system-background-dark`): the recipe card's ground (`.background`), plain lists on iPhone, and native sidebar and list materials on Mac and iPad. fond never sets its own surface colour.
 - **Label** (`label`, `label-dark`): titles, ingredient names, step text, and the story.
 - **Secondary Label** (`secondary-label`, `secondary-label-dark`): meta lines, unchanged quantities, the Smart scaling caption, section names in the method, the legend, and notes.
@@ -150,6 +159,7 @@ One brand voice (olive) on system neutrals, plus a single semantic signal (ember
 The neutral values are Apple's iOS semantic colours, given for reference. The build always uses the semantic colour, never a literal.
 
 ### Named Rules
+
 **The One Voice Rule.** Olive is the only accent. Anything interactive or changed is olive; everything else is a system neutral.
 
 **The Ember Reserve Rule.** Ember means one thing: "a kitchen rule adjusted this quantity." It is never a button, a badge, a warning, or decoration.
@@ -165,7 +175,9 @@ The neutral values are Apple's iOS semantic colours, given for reference. The bu
 **Character:** a native world. The type is the platform's, so a recipe reads like a well-set system document, and Dynamic Type scales it without breaking the card.
 
 ### Hierarchy
+
 Sizes are the iOS Large defaults in points. macOS maps the same styles to its own smaller sizes, and Dynamic Type moves all of them together.
+
 - **Display** (`.largeTitle` bold): the recipe title on the card, and the native large title of the recipe list on iPhone.
 - **Headline** (`.title2` bold): the two section heads, Ingredients and Method.
 - **Title** (`.headline`, semibold): recipe row titles (up to two lines), method section names (secondary), the rule popover heading, and the inline toolbar title once the card title scrolls away.
@@ -175,6 +187,7 @@ Sizes are the iOS Large defaults in points. macOS maps the same styles to its ow
 - **Label** (`.caption`): row tags in olive; timer chips in medium weight, olive; the "optional" marker, secondary.
 
 ### Named Rules
+
 **The System Styles Rule.** Every size is a system text style. No fixed point sizes and no custom faces. Weight changes carry the emphasis.
 
 **The Kitchen Numerals Rule.** Quantities are set as a cook writes them: `1 1/2` becomes `1½`, `5/8 to 3/4` becomes `⅝ to ¾` (`KitchenNumerals`). Fractions without a glyph stay as written. Every number in a column uses monospaced digits.
@@ -196,6 +209,7 @@ Sizes are the iOS Large defaults in points. macOS maps the same styles to its ow
 Flat. Content never casts shadows and never sits in a card. Depth comes only from the platform: Liquid Glass toolbars and search, the Mac sidebar material, and the popover that explains a rule. On the card, the photo band against the plain background and hairline dividers between ingredient rows do all the separating.
 
 ### Named Rules
+
 **The No Card Rule.** The recipe card is a metaphor, not a container. Ingredients and method sit directly on the background, with no panel, border, or shadow around them.
 
 ## Shapes
@@ -207,37 +221,46 @@ Soft continuous corners, used sparingly. Photo thumbnails and monogram tiles are
 Native controls carry their platform shape and states, tinted olive. The components below are fond's own.
 
 ### Buttons
+
 - **Native first:** Start Cooking (flame, ⌘R) is a primary toolbar action, icon only on iPhone and with its title on Mac. Steppers, switches, menus, and the factor picker are stock controls tinted olive.
 - **More / Less:** a plain text button in body semibold olive under the story. It appears only when the story actually runs past two lines and expands with a 0.25s ease-out.
 
 ### Chips
+
 - **Timer chip:** a capsule on olive wash with olive caption-medium text and a timer symbol (3 × 8pt padding). It shows a step's timer duration under the step text. It is informational, not a control.
 
 ### Cards / Containers
+
 - **None.** See The No Card Rule. The only filled container is a one-off notice for recipes in conflict (quaternary fill, 10pt corner), and it is not a pattern to repeat.
 
 ### Inputs / Fields
+
 - **Search:** the native `.searchable` field, pinned in the list column. Bottom-placed glass field on iPhone, toolbar field on Mac.
 - **Servings:** a native `Stepper` labelled "6 servings" in tabular digits (range 1 to 99). When a recipe has no numeric servings, a native menu picker offers ×½, ×1, ×1½, ×2, and ×3.
 - **Smart scaling:** a small native switch with a secondary subheadline caption to its left. Beside the servings control when it fits, stacked below it when not (`ViewThatFits`).
 
 ### Navigation
+
 - **Sidebar:** All Recipes (book.closed) and a Tags section (tag symbol per row), each with a count badge, with olive selection.
 - **Recipe row:** a 52pt photo thumbnail or monogram tile, then a title (headline, up to two lines), a meta line (secondary subheadline: total time · source), and up to two tags (olive caption). A "two versions" symbol trails when the recipe is in conflict.
 - **Monogram tile:** the recipe's initial in title3 semibold olive on olive wash, standing in for a missing photo. It is quiet on purpose.
 
 ### Ingredient row (signature)
+
 Name on the left, quantity on the right, a hairline divider below, at least 44pt tall. Unchanged quantities are secondary. After scaling, changed quantities turn semibold olive and flash olive once. The flash holds for 60ms, then fades over 0.9s ease-out, and it is skipped when Reduce Motion is on. "optional" follows the name in secondary caption.
 
 ### Rule dot (signature)
+
 An 8pt ember circle after the name of a rule-adjusted ingredient. It sits at the name's x-height and is a real button with a 44pt hit target on iOS (28pt on Mac). Tapping it opens a popover: an 8pt ember dot beside "Adjusted by a rule" (headline), the rule in callout, and "Simple multiplying would give …" in secondary. The popover is about 300pt wide and wraps instead of truncating. When any dot is shown, a footnote legend follows the list: a 6pt ember dot and "Adjusted by a rule. Tap the dot for why." ("Click" on Mac).
 
 ### Method step
+
 The step number in bold olive tabular digits, right-aligned in a 22pt column, then the step text in body, with timer chips 6pt below. Section names appear as secondary headlines between groups.
 
 ## Do's and Don'ts
 
-### Do:
+### Do
+
 - **Do** keep the fiche order on every recipe: photo band, title, meta, two-line story with More, then ingredients beside (or above) the method.
 - **Do** use native controls and system materials, tinted with `FondTheme.olive` / the `AccentColor` asset.
 - **Do** set every size as a system text style, and let Dynamic Type stack the fiche at accessibility sizes.
@@ -246,7 +269,8 @@ The step number in bold olive tabular digits, right-aligned in a 22pt column, th
 - **Do** fall back to the olive monogram tile when a recipe has no photo.
 - **Do** keep the wordmark and display name lowercase: fond.
 
-### Don't:
+### Don't
+
 - **Don't** put the ember dot directly on olive or on an olive wash.
 - **Don't** use ember for anything except a rule-adjusted quantity.
 - **Don't** split ingredients and method into tabs, or put an essay or long story ahead of the ingredients.
