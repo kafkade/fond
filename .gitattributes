@@ -2,3 +2,6 @@
 brand/preview.html linguist-generated=true
 brand/assets/**/*.svg linguist-generated=true
 brand/social/*.svg linguist-generated=true
+
+# Byte-exact Cooklang round-trip fixtures: never convert line endings on checkout.
+crates/fond-domain/tests/fixtures/lossless/** -text
