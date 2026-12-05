@@ -7,7 +7,7 @@
 //! projection tables, so it cannot modify an authored row even by mistake (or
 //! through a trigger).
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -33,7 +33,7 @@ const PROJECTION_TABLES: &[&str] = &[
     "proj_fts_config",
 ];
 
-/// A projected (visible) recipe.
+/// A projected (visible) recipe: what a list or search row shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProjectedRecipe {
     pub id: Uuid,
@@ -42,19 +42,25 @@ pub struct ProjectedRecipe {
     pub slug: String,
     pub title: String,
     pub description: String,
+    pub source: String,
+    pub servings: String,
+    pub total_time: String,
     pub total_time_minutes: Option<u32>,
     pub tags: Vec<String>,
+    /// The first live photo whose bytes are in the vault, by `(pos, id)`.
+    pub cover_photo: Option<Uuid>,
+    /// The cover's current image version (changes when the photo is replaced).
+    pub cover_asset: Option<Uuid>,
     pub in_conflict: bool,
     /// The displayed text did not parse; the title falls back to the slug.
     pub parse_error: bool,
 }
 
-/// A full-text search hit.
+/// A tag and how many visible recipes carry it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct VaultSearchHit {
-    pub id: Uuid,
-    pub slug: String,
-    pub title: String,
+pub struct TagCount {
+    pub name: String,
+    pub count: u64,
 }
 
 /// Result of [`Vault::rebuild_projections`].
@@ -342,18 +348,42 @@ impl Vault {
         Ok(report)
     }
 
-    /// Visible recipes, by display slug.
-    pub fn list_recipes(&self) -> Result<Vec<ProjectedRecipe>, StoreError> {
-        let conn = self.conn();
-        let mut tags_stmt =
-            conn.prepare("SELECT name FROM proj_tags WHERE pid = ?1 ORDER BY name")?;
-        let rows: Vec<(i64, ProjectedRecipe)> = conn
+    /// Visible recipes, by display slug; only those carrying `tag` when given.
+    pub fn list_recipes(&self, tag: Option<&str>) -> Result<Vec<ProjectedRecipe>, StoreError> {
+        self.rows(&list_sql(), rusqlite::params![tag])
+    }
+
+    /// Every tag on a visible recipe with its count, most-used first.
+    pub fn list_tags(&self) -> Result<Vec<TagCount>, StoreError> {
+        let tags = self
+            .conn()
             .prepare(
-                "SELECT pid, recipe, slug, title, description, total_time_minutes, in_conflict, \
-                 parse_error FROM proj_recipes ORDER BY slug",
+                "SELECT name, count(*) AS n FROM proj_tags GROUP BY name ORDER BY n DESC, name",
             )?
             .query_map([], |r| {
+                Ok(TagCount {
+                    name: r.get(0)?,
+                    count: u64::try_from(r.get::<_, i64>(1)?).unwrap_or(0),
+                })
+            })?
+            .collect::<Result<_, _>>()?;
+        Ok(tags)
+    }
+
+    /// Rows for `sql` (which selects [`ROW_SELECT`]), with tags filled in by
+    /// one query for all rows.
+    fn rows(
+        &self,
+        sql: &str,
+        params: impl rusqlite::Params,
+    ) -> Result<Vec<ProjectedRecipe>, StoreError> {
+        let conn = self.conn();
+        let rows: Vec<(i64, ProjectedRecipe)> = conn
+            .prepare(sql)?
+            .query_map(params, |r| {
                 let id: String = r.get(1)?;
+                let cover: Option<String> = r.get(11)?;
+                let cover_asset: Option<String> = r.get(12)?;
                 Ok((
                     r.get(0)?,
                     ProjectedRecipe {
@@ -361,24 +391,37 @@ impl Vault {
                         slug: r.get(2)?,
                         title: r.get(3)?,
                         description: r.get(4)?,
+                        source: r.get(5)?,
+                        servings: r.get(6)?,
+                        total_time: r.get(7)?,
                         total_time_minutes: r
-                            .get::<_, Option<i64>>(5)?
+                            .get::<_, Option<i64>>(8)?
                             .and_then(|m| u32::try_from(m).ok()),
                         tags: Vec::new(),
-                        in_conflict: r.get(6)?,
-                        parse_error: r.get(7)?,
+                        cover_photo: cover.and_then(|c| parse_uuid(&c)),
+                        cover_asset: cover_asset.and_then(|c| parse_uuid(&c)),
+                        in_conflict: r.get(9)?,
+                        parse_error: r.get(10)?,
                     },
                 ))
             })?
             .collect::<Result<_, _>>()?;
-        let mut out = Vec::with_capacity(rows.len());
-        for (pid, mut recipe) in rows {
-            recipe.tags = tags_stmt
-                .query_map([pid], |r| r.get(0))?
-                .collect::<Result<_, _>>()?;
-            out.push(recipe);
+        if rows.is_empty() {
+            return Ok(Vec::new());
         }
-        Ok(out)
+        let mut tags: HashMap<i64, Vec<String>> = HashMap::new();
+        let mut stmt = conn.prepare("SELECT pid, name FROM proj_tags ORDER BY pid, name")?;
+        let mut q = stmt.query([])?;
+        while let Some(r) = q.next()? {
+            tags.entry(r.get(0)?).or_default().push(r.get(1)?);
+        }
+        Ok(rows
+            .into_iter()
+            .map(|(pid, mut recipe)| {
+                recipe.tags = tags.remove(&pid).unwrap_or_default();
+                recipe
+            })
+            .collect())
     }
 
     /// Number of visible recipes.
@@ -402,32 +445,50 @@ impl Vault {
         Ok(id.and_then(|s| parse_uuid(&s)))
     }
 
-    /// Full-text search over title, ingredients, steps, and tags. The query is
-    /// escaped for FTS5, so raw user input is safe.
-    pub fn search(&self, query: &str) -> Result<Vec<VaultSearchHit>, StoreError> {
+    /// Full-text search over title, ingredients, steps, and tags, best match
+    /// first; only recipes carrying `tag` when given. The query is escaped for
+    /// FTS5, so raw user input is safe.
+    pub fn search(
+        &self,
+        query: &str,
+        tag: Option<&str>,
+    ) -> Result<Vec<ProjectedRecipe>, StoreError> {
         let escaped = fond_domain::escape_fts5_query(query);
         if escaped.is_empty() {
             return Ok(Vec::new());
         }
-        let hits = self
-            .conn()
-            .prepare(
-                "SELECT p.recipe, p.slug, p.title FROM proj_fts f \
-                 JOIN proj_recipes p ON p.pid = f.rowid \
-                 WHERE proj_fts MATCH ?1 ORDER BY rank",
-            )?
-            .query_map([escaped], |r| {
-                let id: String = r.get(0)?;
-                Ok(VaultSearchHit {
-                    id: parse_uuid(&id).unwrap_or_default(),
-                    slug: r.get(1)?,
-                    title: r.get(2)?,
-                })
-            })?
-            .collect::<Result<_, _>>()?;
-        Ok(hits)
+        self.rows(&search_sql(), rusqlite::params![escaped, tag])
     }
 }
+
+/// A list of visible recipes, optionally by tag (`?1`).
+pub(crate) fn list_sql() -> String {
+    format!(
+        "{ROW_SELECT} \
+         WHERE ?1 IS NULL OR EXISTS (SELECT 1 FROM proj_tags t WHERE t.name = ?1 AND t.pid = p.pid) \
+         ORDER BY p.slug"
+    )
+}
+
+/// Full-text matches (`?1`), optionally by tag (`?2`), best first.
+pub(crate) fn search_sql() -> String {
+    format!(
+        "{ROW_SELECT} JOIN proj_fts f ON f.rowid = p.pid \
+         WHERE proj_fts MATCH ?1 \
+         AND (?2 IS NULL OR EXISTS (SELECT 1 FROM proj_tags t WHERE t.name = ?2 AND t.pid = p.pid)) \
+         ORDER BY f.rank"
+    )
+}
+
+/// The columns of a list or search row; `p` is `proj_recipes`. The cover is
+/// the first live photo whose bytes are present, by `(pos, id)`.
+pub(crate) const ROW_SELECT: &str = "SELECT p.pid, p.recipe, p.slug, p.title, p.description, p.source, \
+     p.servings, p.total_time, p.total_time_minutes, p.in_conflict, p.parse_error, \
+     c.id, c.asset \
+     FROM proj_recipes p LEFT JOIN photos c ON c.id = (SELECT ph.id FROM photos ph \
+        WHERE ph.recipe = p.recipe AND ph.deleted = 0 \
+        AND EXISTS (SELECT 1 FROM photo_asset_bytes b WHERE b.asset = ph.asset) \
+        ORDER BY ph.pos, ph.id LIMIT 1)";
 
 #[cfg(test)]
 pub(crate) mod tests_support {

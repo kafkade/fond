@@ -505,7 +505,7 @@ fn sanitize_extension(ext: &str) -> String {
 }
 
 /// Parse an ISO 8601 local datetime, tolerating a missing seconds component.
-fn parse_naive_datetime(s: &str) -> Result<NaiveDateTime, FondError> {
+pub(crate) fn parse_naive_datetime(s: &str) -> Result<NaiveDateTime, FondError> {
     let s = s.trim();
     for fmt in ["%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M:%S"] {
         if let Ok(dt) = NaiveDateTime::parse_from_str(s, fmt) {

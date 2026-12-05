@@ -130,13 +130,10 @@ pub fn adjust_quantity(
             let adjusted = base_value * multiplier.powf(LEAVENING_EXPONENT);
             let primary = format(adjusted);
             let explanation = format!(
-                "leavening scaled sub-linearly (×{eff} instead of ×{lin}) — \
-                 large batches need proportionally less leavening (rise ∝ factor^{exp}) \
-                 to avoid over-rising then collapsing; linear would be {linear}",
+                "Big batches need proportionally less leavening, or they rise too \
+                 fast and collapse, so this is ×{eff} rather than ×{lin}.",
                 eff = trim_factor(multiplier.powf(LEAVENING_EXPONENT)),
                 lin = trim_factor(multiplier),
-                exp = LEAVENING_EXPONENT,
-                linear = linear,
             );
             Some(Adjustment {
                 primary,
@@ -148,15 +145,14 @@ pub fn adjust_quantity(
             // To-taste band around the linear value.
             let low = format(linear_value * SEASONING_BAND_LOW);
             let band = format!("{low} to {linear}");
-            let kind = if category == ScalingCategory::Salt {
-                "salt/seasoning"
+            let explanation = if category == ScalingCategory::Salt {
+                "Salt and seasoning go by taste, so this is a range: start at the \
+                 low end and add more as you taste."
             } else {
-                "spice"
-            };
-            let explanation = format!(
-                "{kind} shown as a to-taste band ({band}) — flavor perception isn't \
-                 linear, so start at the low end ({low}) and adjust up; linear would be {linear}"
-            );
+                "Strong spices don't scale evenly, so this is a range: start at the \
+                 low end and add more as you taste."
+            }
+            .to_string();
             Some(Adjustment {
                 primary: band,
                 linear,
@@ -165,10 +161,9 @@ pub fn adjust_quantity(
         }
         ScalingCategory::Fat => {
             // Bulk fat scales linearly; annotate pan-coating invariance.
-            let explanation = format!(
-                "fat scaled linearly to {linear} — but if any of this is for greasing/\
-                 coating the pan, that portion doesn't need to scale with batch size"
-            );
+            let explanation = "Scaled with the batch. Any fat for greasing the pan \
+                 stays the same."
+                .to_string();
             Some(Adjustment {
                 primary: linear.clone(),
                 linear,
@@ -508,11 +503,12 @@ mod tests {
         // 2^0.75 ≈ 1.6818 → formats to a mixed fraction near 1 2/3
         assert_eq!(adj.linear, "2");
         assert!(
-            adj.explanation.contains("sub-linear"),
-            "explanation should mention sub-linear: {}",
+            adj.explanation.contains("less leavening"),
+            "explanation should say why: {}",
             adj.explanation
         );
-        assert!(adj.explanation.contains("linear would be 2"));
+        // The linear value is its own field, not repeated in the prose.
+        assert!(!adj.explanation.contains("linear"));
     }
 
     #[test]

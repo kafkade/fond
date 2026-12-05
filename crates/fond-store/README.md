@@ -9,7 +9,7 @@ Two storage models live here:
 
 ## Features
 
-- **Vault** (`sqlcipher` feature for keyed open) — `Vault::open_keyed(path, &DbKey)`; typed recipe (create, import with synced source IDs, save, resolve, rename, delete, restore), photo (attach, replace, remove, thumbnails), and field-level `put` APIs; op drafts and outbox for sync (#187); authorizer-guarded projection rebuild; full-text search.
+- **Vault** (`sqlcipher` feature for keyed open) — `Vault::open_keyed(path, &DbKey)`; typed recipe (create, import with synced source IDs, save, resolve, rename, delete, restore), photo (attach, replace, remove, thumbnails), and field-level `put` APIs; op drafts and outbox for sync (#187); authorizer-guarded projection rebuild; browse reads that see only visible recipes and live photos (list and search with tag filter and cover photo, tag counts, parsed recipe documents, thumbnails).
 
 - **FTS5 full-text search** across recipe titles, ingredients, steps, and tags with relevance ranking.
 - **Filtered queries** — combine tag, cuisine, max cook time, and source filters with text search.

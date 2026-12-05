@@ -37,6 +37,13 @@ pub struct PhotoInfo {
     pub deleted: bool,
 }
 
+/// A thumbnail with the asset version it was made from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredThumbnail {
+    pub asset: Uuid,
+    pub thumbnail: Thumbnail,
+}
+
 /// A stored thumbnail.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Thumbnail {
@@ -159,7 +166,84 @@ fn row_to_info(r: &rusqlite::Row<'_>) -> rusqlite::Result<PhotoInfo> {
     })
 }
 
+/// A live photo whose recipe is visible: what browsing may show.
+fn browsable(conn: &Connection, photo: Uuid) -> Result<Option<PhotoInfo>, StoreError> {
+    match photo_row(conn, photo)? {
+        Some(info) if !info.deleted && super::recipe::is_visible(conn, info.recipe)? => {
+            Ok(Some(info))
+        }
+        _ => Ok(None),
+    }
+}
+
 impl Vault {
+    /// Live photos of a visible recipe in order, each with whether its bytes
+    /// are in the vault. Empty for a hidden recipe.
+    pub fn browse_photos(&self, recipe: Uuid) -> Result<Vec<(PhotoInfo, bool)>, StoreError> {
+        if !super::recipe::is_visible(self.conn(), recipe)? {
+            return Ok(Vec::new());
+        }
+        let rows = self
+            .conn()
+            .prepare(
+                "SELECT p.id, p.recipe, p.asset, p.pos, a.len, p.deleted, \
+                 EXISTS (SELECT 1 FROM photo_asset_bytes b WHERE b.asset = p.asset) \
+                 FROM photos p JOIN photo_assets a ON a.id = p.asset \
+                 WHERE p.recipe = ?1 AND p.deleted = 0 ORDER BY p.pos, p.id",
+            )?
+            .query_map([uuid_text(recipe)], |r| {
+                Ok((row_to_info(r)?, r.get::<_, bool>(6)?))
+            })?
+            .collect::<Result<_, _>>()?;
+        Ok(rows)
+    }
+
+    /// A photo's current image for browsing, with the asset version the bytes
+    /// belong to (read together, so a replacement can't mix them up). `None`
+    /// unless the photo is live, its recipe visible, and its bytes in the vault.
+    pub fn browse_photo_bytes(&self, photo: Uuid) -> Result<Option<(Uuid, Vec<u8>)>, StoreError> {
+        match browsable(self.conn(), photo)? {
+            Some(info) => Ok(self
+                .asset_bytes(info.asset)?
+                .map(|bytes| (info.asset, bytes))),
+            None => Ok(None),
+        }
+    }
+
+    /// The thumbnail of a browsable photo's current image, if stored.
+    pub fn browse_photo_thumbnail(
+        &self,
+        photo: Uuid,
+    ) -> Result<Option<StoredThumbnail>, StoreError> {
+        let Some(info) = browsable(self.conn(), photo)? else {
+            return Ok(None);
+        };
+        Ok(self
+            .photo_thumbnail(photo)?
+            .map(|thumbnail| StoredThumbnail {
+                asset: info.asset,
+                thumbnail,
+            }))
+    }
+
+    /// Store a thumbnail made from `asset`, only if the photo is browsable and
+    /// `asset` is still its current image (a late thumbnail of a replaced image
+    /// is dropped). Returns whether it was stored.
+    pub fn set_browse_thumbnail(
+        &self,
+        photo: Uuid,
+        asset: Uuid,
+        thumbnail: &Thumbnail,
+    ) -> Result<bool, StoreError> {
+        match browsable(self.conn(), photo)? {
+            Some(info) if info.asset == asset => {
+                self.set_photo_thumbnail(photo, thumbnail)?;
+                Ok(true)
+            }
+            _ => Ok(false),
+        }
+    }
+
     /// Attach a photo (1 byte … [`MAX_PHOTO_BYTES`]) to a visible recipe, after
     /// its other live photos.
     pub fn attach_photo(&self, recipe: Uuid, bytes: &[u8]) -> Result<Uuid, StoreError> {

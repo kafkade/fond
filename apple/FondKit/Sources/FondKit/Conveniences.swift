@@ -57,3 +57,11 @@ public extension StepDurationDto {
         return parts.isEmpty ? "—" : parts.joined(separator: " ")
     }
 }
+
+// Vault browse records.
+extension VaultRecipeSummaryDto: Identifiable {}
+extension VaultPhotoDto: Identifiable {}
+
+extension VaultTagDto: Identifiable {
+    public var id: String { name }
+}

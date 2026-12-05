@@ -45,13 +45,19 @@ internal refactors.
 `FondVault` takes and returns IDs as lowercase hyphenated UUID strings and
 recipe text as the exact Cooklang string:
 
-- `create_recipe`, `get_recipe` (text, displayed revision, heads, conflict),
-  `save_recipe_text` (one base revision; a stale base adds a head),
+- Browse: `list_recipes(tag)`, `list_tags`, `search(query, tag)`,
+  `get_recipe_detail` (text, parsed recipe, live photos), `count_recipes`.
+  Only visible recipes and live photos are returned.
+- Use: `scale_recipe(id, factor, rules)`, `build_timeline`, `schedule_timeline`.
+- Recipes: `create_recipe`, `get_recipe` (text, displayed revision, heads,
+  conflict), `save_recipe_text` (one base revision; a stale base adds a head),
   `resolve_recipe_conflict` (names the heads it supersedes), `rename_recipe`,
-  `delete_recipe` (also removes its photos), `restore_recipe`.
-- `attach_photo` (≤ 10 MiB), `photos`, `photo_bytes`, `remove_photo`.
-- `list_recipes`, `count_recipes`, `search`, `rebuild_projections`
-  (cancelled by `close()`), `is_populated`.
+  `delete_recipe` (also removes its photos), `restore_recipe`,
+  `import_cook_file` (exact bytes; importing them again writes nothing).
+- Photos: `attach_photo` (≤ 10 MiB), `photos`, `photo_bytes`, `remove_photo`,
+  `photo_thumbnail`, `set_photo_thumbnail` (dropped if the image was replaced).
+- `rebuild_projections` (cancelled by `close()`), `is_populated`,
+  `sync_opt_in` / `set_sync_opt_in`.
 
 ## Generating Swift bindings
 

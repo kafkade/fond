@@ -1,0 +1,128 @@
+import FondKit
+import SwiftUI
+import XCTest
+@testable import Fond
+#if os(iOS)
+import UIKit
+#endif
+
+/// Renders the real browse and recipe views over a temporary keyed vault for
+/// design review on iPhone and iPad (Mac captures come from the
+/// `FondDesignCapture` scheme's UI tests, which need real on-screen windows). Development only: skipped unless `FOND_SNAPSHOT_DIR` names an
+/// output folder (pass `TEST_RUNNER_FOND_SNAPSHOT_DIR=…` to xcodebuild); the
+/// images land in the host's temp folder, printed as `FOND SNAPSHOTS:`.
+/// `FOND_SNAPSHOT_PHOTOS` may name a folder of `<sample-slug>.jpg` photos to
+/// attach (readable from the host). Never touches the Keychain.
+@MainActor
+final class DesignSnapshotTests: XCTestCase {
+    func testRenderBrowseAndRecipeScreens() async throws {
+        #if os(macOS) || !DEBUG
+        // The capture fixture is Debug-only; Mac captures come from
+        // FondDesignUITests.
+        throw XCTSkip("design snapshots run on iPhone and iPad Debug builds")
+        #else
+        let env = ProcessInfo.processInfo.environment
+        guard let requested = env["FOND_SNAPSHOT_DIR"] else {
+            throw XCTSkip("set FOND_SNAPSHOT_DIR to render design snapshots")
+        }
+        // A sandboxed host (macOS) can't write outside its container: fall back
+        // to its temp folder and copy from there.
+        var out = URL(fileURLWithPath: requested, isDirectory: true)
+        let probe = out.appendingPathComponent(".probe")
+        if (try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)) == nil
+            || (try? Data().write(to: probe)) == nil {
+            out = FileManager.default.temporaryDirectory.appendingPathComponent("fond-snapshots", isDirectory: true)
+            try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        }
+        try? FileManager.default.removeItem(at: probe)
+        print("FOND SNAPSHOTS: \(out.path)")
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("fond-snap-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let vault = try FondVault.open(dataDir: dir.path, key: Data(repeating: 1, count: 32))
+        defer { vault.close() }
+
+        var photos: [String: Data] = [:]
+        if let folder = env["FOND_SNAPSHOT_PHOTOS"] {
+            for slug in ["chicken-adobo", "chocolate-chip-cookies", "simple-eggs"] {
+                let url = URL(fileURLWithPath: folder).appendingPathComponent("\(slug).jpg")
+                photos[slug] = try? Data(contentsOf: url)
+            }
+        }
+        let library = LibraryModel()
+        let adobo: String
+        // Snapshots were asked for, so a broken fixture fails loudly.
+        adobo = try await DesignFixture.populate(vault, library: library, photos: photos)
+        let session = CookSessionModel()
+
+        // With FOND_SNAPSHOT_EXTERNAL set, each window stays on screen while a
+        // host script grabs it (`<name>.ready` names it), e.g. with
+        // `xcrun simctl io <device> screenshot`, so bars and popovers render as
+        // they do for real.
+        let external = env["FOND_SNAPSHOT_EXTERNAL"] != nil
+        func handoff(_ name: String) async throws {
+            try "".write(to: out.appendingPathComponent("\(name).ready"), atomically: true, encoding: .utf8)
+            try await Task.sleep(for: .milliseconds(3500))
+        }
+
+        func screen(_ view: some View) -> some View {
+            view
+                .environmentObject(library)
+                .environmentObject(session)
+                .environmentObject(VaultController(directory: dir))
+        }
+        func recipe(_ preview: ScalePreview? = nil) -> AnyView {
+            AnyView(screen(NavigationStack { RecipeView(recipeID: adobo) }
+                .tint(FondTheme.olive)
+                .environment(\.scalePreview, preview)))
+        }
+        let scaled = ScalePreview(servings: 6, smart: true)
+        let explained = ScalePreview(servings: 6, smart: true, explainFirstRule: true)
+
+        let size = UIScreen.main.bounds.size
+        let device = UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone"
+        let shots: [(String, AnyView, UIUserInterfaceStyle, DynamicTypeSize)] = [
+            ("\(device)-library-light", AnyView(screen(LibraryView())), .light, .large),
+            ("\(device)-library-dark", AnyView(screen(LibraryView())), .dark, .large),
+            ("\(device)-recipe-light", recipe(), .light, .large),
+            ("\(device)-recipe-dark", recipe(), .dark, .large),
+            ("\(device)-recipe-ax", recipe(), .light, .accessibility2),
+            ("\(device)-recipe-scaled-light", recipe(scaled), .light, .large),
+            ("\(device)-recipe-scaled-dark", recipe(scaled), .dark, .large),
+            ("\(device)-recipe-rule-light", recipe(explained), .light, .large),
+            ("\(device)-split-light", AnyView(screen(LibraryView(selection: adobo))), .light, .large),
+        ] + (device == "ipad" ? [
+            ("ipad-tags-light", AnyView(screen(NavigationStack { LibrarySidebar().tint(FondTheme.olive) })), .light, .large),
+            ("ipad-tags-dark", AnyView(screen(NavigationStack { LibrarySidebar().tint(FondTheme.olive) })), .dark, .large),
+        ] : [
+            // Tags are a filter menu at compact width: show a filtered list.
+            ("iphone-filtered-light", AnyView(screen(LibraryView())), .light, .large),
+            ("iphone-filtered-dark", AnyView(screen(LibraryView())), .dark, .large),
+        ])
+        let only = env["FOND_SNAPSHOT_ONLY"].map { Set($0.split(separator: ",").map(String.init)) }
+        for (name, view, style, type) in shots where only?.contains(name) ?? true {
+            library.selectedTag = name.contains("filtered") ? "filipino" : nil
+            let host = UIHostingController(rootView: view.dynamicTypeSize(type))
+            let scene = try XCTUnwrap(
+                UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+            let window = UIWindow(windowScene: scene)
+            window.frame = CGRect(origin: .zero, size: size)
+            window.windowLevel = .alert + 1
+            window.overrideUserInterfaceStyle = style
+            window.rootViewController = host
+            window.makeKeyAndVisible()
+            try await Task.sleep(for: .milliseconds(2500))
+            if external {
+                try await handoff(name)
+            } else {
+                let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+                    window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+                }
+                try XCTUnwrap(image.pngData()).write(to: out.appendingPathComponent("\(name).png"))
+            }
+            window.isHidden = true
+        }
+        #endif
+    }
+}

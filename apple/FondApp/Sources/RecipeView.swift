@@ -1,0 +1,825 @@
+import SwiftUI
+import FondKit
+
+/// A recipe as a kitchen card (fiche): a photo and two lines of story, then the
+/// ingredients beside the method on a wide screen, stacked on a narrow one.
+/// The servings control scales in place; changed quantities flash olive once,
+/// and a rule-adjusted one carries an ember dot that explains itself.
+struct RecipeView: View {
+    let recipeID: String
+    @EnvironmentObject private var library: LibraryModel
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    @State private var detail: VaultRecipeDetailDto?
+    @State private var loadError: String?
+    @State private var loaded = false
+    @State private var hero: CGImage?
+    @State private var width: CGFloat = 0
+    @State private var height: CGFloat = 0
+    @State private var cooking = false
+    @State private var titlePassed = false
+
+    var body: some View {
+        content
+            .navigationTitle(detail?.parsed?.title ?? detail?.recipe.slug ?? "")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                // The large title lives in the card; the bar shows it only once
+                // it has scrolled away.
+                ToolbarItem(placement: .principal) {
+                    Text(detail?.parsed?.title ?? "")
+                        .font(.headline)
+                        .opacity(titlePassed ? 1 : 0)
+                        .accessibilityHidden(!titlePassed)
+                }
+            }
+            #endif
+            .toolbar {
+                if let parsed = detail?.parsed {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button("Start Cooking", systemImage: "flame") { cooking = true }
+                            #if os(macOS)
+                            .labelStyle(.titleAndIcon)
+                            #endif
+                            .keyboardShortcut("r", modifiers: .command)
+                            .help("Plan the timeline and cook \(parsed.title)")
+                    }
+                }
+            }
+            .navigationDestination(isPresented: $cooking) {
+                if let parsed = detail?.parsed {
+                    // Cook mode takes the app accent (olive) and its own
+                    // layout until #182 restyles it.
+                    CookModeView(recipeID: recipeID, title: parsed.title)
+                        .tint(.accentColor)
+                }
+            }
+            .tint(FondTheme.olive)
+            .task(id: recipeID) { await load() }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if let detail {
+            card(detail)
+        } else if let loadError {
+            ContentUnavailableView(
+                "Couldn’t open this recipe", systemImage: "exclamationmark.triangle",
+                description: Text(loadError))
+        } else if loaded {
+            ContentUnavailableView(
+                "This recipe isn’t here anymore", systemImage: "fork.knife",
+                description: Text("It may have been deleted."))
+        } else {
+            ProgressView()
+        }
+    }
+
+    private var wide: Bool { width >= 680 && !typeSize.isAccessibilitySize }
+
+    private func card(_ detail: VaultRecipeDetailDto) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                if let hero {
+                    // A fixed band; the photo fills it without widening the
+                    // column to the image's pixel width.
+                    Color.clear
+                        .frame(maxWidth: .infinity)
+                        .frame(height: heroHeight)
+                        .overlay {
+                            Image(decorative: hero, scale: 1)
+                                .resizable()
+                                .scaledToFill()
+                        }
+                        .clipped()
+                        .accessibilityElement()
+                        .accessibilityLabel("Photo of \(detail.parsed?.title ?? "the recipe")")
+                        .accessibilityAddTraits(.isImage)
+                }
+                RecipeHeader(detail: detail)
+                    .padding(.horizontal, margin)
+                    .padding(.top, hero == nil ? 16 : 20)
+                    .onScrollVisibilityChange(threshold: 0.2) { visible in
+                        withAnimation(.easeOut(duration: 0.2)) { titlePassed = !visible }
+                    }
+                if let parsed = detail.parsed {
+                    Fiche(recipeID: recipeID, recipe: parsed, wide: wide)
+                        .padding(.horizontal, margin)
+                        .padding(.top, 24)
+                        .padding(.bottom, 40)
+                } else {
+                    RawText(text: detail.recipe.text)
+                        .padding(margin)
+                }
+            }
+            .frame(maxWidth: 1100, alignment: .leading)
+            .frame(maxWidth: .infinity)
+        }
+        .background(.background)
+        #if os(iOS)
+        .ignoresSafeArea(.container, edges: hero == nil ? [] : .top)
+        #endif
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
+            width = size.width
+            height = size.height
+        }
+    }
+
+    private var margin: CGFloat { wide ? 32 : 16 }
+
+    /// About a third of the screen, never taller than a 16:9 band.
+    private var heroHeight: CGFloat {
+        let byWidth = width * 0.56
+        let byHeight = height * 0.36
+        return max(160, min(byWidth, byHeight > 0 ? byHeight : byWidth))
+    }
+
+    private func load() async {
+        do {
+            let found = try await library.detail(recipeID)
+            detail = found
+            loaded = true
+            if let cover = found?.photos.first(where: \.available) {
+                hero = await library.photo(cover.id, assetID: cover.assetId, maxPixels: 2048)
+            }
+        } catch {
+            loadError = LibraryModel.describe(error)
+        }
+    }
+}
+
+// MARK: - Header
+
+private struct RecipeHeader: View {
+    let detail: VaultRecipeDetailDto
+    @State private var expanded = false
+    @State private var truncated = false
+
+    private var recipe: RecipeDto? { detail.parsed }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(recipe?.title ?? detail.recipe.slug)
+                .font(.largeTitle.weight(.bold))
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            if !meta.isEmpty {
+                Text(meta)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            if let story = recipe?.description, !story.isEmpty {
+                story_(story)
+            }
+            if detail.recipe.inConflict {
+                Label(
+                    "This recipe has two versions. Choosing between them comes with editing.",
+                    systemImage: "square.on.square"
+                )
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+        }
+    }
+
+    private var meta: String {
+        guard let recipe else { return "" }
+        var parts: [String] = []
+        if let source = recipe.source, !source.isEmpty { parts.append(source) }
+        if let servings = recipe.servings, !servings.isEmpty {
+            parts.append(Int(servings) != nil ? "\(servings) servings" : servings)
+        }
+        if let total = recipe.totalTime, !total.isEmpty {
+            parts.append(total)
+        } else {
+            if let prep = recipe.prepTime, !prep.isEmpty { parts.append("\(prep) prep") }
+            if let cook = recipe.cookTime, !cook.isEmpty { parts.append("\(cook) cook") }
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    /// The story, two lines unless expanded. "More" appears only when the text
+    /// really is longer than two lines.
+    private func story_(_ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(text)
+                .lineLimit(expanded ? nil : 2)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: 620, alignment: .leading)
+                .background {
+                    // Measure the full text against the clamped one.
+                    Text(text)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: 620, alignment: .leading)
+                        .hidden()
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { full in
+                            fullHeight = full
+                        }
+                }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { shown in
+                    shownHeight = shown
+                }
+            if truncated || expanded {
+                Button(expanded ? "Less" : "More") {
+                    withAnimation(.easeOut(duration: 0.25)) { expanded.toggle() }
+                }
+                .font(.body.weight(.semibold))
+                .buttonStyle(.plain)
+                .foregroundStyle(FondTheme.olive)
+                .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+                .accessibilityHint(expanded ? "Shows two lines of the description" : "Shows the full description")
+            }
+        }
+        .onChange(of: fullHeight) { _, _ in updateTruncated() }
+        .onChange(of: shownHeight) { _, _ in updateTruncated() }
+    }
+
+    @State private var fullHeight: CGFloat = 0
+    @State private var shownHeight: CGFloat = 0
+
+    private func updateTruncated() {
+        if !expanded { truncated = fullHeight > shownHeight + 1 }
+    }
+}
+
+// MARK: - The fiche
+
+private struct Fiche: View {
+    let recipeID: String
+    let recipe: RecipeDto
+    let wide: Bool
+
+    /// One layout that changes shape, so the ingredients panel (and the
+    /// servings the cook chose) survives a reflow.
+    var body: some View {
+        let layout = wide
+            ? AnyLayout(HStackLayout(alignment: .top, spacing: 36))
+            : AnyLayout(VStackLayout(alignment: .leading, spacing: 32))
+        layout {
+            IngredientsPanel(recipeID: recipeID, recipe: recipe)
+                .frame(width: wide ? 330 : nil)
+                .frame(maxWidth: wide ? nil : .infinity, alignment: .leading)
+            MethodPanel(steps: recipe.steps)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+// MARK: - Ingredients and the servings control
+
+private struct IngredientsPanel: View {
+    let recipeID: String
+    let recipe: RecipeDto
+    @EnvironmentObject private var library: LibraryModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    #if DEBUG
+    @Environment(\.scalePreview) private var scalePreview
+    #endif
+
+    @State private var servings: Int
+    @State private var factor: Double = 1
+    @State private var smart = false
+    @State private var scaled: ScaledRecipeDto?
+    @State private var scaleError: String?
+    @State private var flashing: Set<Int> = []
+    @State private var flashOn = false
+    @State private var flashTask: Task<Void, Never>?
+    @State private var scaleRequest = 0
+    @State private var explaining: Int?
+    @Environment(\.scaleMemory) private var memory
+    /// onChange callbacks a restore is about to cause; they don't rescale.
+    @State private var restoredChanges = 0
+
+    private let originalServings: Int?
+    private static let factors: [Double] = [0.5, 1, 1.5, 2, 3]
+
+    init(recipeID: String, recipe: RecipeDto) {
+        self.recipeID = recipeID
+        self.recipe = recipe
+        let parsed = recipe.servings.flatMap { Int($0.trimmingCharacters(in: .whitespaces)) }
+            .flatMap { (1...99).contains($0) ? $0 : nil }
+        originalServings = parsed
+        _servings = State(initialValue: parsed ?? 1)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            heading
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    smartToggle
+                    Spacer(minLength: 8)
+                    scaleControl
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    scaleControl
+                    smartToggle
+                }
+            }
+
+            VStack(spacing: 0) {
+                ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
+                    ingredientRow(index, row)
+                    Divider()
+                }
+            }
+            if rows.contains(where: { $0.explanation != nil }) {
+                ruleLegend
+            }
+            notes
+        }
+        .onChange(of: servings) { _, _ in choiceChanged() }
+        .onChange(of: factor) { _, _ in choiceChanged() }
+        .onChange(of: smart) { _, _ in choiceChanged() }
+        .onAppear(perform: restoreChoice)
+        #if DEBUG
+        .task { await applyScalePreview() }
+        #endif
+    }
+
+    #if DEBUG
+    /// Design captures only: start scaled, optionally with the first rule's
+    /// explanation open.
+    private func applyScalePreview() async {
+        guard let preview = scalePreview else { return }
+        smart = preview.smart
+        servings = preview.servings
+        guard preview.explainFirstRule else { return }
+        for _ in 0..<100 where !rows.contains(where: { $0.explanation != nil }) {
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        explaining = rows.firstIndex { $0.explanation != nil }
+    }
+    #endif
+
+    private var choice: ScaleMemory.Choice {
+        .init(servings: originalServings == nil ? nil : servings, factor: factor, smart: smart)
+    }
+
+    private func choiceChanged() {
+        if restoredChanges > 0 {
+            restoredChanges -= 1
+            return
+        }
+        let original = ScaleMemory.Choice(servings: originalServings, factor: 1, smart: false)
+        #if DEBUG
+        let remember = scalePreview == nil
+        #else
+        let remember = true
+        #endif
+        if remember { memory?.choices[recipeID] = choice == original ? nil : choice }
+        Task { await rescale() }
+    }
+
+    /// Pick up where a rebuilt view left off, quietly (no flash).
+    private func restoreChoice() {
+        guard let saved = memory?.choices[recipeID], saved != choice else { return }
+        let servingsChange = saved.servings.map { $0 != servings } ?? false
+        restoredChanges = [servingsChange, saved.factor != factor, saved.smart != smart].filter { $0 }.count
+        if let s = saved.servings { servings = s }
+        factor = saved.factor
+        smart = saved.smart
+        Task { await rescale(quiet: true) }
+    }
+
+    private var smartToggle: some View {
+        HStack(spacing: 8) {
+            Text("Smart scaling")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            Toggle("Smart scaling", isOn: $smart)
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .controlSize(.small)
+        }
+        .fixedSize()
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Leavening, salt, and fat follow kitchen rules instead of multiplying")
+    }
+
+    private var ruleLegend: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Circle()
+                .fill(FondTheme.ember)
+                .frame(width: 6, height: 6)
+                .alignmentGuide(.firstTextBaseline) { d in d[VerticalAlignment.center] + 4 }
+            #if os(macOS)
+            Text("Adjusted by a rule. Click the dot for why.")
+            #else
+            Text("Adjusted by a rule. Tap the dot for why.")
+            #endif
+        }
+        .font(.footnote)
+        .foregroundStyle(.secondary)
+        .padding(.top, 6)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Quantities with a dot were adjusted by a rule. The dot explains why.")
+    }
+
+    private var heading: some View {
+        Text("Ingredients")
+            .font(.title2.weight(.bold))
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    @ViewBuilder
+    private var scaleControl: some View {
+        if originalServings != nil {
+            Stepper(value: $servings, in: 1...99) {
+                Text("\(servings) \(servings == 1 ? "serving" : "servings")")
+                    .monospacedDigit()
+            }
+            .fixedSize()
+            .accessibilityLabel("Servings")
+            .accessibilityValue("\(servings)")
+        } else {
+            Picker("Scale", selection: $factor) {
+                ForEach(Self.factors, id: \.self) { f in
+                    Text(Self.label(f)).tag(f)
+                }
+            }
+            .pickerStyle(.menu)
+            .fixedSize()
+        }
+    }
+
+    // MARK: Rows
+
+    private struct Row {
+        let name: String
+        let quantity: String
+        let optional: Bool
+        let changed: Bool
+        let explanation: String?
+        let linear: String?
+        let warning: String?
+    }
+
+    private var rows: [Row] {
+        let originals = recipe.ingredients
+        guard let scaled else {
+            return originals.map {
+                Row(name: $0.name, quantity: Self.compose($0.quantity, $0.unit), optional: $0.optional,
+                    changed: false, explanation: nil, linear: nil, warning: nil)
+            }
+        }
+        return scaled.ingredients.map { ing in
+            let quantity = Self.compose(ing.scaledQuantity, ing.unit)
+            return Row(
+                name: ing.name,
+                quantity: quantity,
+                optional: ing.optional,
+                changed: quantity != Self.compose(ing.originalQuantity, ing.unit),
+                explanation: scaled.rulesApplied ? ing.explanation : nil,
+                linear: ing.linearQuantity.map { Self.compose($0, ing.unit) },
+                warning: ing.warning
+            )
+        }
+    }
+
+    private func ingredientRow(_ index: Int, _ row: Row) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(row.name)
+                .accessibilityLabel(
+                    [row.name, row.optional ? "optional" : nil,
+                     row.quantity.isEmpty ? nil : KitchenNumerals.spoken(row.quantity)]
+                        .compactMap { $0 }.joined(separator: ", "))
+            if row.optional {
+                Text("optional").font(.caption).foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
+            if let explanation = row.explanation {
+                RuleDot(ingredient: row.name, explanation: explanation, linear: row.linear,
+                        isPresented: Binding(
+                            get: { explaining == index },
+                            set: { explaining = $0 ? index : nil }))
+            }
+            Spacer(minLength: 12)
+            Text(row.quantity)
+                .monospacedDigit()
+                .fontWeight(row.changed ? .semibold : .regular)
+                .foregroundStyle(row.changed ? FondTheme.olive : Color.secondary)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(
+                    FondTheme.olive.opacity(flashing.contains(index) && flashOn ? 0.22 : 0),
+                    in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .multilineTextAlignment(.trailing)
+                .accessibilityHidden(true)
+        }
+        .padding(.vertical, 9)
+        .frame(minHeight: 44)
+        .accessibilityElement(children: .contain)
+    }
+
+    @ViewBuilder
+    private var notes: some View {
+        let items: [String] = {
+            var out: [String] = []
+            if let scaleError { out.append(scaleError) }
+            if let scaled {
+                out += scaled.warnings.map { "\($0.ingredient): \($0.message)" }
+                if let time = scaled.timeSuggestion { out.append(time) }
+                if let pan = scaled.panNote { out.append(pan) }
+            }
+            return out
+        }()
+        if !items.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(items, id: \.self) { note in
+                    Label(note, systemImage: "info.circle")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.top, 6)
+        }
+    }
+
+    // MARK: Scaling
+
+    private var factorValue: ScaleFactorDto? {
+        if let originalServings {
+            return servings == originalServings ? nil : .toServings(servings: UInt32(servings))
+        }
+        return factor == 1 ? nil : .multiplier(value: factor)
+    }
+
+    /// Scale to the current control values. A slower, older request never
+    /// overwrites a newer one (results and errors alike).
+    private func rescale(quiet: Bool = false) async {
+        scaleRequest += 1
+        let request = scaleRequest
+        let before = rows.map(\.quantity)
+        guard let value = factorValue else {
+            scaled = nil
+            scaleError = nil
+            if !quiet { flash(before: before) }
+            return
+        }
+        do {
+            let result = try await library.scale(recipeID, factor: value, rules: smart)
+            guard request == scaleRequest, let result else { return }
+            scaled = result
+            scaleError = nil
+        } catch {
+            guard request == scaleRequest else { return }
+            scaleError = "This recipe couldn’t be scaled."
+        }
+        if !quiet { flash(before: before) }
+    }
+
+    /// Flash the quantities that changed, once.
+    private func flash(before: [String]) {
+        guard !reduceMotion else { return }
+        let after = rows.map(\.quantity)
+        let changed = Set(after.indices.filter { $0 >= before.count || before[$0] != after[$0] })
+        guard !changed.isEmpty else { return }
+        flashTask?.cancel()
+        flashing = changed
+        flashOn = true
+        flashTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(60))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.9)) { flashOn = false }
+        }
+    }
+
+    static func compose(_ quantity: String?, _ unit: String?) -> String {
+        [quantity.map(KitchenNumerals.typographic), unit].compactMap { $0?.isEmpty == false ? $0 : nil }.joined(separator: " ")
+    }
+
+    static func label(_ f: Double) -> String {
+        switch f {
+        case 0.5: return "×½"
+        case 1.5: return "×1½"
+        default: return "×\(Int(f))"
+        }
+    }
+}
+
+/// The ember dot on a rule-adjusted quantity: a real button that explains the
+/// rule.
+private struct RuleDot: View {
+    #if os(iOS)
+    static let target: CGFloat = 44
+    #else
+    static let target: CGFloat = 28
+    #endif
+    static let slop = (target - 8) / 2
+    let ingredient: String
+    let explanation: String
+    let linear: String?
+    @Binding var isPresented: Bool
+
+    var body: some View {
+        // Only the dot takes part in layout (rows keep their height); the
+        // padding that is taken back keeps the full hit target.
+        Button {
+            isPresented = true
+        } label: {
+            Circle()
+                .fill(FondTheme.ember)
+                .frame(width: 8, height: 8)
+                .padding(Self.slop)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(-Self.slop)
+        // Sit the dot at the name's x-height, not on the 44 pt target's floor.
+        .alignmentGuide(.firstTextBaseline) { d in d[VerticalAlignment.center] + 4 }
+        .accessibilityLabel("\(ingredient): adjusted by a rule")
+        .accessibilityHint("Explains the adjustment")
+        .popover(isPresented: $isPresented) {
+            VStack(alignment: .leading, spacing: 8) {
+                Label("Adjusted by a rule", systemImage: "circle.fill")
+                    .labelStyle(EmberLabelStyle())
+                    .font(.headline)
+                Text(explanation)
+                if let linear {
+                    Text("Simple multiplying would give \(linear).")
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel("Simple multiplying would give \(KitchenNumerals.spoken(linear)).")
+                }
+            }
+            .font(.callout)
+            .fixedSize(horizontal: false, vertical: true)
+            #if os(macOS)
+            // Wrap, never truncate: macOS popovers don't size text to fit.
+            .frame(width: 300, alignment: .leading)
+            .padding()
+            #else
+            .padding()
+            .frame(idealWidth: 300)
+            #endif
+            .presentationCompactAdaptation(.popover)
+        }
+    }
+}
+
+private struct EmberLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 8) {
+            Circle().fill(FondTheme.ember).frame(width: 8, height: 8)
+            configuration.title
+        }
+    }
+}
+
+// MARK: - Method
+
+private struct MethodPanel: View {
+    let steps: [StepDto]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Method")
+                .font(.title2.weight(.bold))
+                .accessibilityAddTraits(.isHeader)
+            ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
+                if let section = step.section, !section.isEmpty,
+                   index == 0 || steps[index - 1].section != step.section {
+                    Text(section)
+                        .font(.headline)
+                        .foregroundStyle(.secondary)
+                        .padding(.top, index == 0 ? 0 : 8)
+                }
+                StepRow(number: index + 1, step: step)
+            }
+        }
+    }
+}
+
+private struct StepRow: View {
+    let number: Int
+    let step: StepDto
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text("\(number)")
+                .font(.body.weight(.bold))
+                .monospacedDigit()
+                .foregroundStyle(FondTheme.olive)
+                .frame(minWidth: 22, alignment: .trailing)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(step.body)
+                    .fixedSize(horizontal: false, vertical: true)
+                if !step.timers.isEmpty {
+                    HStack(spacing: 6) {
+                        ForEach(Array(step.timers.enumerated()), id: \.offset) { _, timer in
+                            Label(timer.duration ?? timer.name ?? "Timer", systemImage: "timer")
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(FondTheme.olive)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(FondTheme.olive.opacity(0.12), in: Capsule())
+                        }
+                    }
+                }
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A recipe whose text didn't parse, shown exactly as written.
+private struct RawText: View {
+    let text: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label("fond couldn’t read this recipe’s format, so it’s shown as written.", systemImage: "doc.plaintext")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            Text(text)
+                .font(.body.monospaced())
+                .textSelection(.enabled)
+        }
+    }
+}
+
+#if DEBUG
+/// Design captures only (`DesignSnapshotTests`): open recipes already scaled.
+struct ScalePreview {
+    var servings: Int
+    var smart: Bool
+    var explainFirstRule = false
+}
+
+extension EnvironmentValues {
+    @Entry var scalePreview: ScalePreview?
+}
+#endif
+
+/// Kitchen-card numerals for displayed quantities.
+enum KitchenNumerals {
+    private static let glyphs: [String: String] = [
+        "1/2": "½", "1/3": "⅓", "2/3": "⅔", "1/4": "¼", "3/4": "¾",
+        "1/5": "⅕", "2/5": "⅖", "3/5": "⅗", "4/5": "⅘", "1/6": "⅙", "5/6": "⅚",
+        "1/8": "⅛", "3/8": "⅜", "5/8": "⅝", "7/8": "⅞",
+    ]
+
+    /// Kitchen-card numerals: "1 1/2" → "1½", "5/8 to 3/4" → "⅝ to ¾".
+    /// Fractions without a glyph stay as written.
+    static func typographic(_ quantity: String) -> String {
+        var words = quantity.split(separator: " ", omittingEmptySubsequences: false).map(String.init)
+        var index = 0
+        while index < words.count {
+            if let glyph = glyphs[words[index]] {
+                if index > 0, words[index - 1].allSatisfy(\.isNumber), !words[index - 1].isEmpty {
+                    words[index - 1] += glyph
+                    words.remove(at: index)
+                    continue
+                }
+                words[index] = glyph
+            }
+            index += 1
+        }
+        return words.joined(separator: " ")
+    }
+
+    private static let spokenGlyphs: [Character: String] = [
+        "½": "one half", "⅓": "one third", "⅔": "two thirds", "¼": "one quarter", "¾": "three quarters",
+        "⅕": "one fifth", "⅖": "two fifths", "⅗": "three fifths", "⅘": "four fifths",
+        "⅙": "one sixth", "⅚": "five sixths",
+        "⅛": "one eighth", "⅜": "three eighths", "⅝": "five eighths", "⅞": "seven eighths",
+    ]
+
+    /// Words for VoiceOver, which reads fraction glyphs unreliably:
+    /// "1½ tsp" → "1 and one half tsp", "⅝ to ¾ cup" → "five eighths to three quarters cup".
+    static func spoken(_ display: String) -> String {
+        var out = ""
+        for char in display {
+            guard let words = spokenGlyphs[char] else {
+                out.append(char)
+                continue
+            }
+            if let last = out.last, last.isNumber {
+                out += " and "
+            }
+            out += words
+        }
+        return out
+    }
+}
+
+/// How each recipe in one library window is scaled, so a rebuilt recipe view
+/// (an iPad crossing size classes) keeps it. Not observed: views read it
+/// when they appear.
+final class ScaleMemory {
+    struct Choice: Equatable {
+        var servings: Int?
+        var factor: Double
+        var smart: Bool
+    }
+
+    var choices: [String: Choice] = [:]
+}
+
+extension EnvironmentValues {
+    @Entry var scaleMemory: ScaleMemory?
+}

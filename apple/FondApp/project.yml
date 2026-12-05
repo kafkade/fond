@@ -55,6 +55,11 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.kafkade.fond
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: fond
+        # FondTheme.olive (Sources/Theme.swift), so system accents (Mac sidebar
+        # icons and selection, controls) match the in-app tint.
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        # The catalog holds no app icon yet.
+        ASSETCATALOG_COMPILER_APPICON_NAME: ""
         INFOPLIST_KEY_LSApplicationCategoryType: "public.app-category.food-and-drink"
         "INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphone*]": YES
         "INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphone*]": YES
@@ -84,7 +89,32 @@ targets:
         "TEST_HOST[sdk=iphone*]": "$(BUILT_PRODUCTS_DIR)/Fond.app/Fond"
         BUNDLE_LOADER: "$(TEST_HOST)"
 
+  # Design captures of real on-screen Mac windows (development only; not in
+  # the Fond scheme or CI). Launches the Debug app in FOND_DESIGN_CAPTURE mode.
+  FondDesignUITests:
+    type: bundle.ui-testing
+    platform: macOS
+    sources:
+      - path: Tests/FondDesignUITests
+    dependencies:
+      - target: Fond
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.kafkade.fond.designuitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: Fond
+
 schemes:
+  FondDesignCapture:
+    build:
+      targets:
+        Fond: all
+        FondDesignUITests: [test]
+    test:
+      config: Debug
+      gatherCoverageData: false
+      targets:
+        - FondDesignUITests
   Fond:
     build:
       targets:

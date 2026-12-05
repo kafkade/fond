@@ -36,9 +36,9 @@ pub use hlc::Hlc;
 pub use ids::{SourceKey, SourceNamespace, derive_eid, normalized_name};
 pub use jcs::Json;
 pub use ops::{MAX_BATCH_BODY, OpRecord, OutboxEntry};
-pub use photo::{MAX_PHOTO_BYTES, MAX_THUMBNAIL_BYTES, PhotoInfo, Thumbnail};
-pub use projection::{ProjectedRecipe, RebuildReport, VaultSearchHit};
-pub use recipe::{ImportOutcome, RecipeView, SaveOutcome, SourceInfo};
+pub use photo::{MAX_PHOTO_BYTES, MAX_THUMBNAIL_BYTES, PhotoInfo, StoredThumbnail, Thumbnail};
+pub use projection::{ProjectedRecipe, RebuildReport, TagCount};
+pub use recipe::{ImportOutcome, RecipeDocument, RecipeView, SaveOutcome, SourceInfo};
 pub use schema::{EntityKind, FieldSpec, FieldType, Identity, Scope};
 
 use crate::{DbKey, StoreError};

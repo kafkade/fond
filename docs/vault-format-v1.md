@@ -127,6 +127,10 @@ HLC, and the projection change, or nothing.
   `data_version` pragma (FTS5 uses it), and denies DDL, `ATTACH`, temp-schema writes, and every other pragma; the
   statement cache is flushed on entry and exit. A trigger that tried to write an authored row would fail the rebuild. Tests also
   fingerprint every non-projection table before and after a rebuild.
+- Browse reads (`list_recipes`, `search`, `list_tags`, `recipe_document`, `browse_photo*`) see only visible
+  recipes and live photos: a stale ID of a deleted recipe reads nothing, and a photo under a hidden recipe is
+  never shown or thumbnailed. A row's cover is the first live photo whose bytes are present, by `(pos, id)`. A
+  thumbnail is stored only if the image it was made from is still the photo's current asset.
 - Display slugs (§6.3): among visible recipes with the same authored slug, the lowest ID keeps it and the others get
   `-2`, `-3`, … in ID order, skipping names another recipe holds.
 - A displayed text that does not parse is projected with `parse_error` and a title from the slug; it is never

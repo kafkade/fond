@@ -354,7 +354,8 @@ enum Commands {
         servings: Option<u32>,
 
         /// Apply deterministic non-linear rules (sub-linear leavening,
-        /// to-taste seasoning bands, cook-time/pan suggestions). Linear is
+        /// to-taste seasoning bands, whole-item count ranges, cook-time/pan
+        /// suggestions). Linear is
         /// the default; each adjusted line is explained and reversible.
         #[arg(long)]
         rules: bool,

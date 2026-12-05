@@ -2374,7 +2374,7 @@ fn scale_rules_adjusts_leavening_sublinearly() {
         .success()
         .stdout(predicate::str::contains("rule-based non-linear"))
         .stdout(predicate::str::contains("Adjustments"))
-        .stdout(predicate::str::contains("sub-linear"))
+        .stdout(predicate::str::contains("less leavening"))
         // Leavening is NOT the linear 2 tsp; linear reference is shown.
         .stdout(predicate::str::contains("(linear: 2 tsp)"))
         // Flour still scales linearly.
@@ -2402,9 +2402,9 @@ Season @beef chuck{2 lbs} with @salt{1 tsp} and simmer in @beef stock{3 cups}.
         .args(["scale", "braise-test", "--to", "2x", "--rules"])
         .assert()
         .success()
-        .stdout(predicate::str::contains("to-taste band"))
+        .stdout(predicate::str::contains("go by taste"))
         .stdout(predicate::str::contains("Cook Time"))
-        .stdout(predicate::str::contains("NOT auto-scaled"))
+        .stdout(predicate::str::contains("isn't scaled"))
         .stdout(predicate::str::contains("Pan / Equipment"));
 }
 
