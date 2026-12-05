@@ -249,13 +249,16 @@ final class VaultController: ObservableObject {
         generation += 1
         launchPrompt = false
         let wasOpen = vault != nil
-        if wasOpen { onLock?() }
-        vault?.close()
-        vault = nil
-        syncOptIn = nil
+        // Hide content and end the library session before waiting for the
+        // vault to close.
         if state == .unlocked || state == .unlocking || state == .creating, vaultExists {
             state = .locked
         }
+        if wasOpen { onLock?() }
+        let closing = vault
+        vault = nil
+        syncOptIn = nil
+        closing?.close()
         if wasOpen { notice = nil }
     }
 

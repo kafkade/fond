@@ -12,6 +12,8 @@ import FondKit
 final class CookSessionModel: ObservableObject {
     @Published private(set) var schedule: ScheduledTimelineDto?
     @Published private(set) var isActive = false
+    /// The vault recipe the session belongs to.
+    private(set) var recipeID: String?
 
     /// The live countdown engine, shared with the on-phone cook-mode UI.
     let timers = KitchenTimerModel()
@@ -30,13 +32,22 @@ final class CookSessionModel: ObservableObject {
 
     /// Adopt a freshly (re)scheduled timeline. Switching recipes clears stale
     /// timers; rescheduling the same recipe (e.g. a new serve time) keeps
-    /// running timers intact.
-    func activate(schedule: ScheduledTimelineDto) {
-        if self.schedule?.recipeSlug != schedule.recipeSlug {
+    /// running timers intact. Recipes are compared by ID: two recipes can share
+    /// a slug.
+    func activate(schedule: ScheduledTimelineDto, recipeID: String) {
+        if self.recipeID != recipeID {
             timers.cancelAll()
         }
+        self.recipeID = recipeID
         self.schedule = schedule
         isActive = true
+    }
+
+    /// On relock: drop the decrypted schedule (steps, labels, times) but keep
+    /// the running countdowns, which the owner chose to keep through a lock.
+    func dropScheduleForLock() {
+        schedule = nil
+        isActive = false
     }
 
     /// End the session and stop its timers.
@@ -44,6 +55,7 @@ final class CookSessionModel: ObservableObject {
         timers.cancelAll()
         isActive = false
         schedule = nil
+        recipeID = nil
     }
 
     // MARK: - Timer operations

@@ -2,7 +2,7 @@ use fond_domain::Recipe;
 use serde::Serialize;
 
 use crate::ingredient_class::{
-    ScalingCategory, adjust_quantity, classify_ingredient, cook_time_multiplier,
+    Adjustment, ScalingCategory, adjust_quantity, classify_ingredient, cook_time_multiplier,
 };
 use crate::quantity::{format_quantity, parse_quantity, parse_servings};
 
@@ -106,6 +106,52 @@ pub fn scale_recipe(recipe: &Recipe, factor: ScaleFactor) -> Result<ScaledRecipe
     scale_recipe_with(recipe, factor, ScaleOptions::default())
 }
 
+/// A unitless whole count (bay leaves, eggs) that scales to a fraction
+/// becomes the two whole counts around it ("4 to 5"), or one item when it
+/// scales below one, with the exact value as the linear reference. Applies
+/// only to a single whole number as written ("3", not "2-3" or "1/2") and a
+/// finite, sensible result; `None` otherwise or when the result is whole.
+fn whole_count_range(written: &str, multiplier: f64, unit: Option<&str>) -> Option<Adjustment> {
+    const EPS: f64 = 1e-6;
+    const MAX_COUNT: f64 = 1_000_000.0;
+    let written = written.trim();
+    if unit.is_some_and(|u| !u.trim().is_empty())
+        || written.is_empty()
+        || !written.bytes().all(|b| b.is_ascii_digit())
+    {
+        return None;
+    }
+    let value: f64 = written.parse().ok()?;
+    let scaled = value * multiplier;
+    if value < 1.0 || !scaled.is_finite() || scaled > MAX_COUNT {
+        return None;
+    }
+    if (scaled - scaled.round()).abs() <= EPS {
+        return None;
+    }
+    let linear = format_quantity(scaled);
+    if scaled < 1.0 {
+        // Below one item: round up to one, unless it is too small to show.
+        if linear == "0" {
+            return None;
+        }
+        return Some(Adjustment {
+            primary: "1".to_string(),
+            linear,
+            explanation: "Whole items don't split, so this rounds up to one.".to_string(),
+        });
+    }
+    let low = scaled.floor() as i64;
+    let high = scaled.ceil() as i64;
+    Some(Adjustment {
+        primary: format!("{low} to {high}"),
+        linear,
+        explanation: "Whole items don't split, so this is a range: use either amount, \
+                      to taste."
+            .to_string(),
+    })
+}
+
 /// Scale a recipe by a given factor with explicit options.
 ///
 /// Returns an owned `ScaledRecipe`. In the default (linear) mode, all quantities
@@ -113,8 +159,8 @@ pub fn scale_recipe(recipe: &Recipe, factor: ScaleFactor) -> Result<ScaledRecipe
 /// recipe's stated times are never modified.
 ///
 /// When `options.rules` is set, the deterministic non-linear engine adjusts
-/// leavening (sub-linearly), renders salt/spice as to-taste bands, annotates
-/// pan-coating fat, and adds advisory cook-time / pan-capacity suggestions. Every
+/// leavening (sub-linearly), renders salt/spice as to-taste bands and unitless
+/// whole counts as whole-number ranges, annotates pan-coating fat, and adds advisory cook-time / pan-capacity suggestions. Every
 /// adjusted line keeps its pure-linear value (`linear_quantity`) so the change is
 /// reversible, plus an `explanation`.
 pub fn scale_recipe_with(
@@ -175,6 +221,15 @@ pub fn scale_recipe_with(
         if options.rules
             && let Some(p) = &parsed
             && let Some(adj) = adjust_quantity(category, p.value, multiplier, format_quantity)
+        {
+            scaled_quantity = Some(adj.primary);
+            linear_quantity = Some(adj.linear);
+            explanation = Some(adj.explanation);
+            rule_adjusted = true;
+        } else if options.rules
+            && parsed.is_some()
+            && let Some(written) = ing.quantity.as_deref()
+            && let Some(adj) = whole_count_range(written, multiplier, ing.unit.as_deref())
         {
             scaled_quantity = Some(adj.primary);
             linear_quantity = Some(adj.linear);
@@ -266,9 +321,8 @@ pub fn scale_recipe_with(
         recipe.cook_time.as_deref().map(|ct| {
             let tm = cook_time_multiplier(multiplier);
             format!(
-                "cook time is NOT auto-scaled — recipe says {ct}. As a rough guide, \
-                 time changes by ~×{tm:.2} (heat transfer scales by ~volume^⅔, not \
-                 linearly). Check for doneness rather than trusting the clock."
+                "Cook time isn't scaled. The recipe says {ct}; expect about {tm:.1}× \
+                 as long, and check for doneness rather than the clock."
             )
         })
     } else {
@@ -277,9 +331,9 @@ pub fn scale_recipe_with(
 
     let pan_note = if options.rules && multiplier > 1.5 {
         Some(format!(
-            "batch is ×{}: confirm your pan/pot can hold it. Prefer a wider vessel \
-             (same depth) — a deeper batch changes cook time and browning, and an \
-             overcrowded sauté steams instead of searing.",
+            "This batch is ×{}, so make sure your pan or pot can hold it. A wider \
+             one keeps the same depth, so cooking and browning stay close; a crowded \
+             pan steams instead of searing.",
             format_quantity(multiplier)
         ))
     } else {
@@ -622,7 +676,7 @@ mod tests {
         assert_ne!(bp.scaled_quantity.as_deref(), Some("4"));
         assert!(bp.scaled_quantity.is_some());
         let expl = bp.explanation.as_deref().expect("leavening explanation");
-        assert!(expl.contains("sub-linear"), "explanation: {expl}");
+        assert!(expl.contains("less leavening"), "explanation: {expl}");
 
         // Linear structural ingredients double exactly.
         assert_eq!(
@@ -762,7 +816,7 @@ mod tests {
         assert_eq!(scaled.cook_time.as_deref(), Some("3 hours"));
         let ts = scaled.time_suggestion.as_deref().expect("time suggestion");
         assert!(ts.contains("3 hours"));
-        assert!(ts.contains("NOT auto-scaled"));
+        assert!(ts.contains("isn't scaled"));
     }
 
     #[test]
@@ -783,6 +837,86 @@ mod tests {
                 .warnings
                 .iter()
                 .any(|w| w.ingredient == "baking powder")
+        );
+    }
+
+    #[test]
+    fn rules_whole_counts_become_ranges() {
+        let recipe = recipe_with(
+            "Adobo",
+            Some("4"),
+            None,
+            vec![
+                ing("bay leaves", Some("3"), None),
+                ing("eggs", Some("2"), None),
+                ing("garlic", Some("3"), Some("cloves")),
+                ing("lemon", Some("1/2"), None),
+                ing("chiles", Some("1"), None),
+            ],
+        );
+        let rules = ScaleOptions { rules: true };
+        let scaled = scale_recipe_with(&recipe, ScaleFactor::Multiplier(1.5), rules).unwrap();
+
+        let bay = find(&scaled, "bay leaves");
+        assert_eq!(bay.scaled_quantity.as_deref(), Some("4 to 5"));
+        assert_eq!(bay.linear_quantity.as_deref(), Some("4 1/2"));
+        assert!(bay.explanation.is_some());
+        // Already whole after scaling: unchanged.
+        let eggs = find(&scaled, "eggs");
+        assert_eq!(eggs.scaled_quantity.as_deref(), Some("3"));
+        assert!(eggs.explanation.is_none());
+        // A unit, or a fractional original, scales as before.
+        assert_eq!(
+            find(&scaled, "garlic").scaled_quantity.as_deref(),
+            Some("4 1/2")
+        );
+        assert!(find(&scaled, "lemon").explanation.is_none());
+        // Never below one whole item.
+        let half = scale_recipe_with(&recipe, ScaleFactor::Multiplier(0.5), rules).unwrap();
+        assert_eq!(find(&half, "chiles").scaled_quantity.as_deref(), Some("1"));
+        assert_eq!(
+            find(&half, "chiles").linear_quantity.as_deref(),
+            Some("1/2")
+        );
+        assert!(
+            find(&half, "chiles")
+                .explanation
+                .as_deref()
+                .unwrap()
+                .contains("rounds up to one")
+        );
+        // Too small to show: left alone rather than "1" against a "0" reference.
+        let tiny = scale_recipe_with(&recipe, ScaleFactor::Multiplier(0.005), rules).unwrap();
+        assert!(find(&tiny, "chiles").explanation.is_none());
+
+        // A written range isn't a single count; a seasoning count takes the
+        // seasoning rule first.
+        let other = recipe_with(
+            "Other",
+            Some("4"),
+            None,
+            vec![
+                ing("shallots", Some("2-3"), None),
+                ing("salt", Some("1"), None),
+            ],
+        );
+        let scaled = scale_recipe_with(&other, ScaleFactor::Multiplier(1.75), rules).unwrap();
+        assert!(find(&scaled, "shallots").explanation.is_none());
+        assert!(
+            find(&scaled, "salt")
+                .explanation
+                .as_deref()
+                .unwrap()
+                .contains("go by taste")
+        );
+        // Absurd products are left to the linear value.
+        assert!(whole_count_range("3", f64::MAX, None).is_none());
+
+        // Default mode keeps the exact value.
+        let plain = scale_recipe(&recipe, ScaleFactor::Multiplier(1.5)).unwrap();
+        assert_eq!(
+            find(&plain, "bay leaves").scaled_quantity.as_deref(),
+            Some("4 1/2")
         );
     }
 

@@ -9,13 +9,21 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use fond_store::vault::{ProjectedRecipe, RebuildReport, RecipeView, SaveOutcome, VaultSearchHit};
+use fond_core::scale::{ScaleFactor, ScaleOptions, scale_recipe_with};
+use fond_domain::Recipe;
+use fond_store::vault::{
+    ImportOutcome, PhotoInfo, ProjectedRecipe, RebuildReport, RecipeView, SaveOutcome, SourceKey,
+    TagCount, Thumbnail,
+};
 use fond_store::{DB_KEY_LEN, DbKey, Vault};
+use fond_timeline::{build_timeline, schedule_backward};
 use uuid::Uuid;
 use zeroize::Zeroize;
 
+use crate::client::parse_naive_datetime;
+use crate::dto::{RecipeDto, ScaleFactorDto, ScaledRecipeDto, ScheduledTimelineDto, TimelineDto};
 use crate::error::FondError;
-use crate::handle::DbHandle;
+use crate::handle::{Ctx, DbHandle};
 
 /// File name of the vault inside the data directory.
 const VAULT_FILE: &str = "vault.db";
@@ -28,8 +36,17 @@ pub struct VaultRecipeSummaryDto {
     pub slug: String,
     pub title: String,
     pub description: String,
+    pub source: String,
+    pub servings: String,
+    /// Total time as written in the recipe.
+    pub total_time: String,
     pub total_time_minutes: Option<u32>,
     pub tags: Vec<String>,
+    /// The photo to show for the recipe (live, bytes present), if any.
+    pub cover_photo_id: Option<String>,
+    /// The cover's current image version; it changes when the photo is
+    /// replaced, so caches key on it.
+    pub cover_asset_id: Option<String>,
     pub in_conflict: bool,
     /// The displayed text did not parse; the title falls back to the slug.
     pub parse_error: bool,
@@ -42,8 +59,13 @@ impl From<ProjectedRecipe> for VaultRecipeSummaryDto {
             slug: r.slug,
             title: r.title,
             description: r.description,
+            source: r.source,
+            servings: r.servings,
+            total_time: r.total_time,
             total_time_minutes: r.total_time_minutes,
             tags: r.tags,
+            cover_photo_id: r.cover_photo.map(|id| id.to_string()),
+            cover_asset_id: r.cover_asset.map(|id| id.to_string()),
             in_conflict: r.in_conflict,
             parse_error: r.parse_error,
         }
@@ -106,20 +128,18 @@ impl From<SaveOutcome> for VaultSaveOutcomeDto {
     }
 }
 
-/// A full-text search hit.
+/// A tag on visible recipes and how many carry it.
 #[derive(Debug, Clone, uniffi::Record)]
-pub struct VaultSearchHitDto {
-    pub id: String,
-    pub slug: String,
-    pub title: String,
+pub struct VaultTagDto {
+    pub name: String,
+    pub count: u64,
 }
 
-impl From<VaultSearchHit> for VaultSearchHitDto {
-    fn from(h: VaultSearchHit) -> Self {
+impl From<TagCount> for VaultTagDto {
+    fn from(t: TagCount) -> Self {
         Self {
-            id: h.id.to_string(),
-            slug: h.slug,
-            title: h.title,
+            name: t.name,
+            count: t.count,
         }
     }
 }
@@ -129,8 +149,59 @@ impl From<VaultSearchHit> for VaultSearchHitDto {
 pub struct VaultPhotoDto {
     pub id: String,
     pub recipe_id: String,
+    /// The current image version; thumbnails are made from it.
+    pub asset_id: String,
     pub pos: u16,
     pub len: u64,
+    /// Whether the image bytes are in the vault (not a pending download).
+    pub available: bool,
+}
+
+impl VaultPhotoDto {
+    fn new(p: PhotoInfo, available: bool) -> Self {
+        Self {
+            id: p.id.to_string(),
+            recipe_id: p.recipe.to_string(),
+            asset_id: p.asset.to_string(),
+            pos: p.pos,
+            len: p.len,
+            available,
+        }
+    }
+}
+
+/// Everything the recipe screen shows: the text and state, the parsed recipe,
+/// and the live photos.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct VaultRecipeDetailDto {
+    pub recipe: VaultRecipeDto,
+    /// `None` when the text does not parse; show `recipe.text` instead.
+    pub parsed: Option<RecipeDto>,
+    pub photos: Vec<VaultPhotoDto>,
+}
+
+/// A photo's image bytes and the image version they belong to.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct VaultPhotoBytesDto {
+    pub asset_id: String,
+    pub bytes: Vec<u8>,
+}
+
+/// A stored thumbnail and the image version it was made from.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct VaultThumbnailDto {
+    pub asset_id: String,
+    pub bytes: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// Result of importing a `.cook` file.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct VaultImportOutcomeDto {
+    pub recipe_id: String,
+    /// False when this exact file was imported before (nothing was written).
+    pub created: bool,
 }
 
 /// Result of rebuilding projections.
@@ -229,16 +300,127 @@ impl FondVault {
         self.handle.run(|ctx| Ok(ctx.db.count_recipes()?))
     }
 
-    /// Visible recipes, by display slug.
-    pub fn list_recipes(&self) -> Result<Vec<VaultRecipeSummaryDto>, FondError> {
-        self.handle
-            .run(|ctx| Ok(ctx.db.list_recipes()?.into_iter().map(Into::into).collect()))
+    /// Visible recipes, by display slug; only those tagged `tag` when given.
+    pub fn list_recipes(
+        &self,
+        tag: Option<String>,
+    ) -> Result<Vec<VaultRecipeSummaryDto>, FondError> {
+        self.handle.run(move |ctx| {
+            Ok(ctx
+                .db
+                .list_recipes(tag.as_deref())?
+                .into_iter()
+                .map(Into::into)
+                .collect())
+        })
     }
 
-    /// Full-text search; raw user input is safe.
-    pub fn search(&self, query: String) -> Result<Vec<VaultSearchHitDto>, FondError> {
+    /// Tags on visible recipes with their counts, most-used first.
+    pub fn list_tags(&self) -> Result<Vec<VaultTagDto>, FondError> {
         self.handle
-            .run(move |ctx| Ok(ctx.db.search(&query)?.into_iter().map(Into::into).collect()))
+            .run(|ctx| Ok(ctx.db.list_tags()?.into_iter().map(Into::into).collect()))
+    }
+
+    /// Full-text search over title, ingredients, steps, and tags, best match
+    /// first; only recipes tagged `tag` when given. Raw user input is safe.
+    pub fn search(
+        &self,
+        query: String,
+        tag: Option<String>,
+    ) -> Result<Vec<VaultRecipeSummaryDto>, FondError> {
+        self.handle.run(move |ctx| {
+            Ok(ctx
+                .db
+                .search(&query, tag.as_deref())?
+                .into_iter()
+                .map(Into::into)
+                .collect())
+        })
+    }
+
+    /// A visible recipe with its parsed content and photos, or `None` if it is
+    /// unknown or deleted.
+    pub fn get_recipe_detail(&self, id: String) -> Result<Option<VaultRecipeDetailDto>, FondError> {
+        let id = parse_id("id", &id)?;
+        self.handle.run(move |ctx| {
+            let Some(doc) = ctx.db.recipe_document(id)? else {
+                return Ok(None);
+            };
+            let photos = ctx
+                .db
+                .browse_photos(id)?
+                .into_iter()
+                .map(|(p, available)| VaultPhotoDto::new(p, available))
+                .collect();
+            Ok(Some(VaultRecipeDetailDto {
+                recipe: doc.view.into(),
+                parsed: doc.recipe.map(Into::into),
+                photos,
+            }))
+        })
+    }
+
+    /// Scale a visible recipe's quantities (times are never changed). `rules`
+    /// applies the rule-based engine; otherwise scaling is linear.
+    pub fn scale_recipe(
+        &self,
+        id: String,
+        factor: ScaleFactorDto,
+        rules: bool,
+    ) -> Result<ScaledRecipeDto, FondError> {
+        let recipe = self.parsed(&id)?;
+        let factor = match factor {
+            ScaleFactorDto::Multiplier { value } => ScaleFactor::Multiplier(value),
+            ScaleFactorDto::ToServings { servings } => ScaleFactor::ToServings(servings),
+        };
+        Ok(scale_recipe_with(&recipe, factor, ScaleOptions { rules })?.into())
+    }
+
+    /// A visible recipe's cooking timeline.
+    pub fn build_timeline(&self, id: String) -> Result<TimelineDto, FondError> {
+        Ok(build_timeline(&self.parsed(&id)?).into())
+    }
+
+    /// A visible recipe's timeline scheduled backward from `serve_at` (ISO 8601
+    /// local datetime, e.g. `2026-01-31T18:30`).
+    pub fn schedule_timeline(
+        &self,
+        id: String,
+        serve_at: String,
+    ) -> Result<ScheduledTimelineDto, FondError> {
+        let recipe = self.parsed(&id)?;
+        let serve_at = parse_naive_datetime(&serve_at)?;
+        Ok(schedule_backward(&build_timeline(&recipe), serve_at).into())
+    }
+
+    /// Import a `.cook` file's exact bytes (valid UTF-8). The same bytes always
+    /// map to the same recipe, so importing them again writes nothing. The slug
+    /// comes from the file name.
+    pub fn import_cook_file(
+        &self,
+        file_name: String,
+        bytes: Vec<u8>,
+    ) -> Result<VaultImportOutcomeDto, FondError> {
+        let key = SourceKey::cook_file(&bytes);
+        let text = String::from_utf8(bytes).map_err(|_| FondError::InvalidArgument {
+            message: "a .cook file must be valid UTF-8".into(),
+        })?;
+        let stem = file_name.strip_suffix(".cook").unwrap_or(&file_name);
+        let slug: String = fond_domain::slugify(stem).chars().take(200).collect();
+        let slug = slug.trim_end_matches('-').to_string();
+        self.handle.run(move |ctx| {
+            let slug = (!slug.is_empty()).then_some(slug.as_str());
+            Ok(match ctx.db.import_recipe(&key, &text, slug, None)? {
+                ImportOutcome::Created { recipe, .. } => VaultImportOutcomeDto {
+                    recipe_id: recipe.to_string(),
+                    created: true,
+                },
+                ImportOutcome::Existing { recipe, .. } => VaultImportOutcomeDto {
+                    recipe_id: recipe.to_string(),
+                    created: false,
+                },
+            })
+        })
     }
 
     /// A recipe's text and revision state, or `None` if unknown.
@@ -317,28 +499,73 @@ impl FondVault {
             .run(move |ctx| Ok(ctx.db.attach_photo(recipe, &bytes)?.to_string()))
     }
 
-    /// Live photos of a recipe in order.
+    /// Live photos of a visible recipe in order (empty for a deleted one).
     pub fn photos(&self, recipe_id: String) -> Result<Vec<VaultPhotoDto>, FondError> {
         let recipe = parse_id("recipe_id", &recipe_id)?;
         self.handle.run(move |ctx| {
             Ok(ctx
                 .db
-                .photos_for_recipe(recipe)?
+                .browse_photos(recipe)?
                 .into_iter()
-                .map(|p| VaultPhotoDto {
-                    id: p.id.to_string(),
-                    recipe_id: p.recipe.to_string(),
-                    pos: p.pos,
-                    len: p.len,
-                })
+                .map(|(p, available)| VaultPhotoDto::new(p, available))
                 .collect())
         })
     }
 
-    /// A photo's image bytes, or `None` if unknown or not yet downloaded.
-    pub fn photo_bytes(&self, photo_id: String) -> Result<Option<Vec<u8>>, FondError> {
+    /// A photo's current image with the version it belongs to, or `None`
+    /// unless the photo is live, its recipe visible, and its bytes downloaded.
+    pub fn photo_bytes(&self, photo_id: String) -> Result<Option<VaultPhotoBytesDto>, FondError> {
         let photo = parse_id("photo_id", &photo_id)?;
-        self.handle.run(move |ctx| Ok(ctx.db.photo_bytes(photo)?))
+        self.handle.run(move |ctx| {
+            Ok(ctx
+                .db
+                .browse_photo_bytes(photo)?
+                .map(|(asset, bytes)| VaultPhotoBytesDto {
+                    asset_id: asset.to_string(),
+                    bytes,
+                }))
+        })
+    }
+
+    /// The stored thumbnail of a photo's current image, if any.
+    pub fn photo_thumbnail(
+        &self,
+        photo_id: String,
+    ) -> Result<Option<VaultThumbnailDto>, FondError> {
+        let photo = parse_id("photo_id", &photo_id)?;
+        self.handle.run(move |ctx| {
+            Ok(ctx
+                .db
+                .browse_photo_thumbnail(photo)?
+                .map(|t| VaultThumbnailDto {
+                    asset_id: t.asset.to_string(),
+                    bytes: t.thumbnail.bytes,
+                    width: t.thumbnail.width,
+                    height: t.thumbnail.height,
+                }))
+        })
+    }
+
+    /// Store a thumbnail made from `asset_id`. Dropped (returns `false`) when the
+    /// photo was removed, its recipe deleted, or its image replaced since.
+    pub fn set_photo_thumbnail(
+        &self,
+        photo_id: String,
+        asset_id: String,
+        bytes: Vec<u8>,
+        width: u32,
+        height: u32,
+    ) -> Result<bool, FondError> {
+        let photo = parse_id("photo_id", &photo_id)?;
+        let asset = parse_id("asset_id", &asset_id)?;
+        self.handle.run(move |ctx| {
+            let thumbnail = Thumbnail {
+                bytes,
+                width,
+                height,
+            };
+            Ok(ctx.db.set_browse_thumbnail(photo, asset, &thumbnail)?)
+        })
     }
 
     /// Remove a photo. `false` if already removed.
@@ -352,5 +579,23 @@ impl FondVault {
     pub fn rebuild_projections(&self) -> Result<VaultRebuildReportDto, FondError> {
         self.handle
             .run(|ctx| Ok(ctx.db.rebuild_projections(&|| ctx.is_cancelled())?.into()))
+    }
+}
+
+impl FondVault {
+    /// The parsed displayed text of a visible recipe.
+    fn parsed(&self, id: &str) -> Result<Recipe, FondError> {
+        let id = parse_id("id", id)?;
+        self.handle.run(move |ctx: &Ctx<'_, Vault>| {
+            let doc = ctx
+                .db
+                .recipe_document(id)?
+                .ok_or_else(|| FondError::RecordNotFound {
+                    what: format!("recipe {id}"),
+                })?;
+            doc.recipe.ok_or_else(|| FondError::Parse {
+                message: "the recipe text could not be parsed".into(),
+            })
+        })
     }
 }

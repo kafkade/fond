@@ -248,7 +248,7 @@ fn a_stale_save_adds_a_head_and_never_overwrites() {
     assert!(view.heads.contains(&a) && view.heads.contains(&b));
     assert_eq!(v.revision_text(id, a).unwrap().unwrap(), "v2-a\n");
     assert_eq!(v.revision_text(id, b).unwrap().unwrap(), "v2-b\n");
-    assert!(v.list_recipes().unwrap()[0].in_conflict);
+    assert!(v.list_recipes(None).unwrap()[0].in_conflict);
 
     // A resolution names the heads it supersedes; a third edit that lands
     // first (based on `a`) stays a head.
@@ -359,7 +359,7 @@ fn rename_keeps_ids_and_display_slugs_resolve_collisions_by_id() {
     let b = v.create_recipe("b\n", Some("soup")).unwrap();
     let taken = v.create_recipe("c\n", Some("soup-2")).unwrap();
     let slug_of = |id| {
-        v.list_recipes()
+        v.list_recipes(None)
             .unwrap()
             .into_iter()
             .find(|r| r.id == id)
@@ -436,7 +436,7 @@ fn import_is_idempotent_and_ids_converge_across_devices() {
     );
     assert_eq!(phone.outbox().unwrap().len(), before);
     assert_eq!(phone.recipe(recipe).unwrap().unwrap().text, "edited\n");
-    assert_eq!(phone.list_recipes().unwrap()[0].slug, "chicken-adobo");
+    assert_eq!(phone.list_recipes(None).unwrap()[0].slug, "chicken-adobo");
 
     let info = phone.find_source(&key).unwrap().unwrap();
     assert_eq!(info.namespace, "paprika");
@@ -1019,13 +1019,13 @@ fn rebuild_reproduces_the_projection_and_never_touches_authored_rows() {
     assert_eq!(authored_fingerprint(&v), before);
 
     // The displayed (newest) head is the one indexed.
-    assert!(v.search("soy").unwrap().is_empty());
-    let hits = v.search("other").unwrap();
+    assert!(v.search("soy", None).unwrap().is_empty());
+    let hits = v.search("other", None).unwrap();
     assert_eq!(hits.len(), 1);
     assert_eq!(hits[0].id, adobo);
-    assert_eq!(v.search("quick").unwrap().len(), 1);
-    assert!(v.search("\"unbalanced").is_ok());
-    let listed = v.list_recipes().unwrap();
+    assert_eq!(v.search("quick", None).unwrap().len(), 1);
+    assert!(v.search("\"unbalanced", None).is_ok());
+    let listed = v.list_recipes(None).unwrap();
     let toast = listed.iter().find(|r| r.slug == "toast").unwrap();
     assert_eq!(toast.tags, ["quick"]);
     assert!(listed.iter().find(|r| r.id == adobo).unwrap().in_conflict);
@@ -1063,7 +1063,7 @@ fn a_cancelled_rebuild_rolls_back() {
 fn assert_projection_consistent(v: &Vault, step: &str) {
     let incremental = projection_dump(v);
     let slugs: Vec<String> = v
-        .list_recipes()
+        .list_recipes(None)
         .unwrap()
         .into_iter()
         .map(|r| r.slug)
@@ -1099,7 +1099,7 @@ fn every_recipe_change_keeps_the_incremental_projection_equal_to_a_rebuild() {
     v.rename_recipe(b, "stew").unwrap();
     assert_projection_consistent(&v, "rename");
     assert_eq!(
-        v.list_recipes()
+        v.list_recipes(None)
             .unwrap()
             .iter()
             .find(|r| r.id == b)
@@ -1295,4 +1295,179 @@ fn the_sync_choice_is_device_local_and_starts_undecided() {
     let before = authored_fingerprint(&v);
     v.rebuild_projections(&|| false).unwrap();
     assert_eq!(authored_fingerprint(&v), before);
+}
+
+// ── browsing ────────────────────────────────────────────────────────
+
+#[test]
+fn tags_and_tag_filters_cover_only_visible_recipes() {
+    let v = vault();
+    let a = v
+        .create_recipe(
+            "---\ntitle: A\ntags: [quick, soup]\n---\nStir @miso{}.\n",
+            None,
+        )
+        .unwrap();
+    v.create_recipe("---\ntitle: B\ntags: [quick]\n---\nBoil @water{}.\n", None)
+        .unwrap();
+    let gone = v
+        .create_recipe(
+            "---\ntitle: C\ntags: [quick, soup]\n---\nFry @egg{}.\n",
+            None,
+        )
+        .unwrap();
+    v.delete_recipe(gone).unwrap();
+
+    let tags = v.list_tags().unwrap();
+    assert_eq!(
+        tags,
+        vec![
+            TagCount {
+                name: "quick".into(),
+                count: 2
+            },
+            TagCount {
+                name: "soup".into(),
+                count: 1
+            },
+        ]
+    );
+    let soup: Vec<_> = v.list_recipes(Some("soup")).unwrap();
+    assert_eq!(soup.len(), 1);
+    assert_eq!(soup[0].id, a);
+    assert_eq!(soup[0].tags, ["quick", "soup"]);
+    assert!(v.list_recipes(Some("nope")).unwrap().is_empty());
+    assert_eq!(v.list_recipes(None).unwrap().len(), 2);
+
+    // Search keeps rank and narrows by tag; a hidden recipe never matches.
+    assert_eq!(v.search("quick", None).unwrap().len(), 2);
+    let hits = v.search("miso", Some("soup")).unwrap();
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].tags, ["quick", "soup"]);
+    assert!(v.search("egg", None).unwrap().is_empty());
+    assert!(v.search("miso", Some("nope")).unwrap().is_empty());
+}
+
+#[test]
+fn rows_carry_meta_and_the_first_available_live_photo() {
+    let v = vault();
+    let id = v
+        .create_recipe(
+            "---\ntitle: Adobo\nsource: Lola\nservings: 4\ntotal time: 1 h\n---\nSimmer.\n",
+            None,
+        )
+        .unwrap();
+    let row = &v.list_recipes(None).unwrap()[0];
+    assert_eq!(
+        (
+            row.source.as_str(),
+            row.servings.as_str(),
+            row.total_time.as_str()
+        ),
+        ("Lola", "4", "1 h")
+    );
+    assert_eq!(row.total_time_minutes, Some(60));
+    assert_eq!(row.cover_photo, None);
+
+    let first = v.attach_photo(id, b"first").unwrap();
+    let second = v.attach_photo(id, b"second").unwrap();
+    assert_eq!(v.list_recipes(None).unwrap()[0].cover_photo, Some(first));
+    // A pending download (no bytes yet) is skipped, as is a removed photo.
+    let first_asset = v.photo(first).unwrap().unwrap().asset;
+    v.conn()
+        .execute(
+            "DELETE FROM photo_asset_bytes WHERE asset = ?1",
+            [first_asset.to_string()],
+        )
+        .unwrap();
+    assert_eq!(v.list_recipes(None).unwrap()[0].cover_photo, Some(second));
+    v.remove_photo(second).unwrap();
+    assert_eq!(v.list_recipes(None).unwrap()[0].cover_photo, None);
+}
+
+#[test]
+fn browse_reads_never_show_hidden_recipes_or_removed_photos() {
+    let v = vault();
+    let id = v
+        .create_recipe("---\ntitle: Toast\n---\nToast @bread{}.\n", None)
+        .unwrap();
+    let photo = v.attach_photo(id, b"crumb").unwrap();
+    let asset = v.photo(photo).unwrap().unwrap().asset;
+
+    let doc = v.recipe_document(id).unwrap().unwrap();
+    assert_eq!(doc.recipe.as_ref().unwrap().title, "Toast");
+    assert_eq!(
+        v.browse_photo_bytes(photo).unwrap().unwrap(),
+        (asset, b"crumb".to_vec())
+    );
+    assert_eq!(v.browse_photos(id).unwrap().len(), 1);
+    let thumb = Thumbnail {
+        bytes: vec![1; 10],
+        width: 2,
+        height: 2,
+    };
+    assert!(v.set_browse_thumbnail(photo, asset, &thumb).unwrap());
+    assert_eq!(
+        v.browse_photo_thumbnail(photo).unwrap().unwrap().asset,
+        asset
+    );
+
+    // A thumbnail of a replaced image is dropped.
+    let new_asset = v.replace_photo(photo, b"fresh").unwrap();
+    assert!(!v.set_browse_thumbnail(photo, asset, &thumb).unwrap());
+    assert!(v.browse_photo_thumbnail(photo).unwrap().is_none());
+    assert!(v.set_browse_thumbnail(photo, new_asset, &thumb).unwrap());
+
+    // A deleted recipe: stale IDs read nothing, even though its photo row is
+    // tombstoned in the same batch; a live photo under a hidden recipe too.
+    let other = v.attach_photo(id, b"other").unwrap();
+    v.delete_recipe(id).unwrap();
+    assert!(v.recipe_document(id).unwrap().is_none());
+    assert!(v.browse_photos(id).unwrap().is_empty());
+    assert!(v.browse_photo_bytes(photo).unwrap().is_none());
+    assert!(v.browse_photo_thumbnail(photo).unwrap().is_none());
+    v.conn()
+        .execute(
+            "UPDATE photos SET deleted = 0 WHERE id = ?1",
+            [other.to_string()],
+        )
+        .unwrap();
+    assert!(
+        v.browse_photo_bytes(other).unwrap().is_none(),
+        "parent hidden"
+    );
+    assert!(!v.set_browse_thumbnail(other, new_asset, &thumb).unwrap());
+}
+
+#[test]
+fn browse_queries_use_indexes() {
+    let v = vault();
+    let plan = |sql: &str| -> String {
+        let mut stmt = v
+            .conn()
+            .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+            .unwrap();
+        let n = stmt.parameter_count();
+        let args: Vec<&dyn rusqlite::ToSql> = ["x", "y"][..n]
+            .iter()
+            .map(|a| a as &dyn rusqlite::ToSql)
+            .collect();
+        let rows: Vec<String> = stmt
+            .query_map(args.as_slice(), |r| r.get::<_, String>(3))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        rows.join("\n")
+    };
+    for sql in [
+        super::projection::list_sql(),
+        super::projection::search_sql(),
+    ] {
+        let p = plan(&sql);
+        println!("{p}");
+        // The cover subquery reads photos by recipe; tag filters probe by key.
+        assert!(p.contains("idx_photos_recipe"), "{p}");
+        assert!(!p.contains("SCAN ph"), "{p}");
+        assert!(p.contains("sqlite_autoindex_proj_tags_1"), "{p}");
+    }
 }

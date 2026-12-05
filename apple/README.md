@@ -4,9 +4,10 @@
 > [ADR-024](../docs/adr/024-iphone-mac-first-product-direction.md) and the alpha scope in
 > [docs/release-alpha.md](../docs/release-alpha.md). Done: one multiplatform target with bundle ID
 > `com.kafkade.fond` on iOS 26 / macOS 26, with app tests in CI (#173); onboarding, an encrypted
-> vault, and Face ID / Touch ID unlock and relock (#178, see [Vault and unlock](#vault-and-unlock)).
-> Planned: moving the plaintext sample and synced-folder libraries into the vault (with a guided
-> migration) and opt-in end-to-end encrypted CloudKit sync. The watchOS companion and widget are
+> vault, and Face ID / Touch ID unlock and relock (#178, see [Vault and unlock](#vault-and-unlock));
+> browse, search, tags, the recipe view, and scaling on the vault (#180, see [Library](#library)).
+> Planned: editing on the vault (#181), a guided migration of the CLI home and the old app library
+> (#179), and opt-in end-to-end encrypted CloudKit sync. The watchOS companion and widget are
 > dormant (#174). This README describes the app as it is today.
 
 This directory holds fond's Apple-platform front-ends. They are **skins over the
@@ -16,13 +17,10 @@ to Swift through the [`fond-ffi`](../crates/fond-ffi) crate via
 [UniFFI](https://mozilla.github.io/uniffi-rs/). See
 [ADR-011](../docs/adr/011-native-apple-bridge.md) for the design.
 
-Scope today: **read, cook mode, and editing** (browse, search, view, scale,
-cooking timeline; plus create/edit/delete recipes and attach photos, written
-back to the canonical `.cook` files with a lossless Cooklang round-trip) with an
-**iPad-optimized adaptive layout** (three-column split view + side-by-side cook
-mode with live kitchen timers). The watchOS companion is dormant (see below). The app can also point at a
-**user-chosen synced folder** so its edits reach the CLI and other devices — see
-[Using the app with a synced folder](#using-the-app-with-a-synced-folder).
+Scope today: browse, search, tag filter, the recipe view, scaling, and cook mode,
+all on the encrypted vault, with an adaptive layout (three columns on Mac and iPad,
+the recipe list first on iPhone). Editing returns on the vault with #181. The watchOS companion is
+dormant (see below).
 
 ## Vault and unlock
 
@@ -42,14 +40,15 @@ relocking closes everything.
   A cancelled or failed prompt leaves the app locked; there is no plaintext fallback.
 - **Relock**: on iPhone, whenever the app goes to the background; on Mac, when the screen locks,
   the display or the Mac sleeps, or the user switches away; anywhere with **Lock fond** (⌘L) or
-  Settings. Relock closes the vault (cancelling its work) and the legacy library, and drops loaded
-  recipes. Kitchen timers keep running.
+  Settings. Relock ends the library session, closes the vault (cancelling its work), and drops
+  every loaded recipe and image. Kitchen timers keep running. On iPhone a privacy cover hides the
+  app whenever it isn't active, so the app switcher never shows a recipe.
 - **A vault this device can't open** (its key is missing, for example after restoring a device
   from a backup, since the key is device-only, or the key doesn't match) is never overwritten. The
   app explains this and offers **Set Aside and Start a New Library**, which moves the vault into
   `Vault/set-aside-<timestamp>/` and never deletes it or its key.
-- Until migration (#179) and the vault-backed views (#180), unlocking also opens today's legacy
-  library (sample or synced folder) described below.
+- The app no longer opens the old plaintext library (the bundled sample folder or a chosen synced
+  folder). Those files stay on disk untouched and come in through the guided migration (#179).
 
 **Development builds.** The key needs the Keychain group entitlement. Unsigned simulator builds
 (`CODE_SIGNING_ALLOWED=NO`) and ad-hoc Mac builds don't carry it, so creating a library there fails
@@ -57,56 +56,6 @@ with a clear message (`-34018`) and nothing falls back. Run from Xcode with your
 on the Simulator enroll Face ID (Features ▸ Face ID ▸ Enrolled) or set a passcode. The app's unit
 tests use an in-memory key store and never touch the Keychain. Checks on physical devices are
 tracked in #218.
-
-## Using the app with a synced folder
-
-By default the app runs from a self-contained **sample library**: it seeds the
-bundled `SampleData/recipes/*.cook` into its private Application Support
-directory and rebuilds the index there. Nothing leaves the app sandbox.
-
-To share one collection with the CLI and a home-lab server (issue #104), open
-**Settings ▸ Recipe Storage** (the gear in the sidebar; ⌘, on macOS) and choose
-a folder your devices already sync — an iCloud Drive or Syncthing-managed
-directory. The app treats that folder as your
-**fond home** (ADR-002), exactly like the CLI:
-
-```text
-~/fond/               ← the folder you pick (synced)
-  recipes/            ← .cook files (source of truth) — read + written here
-  photos/             ← content-addressed images
-  fond.db             ← derived SQLite index (rebuilt automatically)
-```
-
-- **Read + write-back.** Edits, new recipes, deletes, and attached photos land
-  as `.cook`/image files in that folder using the same atomic
-  write-temp-then-rename the CLI uses, so a sync daemon never sees a
-  half-written file. Once your sync tool propagates them, `fond reindex` (or the
-  app on another device) picks them up.
-- **External changes.** The app watches the `recipes/` folder and reindexes when
-  files arrive from sync, and again whenever you return to it — so a recipe you
-  edited on your Mac appears on the phone without a manual refresh.
-- **Don't sync `fond.db`.** The index is derived and disposable; the app rebuilds
-  it from the `.cook` files. Add `fond.db` (and `fond.db-*`) to your sync tool's
-  ignore list to avoid churning a binary file and creating sync conflicts.
-- **iOS access is remembered.** The folder is stored as a security-scoped
-  bookmark, so the choice survives relaunch; the app holds the security scope
-  open for as long as it's bound to that folder.
-- **To switch back**, choose **Use Sample Library** in Settings — your folder's
-  files are left untouched.
-
-### Limitations
-
-- **Concurrent edits.** Editing the *same* recipe on two offline devices relies
-  on your file-sync tool's conflict handling (Syncthing keeps
-  `*.sync-conflict-*` copies; iCloud may prompt). The app guards a single device
-  with an optimistic hash check and reports a conflict if a file changed on disk
-  since you opened it, but cross-device merge is the file-sync + overlay-merge
-  story (ADR-012 / ADR-015).
-- **Overlay data** (notes, ratings, cook logs) is not yet written back from the
-  app — that's a follow-up that builds on `fond overlay export/import`.
-- On the **unsigned local PoC** build the sandbox/user-selected-files
-  entitlements are inert; a signed build enforces them (macOS can otherwise reach
-  `~/fond` directly).
 
 ## watchOS companion (dormant)
 
@@ -117,19 +66,37 @@ startup. The code stays in the repository as described in [`FondWatch/DORMANT.md
 and [`Shared/DORMANT.md`](Shared/DORMANT.md); the design is in
 [ADR-014](../docs/adr/014-watch-companion-relay.md).
 
-## iPad / adaptive layout
+## Library
 
-`RootView` uses a three-column `NavigationSplitView` — sidebar
-(collections/tags) → recipe list → recipe detail. It adapts automatically:
+`LibraryView` is a three-column `NavigationSplitView` at regular width (Mac, iPad): tags | recipes |
+recipe. At compact width (iPhone) it is a two-column split that opens on the recipe list, because
+finding is mostly search; tags become a filter menu in the list's toolbar, and Settings sits in its
+More menu. (A three-column split that starts on its content column drops that column's title on
+iPhone.) The app's `AccentColor` asset matches `FondTheme.olive`, so system accents (the Mac sidebar,
+controls) match the in-app tint.
 
-- **Regular width** (iPad landscape, macOS, wide Stage Manager): all three
-  columns visible; cook mode splits into steps beside a live timers + plan panel.
-- **Compact width** (iPhone, Slide Over, narrow multitasking): collapses to a
-  navigation stack; cook mode falls back to a single scrolling column.
+- **Recipes** list by display slug. Each row shows the cover photo (a stored thumbnail, made once
+  in memory from the first live photo) or an olive monogram tile, the title, the time and source,
+  and up to two tags. Search covers title, ingredients, steps, and tags, best match first, and
+  narrows to the selected tag. Every keystroke supersedes the previous search.
+- **The recipe** opens as a kitchen card (fiche): a photo band, the title and a meta line, the
+  description clamped to two lines (More expands it), then the ingredients beside the method on
+  wide screens and stacked on narrow ones or at accessibility text sizes. The servings stepper (or
+  a ×½…×3 menu when servings aren't a number) scales in place; changed quantities show in olive
+  and flash once (not with Reduce Motion). **Smart scaling** applies the rule-based engine; a
+  rule-adjusted quantity carries an ember dot, a button that explains the rule. **Start Cooking**
+  (⌘R) opens cook mode on the vault recipe.
+- **An empty library** offers **Add Sample Recipes**, which imports the bundled
+  `SampleData/recipes/*.cook` files byte for byte. Importing them again adds nothing; the action
+  also stays in the list's ••• menu.
+- Brand colours come from one token (`Theme.swift`): deep olive tint (light olive in dark) and
+  the ember dot. #204 replaces the tint with an asset-catalog accent colour.
+- All vault work runs off the main thread on the vault's owner thread; results from a session
+  that a relock ended are dropped, and images are decoded and thumbnails encoded in memory only.
 
-Cook mode timers are real countdowns (start/pause/resume/+1 min/cancel) with a
-haptic + visual alert on completion. Selection-driven lists give Magic Keyboard
-arrow-key navigation and trackpad hover; ⌘R starts cook mode from a recipe.
+Cook mode timers are real countdowns (start/pause/resume/+1 min/cancel) with a haptic and visual
+alert on completion. Selection-driven lists give Magic Keyboard arrow-key navigation and trackpad
+hover.
 
 ## Layout
 
@@ -143,11 +110,11 @@ apple/
   FondWatch/             watchOS companion app — dormant, not in the project
   FondWatchWidget/       watchOS "Next up" widget — dormant, not in the project
   Shared/                Phone ⇄ watch relay payload and phone side — dormant
-  SampleData/recipes/    Sample .cook files bundled into the app
+  SampleData/recipes/    Sample .cook files bundled into the app (Add Sample Recipes)
 ```
 
 Generated artifacts (`FondKit/xcframework/`, `FondKit/Sources/FondKit/fond_ffi.swift`,
-`FondApp/FondApp.xcodeproj`, and `SampleData/fond.db`) are git-ignored — recreate them
+`FondApp/FondApp.xcodeproj`) are git-ignored — recreate them
 with the steps below. The app's own entitlements
 (`FondApp/Fond-iOS.entitlements`, `Fond-macOS.entitlements`,
 `Fond-macOS-AdHoc.entitlements`) are committed.
@@ -214,37 +181,51 @@ or linked and the app never uses the system `libsqlite3`. Consumers link the
 - The libraries target iOS 26 / macOS 26 like the app; override with
   `IOS_MIN` / `MACOS_MIN`.
 - The app opens the encrypted vault (`FondVault.open`, #177; format in
-  [docs/vault-format-v1.md](../docs/vault-format-v1.md)) on unlock (#178), and still serves its
-  views from the plaintext legacy index through `FondClient` until #180. Results and measurements:
+  [docs/vault-format-v1.md](../docs/vault-format-v1.md)) on unlock (#178) and reads everything
+  from it (#180). Results and measurements:
   [docs/spikes/005-sqlcipher-xcframework.md](../docs/spikes/005-sqlcipher-xcframework.md).
 
-After the first unlock the app copies the bundled `SampleData/recipes/*.cook` into its
-Application Support directory and calls `FondClient.reindex()` to (re)build the
-SQLite index — reinforcing that the database is a disposable, rebuildable
-derivative of the `.cook` source files.
+**Performance (N-09).** `LibraryPerformanceTests` seeds a keyed vault with 3,000 recipes and
+3,000 photos through the FFI and checks that list, tag list, tag filter, search, recipe detail,
+scaling with rules, and a cover decode each stay under 100 ms (warm median; cold timings are
+printed). On an M-series Mac every call measures under 25 ms. Measuring on the owner's devices
+with the full fixture is #199 / #218.
+
+**Design snapshots.** Development only; both are skipped unless asked for and never touch the
+owner's vault or the Keychain. The capture library is the samples plus a description on Adobo
+(`DesignFixture` in `Sources/DesignCapture.swift`, Debug builds only).
+
+- iPhone and iPad: `DesignSnapshotTests` renders the library and recipe screens (light, dark,
+  accessibility text size, scaled, a rule explanation) when `FOND_SNAPSHOT_DIR` is set, for example
+  `TEST_RUNNER_FOND_SNAPSHOT_DIR=/tmp/fond-shots xcodebuild … test -only-testing:FondTests/DesignSnapshotTests`.
+  With `TEST_RUNNER_FOND_SNAPSHOT_EXTERNAL=1` it instead keeps each window on screen and writes
+  `<name>.ready`, so a host loop can grab real frames with `xcrun simctl io <udid> screenshot`.
+- Mac: the `FondDesignCapture` scheme (not part of `Fond` or CI) runs `FondDesignUITests`, which
+  launches the Debug app with `FOND_DESIGN_CAPTURE=<split|scaled|rule|empty>` (a throwaway vault in a
+  temp folder) and grabs the real window, sidebar material, toolbar, and popovers included. Run it
+  with `TEST_RUNNER_FOND_DESIGN_OUT=1` and optionally
+  `TEST_RUNNER_FOND_DESIGN_PHOTOS="<slug>:<base64 JPEG>;…"`; PNGs land in the runner's sandbox temp
+  folder, printed as `FOND DESIGN CAPTURES:`.
 
 ## How the bridge works
 
-`FondClient` is the single entry point. It opens `<dataDir>/fond.db`, runs
-migrations, and serves read + cook-mode queries:
+The app talks to `FondVault`, which opens `<dataDir>/vault.db` with the device key and runs every
+call on its own owner thread (so calls are safe from any thread and are serialized there):
 
 ```swift
 import FondKit
 
-let client = try FondClient(dataDir: dataDir.path)
-_ = try client.reindex()                              // rebuild index from files
-let recipes = try client.listRecipes(filter: nil)     // [RecipeSummaryDto]
-let hits    = try client.search(query: "chicken", filter: nil)
-let recipe  = try client.getRecipe(slug: "chicken-adobo")
-let scaled  = try client.scaleRecipe(slug: "chicken-adobo",
-                                     factor: .multiplier(value: 2))
-let plan    = try client.scheduleTimeline(slug: "chicken-adobo",
-                                          serveAt: "2026-01-31T18:30:00")
+let vault   = try FondVault.open(dataDir: dir.path, key: key)    // key from the Keychain
+let recipes = try vault.listRecipes(tag: nil)                     // [VaultRecipeSummaryDto]
+let hits    = try vault.search(query: "chicken", tag: "dinner")
+let detail  = try vault.getRecipeDetail(id: recipes[0].id)       // text, parsed recipe, photos
+let scaled  = try vault.scaleRecipe(id: recipes[0].id, factor: .toServings(servings: 6), rules: true)
+let plan    = try vault.scheduleTimeline(id: recipes[0].id, serveAt: "2026-01-31T18:30:00")
+vault.close()                                                     // relock
 ```
 
-Because `rusqlite::Connection` is `!Send`, `FondClient` serializes access behind
-a `Mutex` (the same trade-off as the web server) — fine for single-household,
-low-concurrency use.
+`FondClient` is the older plaintext index over a folder of `.cook` files. The app no longer uses
+it; it remains for the CLI-shaped data directory until migration (#179).
 
 ## Regenerating after Rust changes
 

@@ -48,6 +48,14 @@ pub struct RecipeView {
     pub covered_heads: Vec<Uuid>,
 }
 
+/// A visible recipe ready to show: its state and its parsed displayed text.
+#[derive(Debug, Clone)]
+pub struct RecipeDocument {
+    pub view: RecipeView,
+    /// `None` when the displayed text does not parse; show it raw instead.
+    pub recipe: Option<fond_domain::Recipe>,
+}
+
 /// Result of [`Vault::save_recipe_text`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SaveOutcome {
@@ -645,6 +653,19 @@ impl Vault {
             heads: to_ids(&state.uncovered),
             covered_heads: to_ids(&state.covered),
         }))
+    }
+
+    /// A visible recipe's displayed revision, parsed. `None` for an unknown or
+    /// hidden (deleted) recipe, so a stale ID never shows covered text.
+    pub fn recipe_document(&self, id: Uuid) -> Result<Option<RecipeDocument>, StoreError> {
+        let Some(view) = self.recipe(id)? else {
+            return Ok(None);
+        };
+        if !view.visible {
+            return Ok(None);
+        }
+        let recipe = fond_domain::parse_cook(&view.text, &view.slug).ok();
+        Ok(Some(RecipeDocument { view, recipe }))
     }
 
     /// The exact text of one revision of a recipe.

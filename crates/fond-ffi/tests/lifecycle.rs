@@ -107,7 +107,7 @@ mod encrypted {
             );
             let id = vault.create_recipe(ADOBO.into(), None).unwrap();
             let photo = vault.attach_photo(id.clone(), vec![1, 2, 3]).unwrap();
-            assert_eq!(vault.photo_bytes(photo).unwrap().unwrap(), [1, 2, 3]);
+            assert_eq!(vault.photo_bytes(photo).unwrap().unwrap().bytes, [1, 2, 3]);
             vault.close();
             id
         };
@@ -129,7 +129,7 @@ mod encrypted {
                 .unwrap(),
             VaultSaveOutcomeDto::NoChange
         ));
-        assert_eq!(vault.search("chicken".into()).unwrap()[0].id, id);
+        assert_eq!(vault.search("chicken".into(), None).unwrap()[0].id, id);
         assert!(matches!(
             vault.get_recipe("NOT-A-UUID".into()),
             Err(FondError::InvalidArgument { .. })
@@ -199,6 +199,112 @@ mod encrypted {
 
         let reopened = FondVault::open(data_dir, vec![7; 32]).unwrap();
         assert_eq!(reopened.count_recipes().unwrap(), 400);
-        assert_eq!(reopened.list_recipes().unwrap().len(), 400);
+        assert_eq!(reopened.list_recipes(None).unwrap().len(), 400);
+    }
+
+    const SAMPLE: &str = "---\ntitle: Toast\nservings: 2\ntags: [quick, breakfast]\n---\n\
+        Toast @bread{2%slices} for ~{3%minutes}. Spread @butter{1%tbsp} and a pinch of @salt{}.\n";
+
+    #[test]
+    fn browse_scale_cook_and_import_on_the_vault() {
+        let dir = TempDir::new().unwrap();
+        let vault =
+            FondVault::open(dir.path().to_string_lossy().into_owned(), vec![7; 32]).unwrap();
+
+        let first = vault
+            .import_cook_file("Toast & Jam.cook".into(), SAMPLE.as_bytes().to_vec())
+            .unwrap();
+        assert!(first.created);
+        let ops = vault.is_populated().unwrap();
+        let again = vault
+            .import_cook_file("Toast & Jam.cook".into(), SAMPLE.as_bytes().to_vec())
+            .unwrap();
+        assert!(!again.created, "the same bytes import once");
+        assert_eq!(again.recipe_id, first.recipe_id);
+        assert!(ops);
+        assert!(matches!(
+            vault.import_cook_file("bad.cook".into(), vec![0xff, 0xfe]),
+            Err(FondError::InvalidArgument { .. })
+        ));
+
+        let id = first.recipe_id;
+        let rows = vault.list_recipes(Some("quick".into())).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].slug, "toast-jam");
+        assert_eq!(rows[0].servings, "2");
+        assert!(
+            vault
+                .list_recipes(Some("dinner".into()))
+                .unwrap()
+                .is_empty()
+        );
+        let tags = vault.list_tags().unwrap();
+        assert_eq!(tags.len(), 2);
+        assert_eq!(
+            vault
+                .search("butter".into(), Some("breakfast".into()))
+                .unwrap()
+                .len(),
+            1
+        );
+
+        let detail = vault.get_recipe_detail(id.clone()).unwrap().unwrap();
+        assert_eq!(detail.recipe.text, SAMPLE);
+        assert_eq!(detail.parsed.as_ref().unwrap().title, "Toast");
+        assert!(detail.photos.is_empty());
+
+        let doubled = vault
+            .scale_recipe(
+                id.clone(),
+                fond_ffi::ScaleFactorDto::Multiplier { value: 2.0 },
+                false,
+            )
+            .unwrap();
+        assert!(!doubled.rules_applied);
+        assert_eq!(doubled.ingredients[0].scaled_quantity.as_deref(), Some("4"));
+        let ruled = vault
+            .scale_recipe(
+                id.clone(),
+                fond_ffi::ScaleFactorDto::ToServings { servings: 6 },
+                true,
+            )
+            .unwrap();
+        assert!(ruled.rules_applied);
+        assert!(!vault.build_timeline(id.clone()).unwrap().nodes.is_empty());
+        let scheduled = vault
+            .schedule_timeline(id.clone(), "2026-12-04T19:00".into())
+            .unwrap();
+        assert!(!scheduled.nodes.is_empty());
+
+        // Photos and thumbnails follow the recipe's visibility.
+        let photo = vault.attach_photo(id.clone(), vec![1, 2, 3]).unwrap();
+        let rows = vault.list_recipes(None).unwrap();
+        assert_eq!(rows[0].cover_photo_id.as_deref(), Some(photo.as_str()));
+        let asset = vault.photos(id.clone()).unwrap()[0].asset_id.clone();
+        assert_eq!(rows[0].cover_asset_id.as_deref(), Some(asset.as_str()));
+        assert!(
+            vault
+                .set_photo_thumbnail(photo.clone(), asset.clone(), vec![9; 8], 4, 2)
+                .unwrap()
+        );
+        let thumb = vault.photo_thumbnail(photo.clone()).unwrap().unwrap();
+        assert_eq!((thumb.asset_id.as_str(), thumb.width), (asset.as_str(), 4));
+
+        vault.delete_recipe(id.clone()).unwrap();
+        assert!(vault.get_recipe_detail(id.clone()).unwrap().is_none());
+        assert!(vault.photo_bytes(photo.clone()).unwrap().is_none());
+        assert!(vault.photo_thumbnail(photo).unwrap().is_none());
+        assert!(matches!(
+            vault.scale_recipe(
+                id.clone(),
+                fond_ffi::ScaleFactorDto::Multiplier { value: 2.0 },
+                false
+            ),
+            Err(FondError::RecordNotFound { .. })
+        ));
+        assert!(matches!(
+            vault.build_timeline(id),
+            Err(FondError::RecordNotFound { .. })
+        ));
     }
 }

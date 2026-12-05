@@ -7,15 +7,17 @@ import FondKit
 /// width it falls back to a single scrolling column. Timers are real countdowns
 /// started from a step's known duration.
 struct CookModeView: View {
-    let slug: String
+    let recipeID: String
     let title: String
-    @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var library: LibraryModel
     @EnvironmentObject private var session: CookSessionModel
     private var timers: KitchenTimerModel { session.timers }
 
     @State private var serveAt = Date().addingTimeInterval(2 * 3600)
     @State private var schedule: ScheduledTimelineDto?
     @State private var error: String?
+    @State private var request = 0
+    @State private var visible = false
 
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var hSize
@@ -33,7 +35,9 @@ struct CookModeView: View {
             }
         }
         .navigationTitle("Cook · \(title)")
-        .task(id: slug) { reschedule() }
+        .onAppear { visible = true }
+        .onDisappear { visible = false }
+        .task(id: recipeID) { await reschedule() }
     }
 
     // MARK: - Wide (iPad landscape / macOS): steps beside live timers
@@ -74,7 +78,7 @@ struct CookModeView: View {
         List {
             Section {
                 DatePicker("Serve at", selection: $serveAt)
-                    .onChange(of: serveAt) { _, _ in reschedule() }
+                    .onChange(of: serveAt) { _, _ in Task { await reschedule() } }
             } footer: {
                 Text("Steps are scheduled backward from this time. Untimed steps stay untimed.")
             }
@@ -153,7 +157,7 @@ struct CookModeView: View {
             Text("Serve time").font(.headline)
             DatePicker("Serve at", selection: $serveAt)
                 .labelsHidden()
-                .onChange(of: serveAt) { _, _ in reschedule() }
+                .onChange(of: serveAt) { _, _ in Task { await reschedule() } }
             Text("Steps are scheduled backward from this time. Untimed steps stay untimed.")
                 .font(.caption).foregroundStyle(.secondary)
         }
@@ -221,17 +225,24 @@ struct CookModeView: View {
 
     // MARK: - Scheduling
 
-    private func reschedule() {
-        guard let client = model.client else { return }
+    /// Schedule for the current serve time. Only the latest request applies,
+    /// and never after the cook screen has gone.
+    private func reschedule() async {
+        request += 1
+        let current = request
         do {
-            let scheduled = try client.scheduleTimeline(slug: slug, serveAt: Self.serveFormatter.string(from: serveAt))
+            let result = try await library.schedule(
+                recipeID, serveAt: Self.serveFormatter.string(from: serveAt))
+            guard current == request, visible, !Task.isCancelled,
+                  let scheduled = result
+            else { return }
             schedule = scheduled
             error = nil
-            // Promote to the app-wide authoritative session so it relays to the
-            // Watch and drives the "Next up" complication.
-            session.activate(schedule: scheduled)
+            // Promote to the app-wide session that owns the live timers.
+            session.activate(schedule: scheduled, recipeID: recipeID)
         } catch {
-            self.error = String(describing: error)
+            guard current == request else { return }
+            self.error = LibraryModel.describe(error)
         }
     }
 
