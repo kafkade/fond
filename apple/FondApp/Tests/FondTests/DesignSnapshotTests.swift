@@ -147,6 +147,36 @@ final class DesignSnapshotTests: XCTestCase {
         try await shoot("\(device)-import-result-dark", sheet(), .dark, .large)
         model.lockDown()
 
+        // Editing (#181): the form with a photo that keeps its location, the
+        // Cooklang text, Recently Deleted, and two versions to compare.
+        UserDefaults.standard.set(PhotoLocation.Policy.keep.rawValue, forKey: PhotoLocation.policyKey)
+        defer { UserDefaults.standard.removeObject(forKey: PhotoLocation.policyKey) }
+        _ = try vault.attachPhoto(recipeId: adobo, bytes: RecipeEditorTests.jpeg(gps: true))
+        library.reloadAll()
+        func editorShot(_ mode: RecipeEditorModel.Mode) -> AnyView {
+            AnyView(screen(EditorSnapshotHost(recipeID: adobo, mode: mode)))
+        }
+        try await shoot("\(device)-editor-light", editorShot(.form), .light, .large)
+        try await shoot("\(device)-editor-dark", editorShot(.form), .dark, .large)
+        try await shoot("\(device)-editor-ax", editorShot(.form), .light, .accessibility2)
+        try await shoot("\(device)-editor-cooklang", editorShot(.cooklang), .light, .large)
+        if let eggs = library.recipes.first(where: { $0.slug == "simple-eggs" })?.id {
+            try vault.deleteRecipe(id: eggs)
+        }
+        if let curry = library.recipes.first(where: { $0.slug == "thai-green-curry" })?.id,
+           let current = try vault.getRecipe(id: curry) {
+            _ = try vault.saveRecipeText(id: curry, baseRev: current.displayedRev,
+                                         text: current.text + "\nAdd Thai basil at the end.\n")
+            _ = try vault.saveRecipeText(id: curry, baseRev: current.displayedRev,
+                                         text: current.text + "\nServe with jasmine rice.\n")
+            try await shoot("\(device)-versions-light", AnyView(screen(RecipeVersionsView(recipeID: curry))), .light, .large)
+        }
+        library.reloadAll()
+        await library.loadDeleted()
+        try await shoot("\(device)-deleted-light",
+                        AnyView(screen(NavigationStack { RecentlyDeletedView(inSheet: true) }.tint(FondTheme.olive))),
+                        .light, .large)
+
         // A fresh, empty library with its two ways in.
         let emptyDir = dir.appendingPathComponent("empty", isDirectory: true)
         try FileManager.default.createDirectory(at: emptyDir, withIntermediateDirectories: true)
@@ -164,3 +194,16 @@ final class DesignSnapshotTests: XCTestCase {
         #endif
     }
 }
+
+#if os(iOS) && DEBUG
+/// The editor sheet's content in a given mode, for snapshots.
+private struct EditorSnapshotHost: View {
+    let recipeID: String
+    let mode: RecipeEditorModel.Mode
+    @EnvironmentObject private var library: LibraryModel
+
+    var body: some View {
+        RecipeEditorView(request: .edit(recipeID: recipeID), library: library, initialMode: mode)
+    }
+}
+#endif

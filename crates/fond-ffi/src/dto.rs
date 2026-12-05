@@ -281,7 +281,7 @@ impl From<Recipe> for RecipeDto {
 // ── Editing / write-back ──────────────────────────────────────────
 
 /// The kind of an editable recipe body block, inferred from its markup.
-#[derive(Debug, Clone, Copy, uniffi::Enum)]
+#[derive(Debug, Clone, PartialEq, Eq, Copy, uniffi::Enum)]
 pub enum CookBlockKindDto {
     /// A cooking step / instruction (may contain inline Cooklang markup).
     Step,

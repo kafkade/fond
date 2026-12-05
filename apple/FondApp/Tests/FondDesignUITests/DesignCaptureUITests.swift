@@ -28,6 +28,10 @@ final class DesignCaptureUITests: XCTestCase {
         Shot(name: "mac-import-preview-light", scene: "importPreview", dark: false, size: "1100x720", waitFor: "To import"),
         Shot(name: "mac-import-preview-dark", scene: "importPreview", dark: true, size: "1100x720", waitFor: "To import"),
         Shot(name: "mac-import-result-light", scene: "importResult", dark: false, size: "1100x720", waitFor: "Done"),
+        Shot(name: "mac-editor-light", scene: "editor", dark: false, size: "1280x860", waitFor: "Edit Recipe"),
+        Shot(name: "mac-editor-dark", scene: "editor", dark: true, size: "1280x860", waitFor: "Edit Recipe"),
+        Shot(name: "mac-deleted-light", scene: "deleted", dark: false, size: "1100x720", waitFor: "Recently Deleted"),
+        Shot(name: "mac-versions-light", scene: "versions", dark: false, size: "1280x860", waitFor: "Compare Versions"),
     ]
 
     @MainActor

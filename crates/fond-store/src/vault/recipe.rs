@@ -269,7 +269,7 @@ pub(crate) fn in_conflict(conn: &Connection, state: &GraphState) -> Result<bool,
     Ok(seen.len() > 1)
 }
 
-fn recipe_exists(conn: &Connection, id: Uuid) -> Result<bool, StoreError> {
+pub(crate) fn recipe_exists(conn: &Connection, id: Uuid) -> Result<bool, StoreError> {
     Ok(conn.query_row(
         "SELECT EXISTS (SELECT 1 FROM recipes WHERE id = ?1)",
         [uuid_text(id)],
@@ -284,7 +284,7 @@ pub(crate) fn is_visible(conn: &Connection, id: Uuid) -> Result<bool, StoreError
     Ok(Graph::load(conn, id)?.state().visible())
 }
 
-fn validate_slug(slug: &str) -> Result<(), StoreError> {
+pub(crate) fn validate_slug(slug: &str) -> Result<(), StoreError> {
     let ok = !slug.is_empty()
         && slug.len() <= MAX_SLUG_LEN
         && slug
@@ -300,7 +300,7 @@ fn validate_slug(slug: &str) -> Result<(), StoreError> {
 }
 
 /// Slug from the recipe's title, else `recipe`.
-fn default_slug(text: &str) -> String {
+pub(crate) fn default_slug(text: &str) -> String {
     let title = fond_domain::parse_cook(text, "recipe")
         .map(|r| r.title)
         .unwrap_or_default();
@@ -316,12 +316,12 @@ fn default_slug(text: &str) -> String {
     }
 }
 
-fn parse_rev(rev: Uuid) -> String {
+pub(crate) fn parse_rev(rev: Uuid) -> String {
     uuid_text(rev)
 }
 
 /// Insert a revision row and its parent edges.
-fn insert_rev(
+pub(crate) fn insert_rev(
     batch: &Batch<'_>,
     recipe: Uuid,
     rev: Uuid,
@@ -355,7 +355,12 @@ fn insert_rev(
 }
 
 /// Write the creating `put {slug}` and first revision of a new recipe.
-fn create_in(batch: &mut Batch<'_>, id: Uuid, slug: &str, text: &str) -> Result<Uuid, StoreError> {
+pub(crate) fn create_in(
+    batch: &mut Batch<'_>,
+    id: Uuid,
+    slug: &str,
+    text: &str,
+) -> Result<Uuid, StoreError> {
     let now = batch.now_text();
     write_slug_op(batch, id, slug)?;
     batch.tx.execute(
@@ -735,31 +740,12 @@ impl Vault {
     }
 
     /// Restore a deleted recipe: a revision whose parents are all its covered
-    /// heads, carrying the exact text of the highest-ordered one. Photos stay
-    /// deleted. Returns the new revision.
+    /// heads, carrying the exact text of the highest-ordered one, plus the
+    /// photos its delete removed (see
+    /// [`restore_recipe_with_photos`](Vault::restore_recipe_with_photos)).
+    /// Returns the new revision.
     pub fn restore_recipe(&self, id: Uuid) -> Result<Uuid, StoreError> {
-        let mut batch = Batch::begin(self)?;
-        if !recipe_exists(&batch.tx, id)? {
-            return Err(not_found("recipe", id));
-        }
-        let state = Graph::load(&batch.tx, id)?.state();
-        if state.visible() {
-            return Err(invalid("the recipe is not deleted"));
-        }
-        let shown = state
-            .displayed()
-            .ok_or_else(|| not_found("revision of recipe", id))?
-            .to_string();
-        let text =
-            revision_text(&batch.tx, &shown)?.ok_or_else(|| not_found("revision", &shown))?;
-        let parents: Vec<Uuid> = state.covered.iter().filter_map(|s| parse_uuid(s)).collect();
-        let (rev, hlc) = batch.rev(id, &parents, &text)?;
-        let mut sorted = parents.clone();
-        sorted.sort_unstable();
-        insert_rev(&batch, id, rev, hlc, &sorted, &text)?;
-        projection::reproject(&batch.tx, id)?;
-        batch.commit()?;
-        Ok(rev)
+        Ok(self.restore_recipe_with_photos(id)?.rev)
     }
 
     /// A recipe's current state, or `None` if no such recipe exists.

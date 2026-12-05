@@ -158,7 +158,7 @@ pub struct VaultPhotoDto {
 }
 
 impl VaultPhotoDto {
-    fn new(p: PhotoInfo, available: bool) -> Self {
+    pub(crate) fn new(p: PhotoInfo, available: bool) -> Self {
         Self {
             id: p.id.to_string(),
             recipe_id: p.recipe.to_string(),
@@ -270,7 +270,7 @@ impl From<RebuildReport> for VaultRebuildReportDto {
     }
 }
 
-fn parse_id(what: &str, s: &str) -> Result<Uuid, FondError> {
+pub(crate) fn parse_id(what: &str, s: &str) -> Result<Uuid, FondError> {
     Uuid::parse_str(s)
         .ok()
         .filter(|id| id.hyphenated().to_string() == s)
@@ -282,7 +282,7 @@ fn parse_id(what: &str, s: &str) -> Result<Uuid, FondError> {
 /// The encrypted vault.
 #[derive(uniffi::Object)]
 pub struct FondVault {
-    handle: DbHandle<Vault>,
+    pub(crate) handle: DbHandle<Vault>,
 }
 
 #[uniffi::export]

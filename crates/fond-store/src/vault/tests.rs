@@ -340,15 +340,47 @@ fn delete_covers_heads_and_photos_in_one_transaction_and_restore_brings_text_bac
     assert!(v.save_recipe_text(id, heads[0], "nope\n").is_err());
     assert!(v.attach_photo(id, b"x").is_err());
 
-    let restored = v.restore_recipe(id).unwrap();
+    let old_asset = v.photo(p2).unwrap().unwrap().asset;
+    let outcome = v.restore_recipe_with_photos(id).unwrap();
+    assert_eq!((outcome.photos_restored, outcome.photos_missing), (2, 0));
+    let restored = outcome.rev;
     let view = v.recipe(id).unwrap().unwrap();
     assert!(view.visible);
     assert_eq!(view.heads, vec![restored]);
     // The highest-ordered covered head's exact bytes.
     assert_eq!(view.text, v.revision_text(id, heads[0]).unwrap().unwrap());
-    let rev: Value = drafts(&v).pop().unwrap();
+    let all = drafts(&v);
+    let rev = all.iter().rev().find(|d| d["op"] == "rev").unwrap();
     assert_eq!(rev["parents"], serde_json::json!(covers));
-    assert!(v.photo(p2).unwrap().unwrap().deleted, "photos stay deleted");
+    // The photos the delete removed come back, each with a fresh asset (§9)
+    // in the same put as `deleted: false`; the one removed earlier stays gone.
+    let back = v.photo(p2).unwrap().unwrap();
+    assert!(!back.deleted);
+    assert_ne!(back.asset, old_asset);
+    assert_eq!(v.photo_bytes(p2).unwrap().unwrap(), b"photo-two");
+    assert!(!v.photo(p1).unwrap().unwrap().deleted);
+    assert!(
+        v.photo(removed).unwrap().unwrap().deleted,
+        "removed on its own"
+    );
+    let undelete = all
+        .iter()
+        .rev()
+        .find(|d| d["entity"] == "photo" && d["eid"] == p2.to_string())
+        .unwrap();
+    let mut keys: Vec<_> = undelete["set"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .cloned()
+        .collect();
+    keys.sort();
+    assert_eq!(keys, ["asset", "deleted"]);
+    assert_eq!(
+        v.outbox().unwrap().last().unwrap().ops.len(),
+        3,
+        "rev + two photos in one change"
+    );
     assert!(v.restore_recipe(id).is_err(), "not deleted");
 }
 
@@ -577,6 +609,383 @@ fn a_cook_import_that_fails_late_writes_nothing() {
     assert_eq!(count(&v, "photo_assets"), 0);
     assert_eq!(count(&v, "sources"), 0);
     assert!(v.outbox().unwrap().is_empty());
+}
+
+// ── editing (#181) ──────────────────────────────────────────────────
+
+fn snapshots(v: &Vault, recipe: Uuid) -> Vec<PhotoSnapshot> {
+    v.photos_for_recipe(recipe)
+        .unwrap()
+        .into_iter()
+        .map(|p| PhotoSnapshot {
+            photo: p.id,
+            asset: p.asset,
+            pos: p.pos,
+        })
+        .collect()
+}
+
+#[test]
+fn an_edit_saves_text_and_photo_changes_as_one_change() {
+    let v = vault();
+    let id = v
+        .create_recipe_with_photos(ADOBO, "adobo", &[b"one", b"two", b"three"])
+        .unwrap();
+    assert_eq!(
+        v.outbox().unwrap().len(),
+        1,
+        "created with photos in one change"
+    );
+    let base = v.recipe(id).unwrap().unwrap().displayed_rev;
+    let loaded = snapshots(&v, id);
+    let (one, two, three) = (loaded[0].photo, loaded[1].photo, loaded[2].photo);
+    let before = v.outbox().unwrap().len();
+
+    // Remove "two", replace "three", add one, and put "three" first.
+    let edits = PhotoEdits {
+        expected: loaded.clone(),
+        added: vec![b"four"],
+        replaced: vec![(three, b"three-b")],
+        removed: vec![two],
+        order: vec![
+            PhotoSlot::Existing(three),
+            PhotoSlot::Existing(one),
+            PhotoSlot::New(0),
+        ],
+    };
+    let EditOutcome::Saved {
+        rev: Some(_),
+        in_conflict: false,
+    } = v
+        .save_recipe_edit(id, base, Some("edited\n"), Some(&edits))
+        .unwrap()
+    else {
+        panic!("saved");
+    };
+    let outbox = v.outbox().unwrap();
+    assert_eq!(outbox.len(), before + 1, "one change");
+    let after: Vec<(Vec<u8>, u16)> = v
+        .photos_for_recipe(id)
+        .unwrap()
+        .iter()
+        .map(|p| (v.photo_bytes(p.id).unwrap().unwrap(), p.pos))
+        .collect();
+    assert_eq!(
+        after,
+        [
+            (b"three-b".to_vec(), 0),
+            (b"one".to_vec(), 1),
+            (b"four".to_vec(), 2)
+        ]
+    );
+    // Only changed fields are written: a reorder writes `pos` alone and a
+    // replacement `asset` (and `pos`, since "three" also moved) alone.
+    let change = &outbox.last().unwrap().ops;
+    let sets: Vec<(String, Vec<String>)> = change
+        .iter()
+        .filter(|o| o.entity == "photo")
+        .map(|o| {
+            let d: Value = serde_json::from_slice(&o.draft).unwrap();
+            let mut keys: Vec<String> = d["set"].as_object().unwrap().keys().cloned().collect();
+            keys.sort();
+            (d["eid"].as_str().unwrap().to_string(), keys)
+        })
+        .collect();
+    assert!(sets.contains(&(two.to_string(), vec!["deleted".into()])));
+    assert!(sets.contains(&(one.to_string(), vec!["pos".into()])));
+    assert!(
+        sets.iter()
+            .filter(|(e, _)| *e == three.to_string())
+            .all(|(_, k)| k == &["asset"] || k == &["pos"])
+    );
+
+    // A text-only save sends no photo ops; the same text writes nothing.
+    let base = v.recipe(id).unwrap().unwrap().displayed_rev;
+    assert_eq!(
+        v.save_recipe_edit(id, base, Some("edited\n"), None)
+            .unwrap(),
+        EditOutcome::NoChange
+    );
+    let EditOutcome::Saved { .. } = v.save_recipe_edit(id, base, Some("again\n"), None).unwrap()
+    else {
+        panic!("saved");
+    };
+    assert!(
+        v.outbox()
+            .unwrap()
+            .last()
+            .unwrap()
+            .ops
+            .iter()
+            .all(|o| o.entity == "recipe")
+    );
+}
+
+#[test]
+fn a_stale_or_inconsistent_photo_edit_writes_nothing() {
+    let v = vault();
+    let id = v
+        .create_recipe_with_photos(ADOBO, "adobo", &[b"one", b"two"])
+        .unwrap();
+    let base = v.recipe(id).unwrap().unwrap().displayed_rev;
+    let loaded = snapshots(&v, id);
+    // Another window replaces a photo after this editor loaded.
+    v.replace_photo(loaded[0].photo, b"elsewhere").unwrap();
+    let before = v.outbox().unwrap().len();
+    let reorder = PhotoEdits {
+        expected: loaded.clone(),
+        order: vec![
+            PhotoSlot::Existing(loaded[1].photo),
+            PhotoSlot::Existing(loaded[0].photo),
+        ],
+        ..PhotoEdits::default()
+    };
+    assert_eq!(
+        v.save_recipe_edit(id, base, Some("new text\n"), Some(&reorder))
+            .unwrap(),
+        EditOutcome::StalePhotos
+    );
+    assert_eq!(v.outbox().unwrap().len(), before, "text not saved either");
+
+    let fresh = snapshots(&v, id);
+    let bad = |edits: PhotoEdits<'_>| v.save_recipe_edit(id, base, None, Some(&edits)).is_err();
+    // A photo listed twice, a foreign photo, or one left out of the order.
+    assert!(bad(PhotoEdits {
+        expected: fresh.clone(),
+        order: vec![
+            PhotoSlot::Existing(fresh[0].photo),
+            PhotoSlot::Existing(fresh[0].photo)
+        ],
+        ..PhotoEdits::default()
+    }));
+    assert!(bad(PhotoEdits {
+        expected: fresh.clone(),
+        removed: vec![Uuid::now_v7()],
+        order: vec![
+            PhotoSlot::Existing(fresh[0].photo),
+            PhotoSlot::Existing(fresh[1].photo)
+        ],
+        ..PhotoEdits::default()
+    }));
+    assert!(bad(PhotoEdits {
+        expected: fresh.clone(),
+        order: vec![PhotoSlot::Existing(fresh[0].photo)],
+        ..PhotoEdits::default()
+    }));
+    assert_eq!(v.outbox().unwrap().len(), before);
+}
+
+#[test]
+fn a_late_failure_rolls_back_text_and_photos() {
+    let v = vault();
+    let id = v.create_recipe(ADOBO, Some("adobo")).unwrap();
+    let base = v.recipe(id).unwrap().unwrap().displayed_rev;
+    let before = (v.outbox().unwrap().len(), count(&v, "photo_assets"));
+    // Text this long can't fit one change, so the commit refuses it after
+    // the photo was written.
+    let long = "a".repeat(MAX_BATCH_BODY);
+    let edits = PhotoEdits {
+        added: vec![b"pic"],
+        order: vec![PhotoSlot::New(0)],
+        ..PhotoEdits::default()
+    };
+    assert!(matches!(
+        v.save_recipe_edit(id, base, Some(&long), Some(&edits)),
+        Err(StoreError::TooLarge { .. })
+    ));
+    assert_eq!(
+        (v.outbox().unwrap().len(), count(&v, "photo_assets")),
+        before
+    );
+}
+
+#[test]
+fn recently_deleted_lists_by_time_and_restore_skips_photos_whose_bytes_are_gone() {
+    let (v, now) = vault_at(1_700_000_000_000);
+    let a = v
+        .create_recipe_with_photos("---\ntitle: Soup\n---\nSimmer.\n", "soup", &[b"p"])
+        .unwrap();
+    let b = v.create_recipe("Toast.\n", Some("toast")).unwrap();
+    v.delete_recipe(a).unwrap();
+    now.fetch_add(60_000, Ordering::SeqCst);
+    v.delete_recipe(b).unwrap();
+    let list = v.list_deleted_recipes().unwrap();
+    assert_eq!(list.iter().map(|d| d.id).collect::<Vec<_>>(), [b, a]);
+    assert_eq!(list[1].title, "Soup");
+    assert_eq!(list[0].title, "Toast");
+
+    // The photo's bytes are gone (purged or never downloaded).
+    v.conn()
+        .execute("DELETE FROM photo_asset_bytes", [])
+        .unwrap();
+    let out = v.restore_recipe_with_photos(a).unwrap();
+    assert_eq!((out.photos_restored, out.photos_missing), (0, 1));
+    assert_eq!(v.list_deleted_recipes().unwrap().len(), 1);
+}
+
+#[test]
+fn a_restore_too_large_for_one_change_can_come_back_in_steps() {
+    let v = vault();
+    // Text near the limit, then photos added in later changes.
+    let text = "a".repeat(MAX_IMPORT_TEXT_JSON_LEN - 1024);
+    let id = v.create_recipe(&text, Some("long")).unwrap();
+    for i in 0..40u8 {
+        v.attach_photo(id, &[i, 1, 2]).unwrap();
+    }
+    v.delete_recipe(id).unwrap();
+    let before = v.outbox().unwrap().len();
+    assert!(matches!(
+        v.restore_recipe_with_photos(id),
+        Err(StoreError::TooLarge { .. })
+    ));
+    assert_eq!(v.outbox().unwrap().len(), before, "atomic: nothing written");
+
+    v.restore_recipe_text(id).unwrap();
+    assert!(v.recipe(id).unwrap().unwrap().visible);
+    assert_eq!(v.restorable_photos(id).unwrap(), (40, 0));
+    // Interrupted after a few: what's left can still be restored later.
+    assert_eq!(v.restore_removed_photos(id, 3).unwrap(), 3);
+    assert_eq!(v.restorable_photos(id).unwrap(), (37, 0));
+    while v.restore_removed_photos(id, 1).unwrap() > 0 {}
+    assert_eq!(v.photos_for_recipe(id).unwrap().len(), 40);
+    assert_eq!(v.restorable_photos(id).unwrap(), (0, 0));
+    // A photo removed on its own isn't offered.
+    let solo = v.photos_for_recipe(id).unwrap()[0].id;
+    v.remove_photo(solo).unwrap();
+    assert_eq!(v.restorable_photos(id).unwrap(), (0, 0));
+}
+
+#[test]
+fn removed_photo_bytes_are_purged_only_after_30_days_and_publication() {
+    let day = 24 * 60 * 60 * 1000;
+    let (v, now) = vault_at(1_700_000_000_000);
+    let id = v
+        .create_recipe_with_photos(ADOBO, "adobo", &[b"keep", b"drop"])
+        .unwrap();
+    let photos = snapshots(&v, id);
+    let drop = photos[1].photo;
+    v.set_photo_thumbnail(
+        drop,
+        &Thumbnail {
+            bytes: vec![1],
+            width: 1,
+            height: 1,
+        },
+    )
+    .unwrap();
+    assert_eq!(count(&v, "photo_thumbnails"), 1);
+    v.remove_photo(drop).unwrap();
+    now.fetch_add(31 * day, Ordering::SeqCst);
+    // Every change is still unpublished: nothing may go.
+    assert_eq!(v.purge_removed_photo_bytes().unwrap(), 0);
+
+    // Publish (as #187 will): the outbox empties.
+    v.conn().execute("UPDATE ops SET txn = NULL", []).unwrap();
+    v.conn().execute("DELETE FROM outbox", []).unwrap();
+    assert_eq!(v.purge_removed_photo_bytes().unwrap(), 1);
+    assert_eq!(v.purge_removed_photo_bytes().unwrap(), 0, "idempotent");
+    assert!(
+        v.photo_bytes(photos[0].photo).unwrap().is_some(),
+        "live photo kept"
+    );
+    assert!(v.photo(drop).unwrap().unwrap().deleted, "tombstone kept");
+    assert_eq!(count(&v, "photo_assets"), 2, "metadata kept");
+    assert_eq!(count(&v, "photo_thumbnails"), 0);
+
+    // A photo removed recently stays.
+    let recent = v.attach_photo(id, b"recent").unwrap();
+    v.remove_photo(recent).unwrap();
+    v.conn().execute("UPDATE ops SET txn = NULL", []).unwrap();
+    v.conn().execute("DELETE FROM outbox", []).unwrap();
+    now.fetch_add(29 * day, Ordering::SeqCst);
+    assert_eq!(v.purge_removed_photo_bytes().unwrap(), 0);
+}
+
+#[test]
+fn keeping_a_version_names_only_the_versions_compared() {
+    let v = vault();
+    let id = v.create_recipe("base\n", Some("soup")).unwrap();
+    v.attach_photo(id, b"pic").unwrap();
+    let base = v.recipe(id).unwrap().unwrap().displayed_rev;
+    v.save_recipe_text(id, base, "mine\n").unwrap();
+    v.save_recipe_text(id, base, "theirs\n").unwrap();
+    let heads = v.recipe_heads(id).unwrap();
+    assert_eq!(heads.len(), 2);
+    let reviewed: Vec<Uuid> = heads.iter().map(|h| h.rev).collect();
+    let mine = heads.iter().find(|h| h.text == "mine\n").unwrap().rev;
+    let theirs = heads.iter().find(|h| h.text == "theirs\n").unwrap().rev;
+
+    // A third version arrives after the owner compared two: stale.
+    v.save_recipe_text(id, base, "third\n").unwrap();
+    let before = v.outbox().unwrap().len();
+    assert_eq!(
+        v.keep_recipe_version(id, mine, None, &reviewed).unwrap(),
+        KeepOutcome::Stale
+    );
+    assert_eq!(v.outbox().unwrap().len(), before);
+
+    let reviewed: Vec<Uuid> = v.recipe_heads(id).unwrap().iter().map(|h| h.rev).collect();
+    let KeepOutcome::Resolved {
+        rev,
+        copy: Some(copy),
+    } = v
+        .keep_recipe_version(id, mine, Some(theirs), &reviewed)
+        .unwrap()
+    else {
+        panic!("resolved with a copy");
+    };
+    assert_eq!(v.outbox().unwrap().len(), before + 1, "one change");
+    let view = v.recipe(id).unwrap().unwrap();
+    assert_eq!(view.heads, vec![rev]);
+    assert_eq!(view.text, "mine\n");
+    assert!(!view.in_conflict);
+    assert_eq!(v.recipe(copy).unwrap().unwrap().text, "theirs\n");
+    assert!(
+        v.photos_for_recipe(copy).unwrap().is_empty(),
+        "photos stay with the original"
+    );
+    assert_eq!(v.photos_for_recipe(id).unwrap().len(), 1);
+    assert!(v.keep_recipe_version(id, mine, None, &[mine]).is_err());
+}
+
+#[test]
+fn a_conditional_photo_replace_only_replaces_the_expected_image() {
+    let v = vault();
+    let id = v
+        .create_recipe_with_photos(ADOBO, "adobo", &[b"gps"])
+        .unwrap();
+    let p = snapshots(&v, id)[0];
+    let new = v
+        .replace_photo_if(p.photo, p.asset, b"no-gps")
+        .unwrap()
+        .unwrap();
+    assert_eq!(v.photo(p.photo).unwrap().unwrap().asset, new);
+    // The old asset is no longer current: refused, nothing written.
+    let before = v.outbox().unwrap().len();
+    assert_eq!(
+        v.replace_photo_if(p.photo, p.asset, b"again").unwrap(),
+        None
+    );
+    assert_eq!(v.outbox().unwrap().len(), before);
+}
+
+#[test]
+fn a_title_edit_keeps_the_slug_and_id() {
+    let v = vault();
+    let id = v
+        .create_recipe("---\ntitle: Soup\n---\nSimmer.\n", Some("soup"))
+        .unwrap();
+    let base = v.recipe(id).unwrap().unwrap().displayed_rev;
+    v.save_recipe_edit(
+        id,
+        base,
+        Some("---\ntitle: Winter Soup\n---\nSimmer.\n"),
+        None,
+    )
+    .unwrap();
+    let view = v.recipe(id).unwrap().unwrap();
+    assert_eq!((view.id, view.slug.as_str()), (id, "soup"));
+    assert_eq!(v.recipe_id_by_slug("soup").unwrap(), Some(id));
 }
 
 // ── generic put ─────────────────────────────────────────────────────

@@ -67,7 +67,10 @@ pub(crate) fn check_photo_size(bytes: &[u8]) -> Result<(), StoreError> {
 
 /// Store a new asset version and return its ID and the op's local reference
 /// `{"id","len"}` (sealing completes it with `cek` and `hash`, #187).
-fn insert_asset(batch: &mut Batch<'_>, bytes: &[u8]) -> Result<(Uuid, Json), StoreError> {
+pub(crate) fn insert_asset(
+    batch: &mut Batch<'_>,
+    bytes: &[u8],
+) -> Result<(Uuid, Json), StoreError> {
     let asset = Uuid::now_v7();
     let id = uuid_text(asset);
     batch.tx.execute(
@@ -97,7 +100,7 @@ fn insert_asset(batch: &mut Batch<'_>, bytes: &[u8]) -> Result<(Uuid, Json), Sto
     Ok((asset, reference))
 }
 
-fn asset_write(asset: Uuid, reference: Json) -> FieldWrite {
+pub(crate) fn asset_write(asset: Uuid, reference: Json) -> FieldWrite {
     FieldWrite {
         name: "asset",
         json: reference,
@@ -105,7 +108,7 @@ fn asset_write(asset: Uuid, reference: Json) -> FieldWrite {
     }
 }
 
-fn deleted_write(deleted: bool) -> FieldWrite {
+pub(crate) fn deleted_write(deleted: bool) -> FieldWrite {
     FieldWrite {
         name: "deleted",
         json: Json::Bool(deleted),
@@ -168,7 +171,7 @@ pub(crate) fn delete_live_photos(batch: &mut Batch<'_>, recipe: Uuid) -> Result<
     Ok(())
 }
 
-fn photo_row(conn: &Connection, photo: Uuid) -> Result<Option<PhotoInfo>, StoreError> {
+pub(crate) fn photo_row(conn: &Connection, photo: Uuid) -> Result<Option<PhotoInfo>, StoreError> {
     Ok(conn
         .query_row(
             "SELECT p.id, p.recipe, p.asset, p.pos, a.len, p.deleted FROM photos p \

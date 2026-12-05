@@ -15,6 +15,7 @@
 
 mod client;
 mod dto;
+mod editing;
 mod error;
 mod folder;
 mod handle;
@@ -22,6 +23,7 @@ mod vault;
 
 pub use client::FondClient;
 pub use dto::*;
+pub use editing::*;
 pub use error::FondError;
 pub use folder::*;
 pub use vault::*;
