@@ -15,12 +15,33 @@ struct LibraryView: View {
     /// Survives the split being rebuilt when the size class changes; dies
     /// with this view (lock, window close).
     @State private var scaleMemory = ScaleMemory()
+    /// This window's sheets (never shared with another window).
+    @State private var editorRequest: EditorRequest?
+    @State private var comparing: CompareRequest?
+    /// Compare to open once the editor sheet has gone.
+    @State private var pendingCompare: CompareRequest?
+    @State private var presentingDeleted = false
+    @State private var showingDeleted = false
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
 
-    init(selection: String? = nil) {
+    init(
+        selection: String? = nil, editor: EditorRequest? = nil, compare: String? = nil,
+        showingDeleted: Bool = false
+    ) {
         _selection = State(initialValue: selection)
+        _editorRequest = State(initialValue: editor)
+        _comparing = State(initialValue: compare.map { CompareRequest(recipeID: $0) })
+        _showingDeleted = State(initialValue: showingDeleted)
+    }
+
+    private var actions: LibraryActions {
+        LibraryActions(
+            newRecipe: { if library.phase == .ready { editorRequest = .new } },
+            edit: { id in editorRequest = .edit(recipeID: id) },
+            compare: { request in comparing = request },
+            showDeleted: { presentingDeleted = true })
     }
 
     var body: some View {
@@ -43,6 +64,35 @@ struct LibraryView: View {
         }
         .environment(\.scaleMemory, scaleMemory)
         .modifier(FolderImportPresenter(model: library.folderImport))
+        .environment(\.libraryActions, actions)
+        .focusedSceneValue(\.newRecipeAction, actions.newRecipe)
+        .sheet(item: $editorRequest, onDismiss: {
+            if let next = pendingCompare {
+                pendingCompare = nil
+                comparing = next
+            }
+        }) { request in
+            RecipeEditorView(
+                request: request, library: library,
+                onSaved: { id in
+                    showingDeleted = false
+                    selection = id
+                },
+                onConflict: { request in pendingCompare = request })
+            .environmentObject(library)
+        }
+        .sheet(item: $comparing) { request in
+            RecipeVersionsView(recipeID: request.recipeID, highlight: request.highlight)
+                .environmentObject(library)
+        }
+        .sheet(isPresented: $presentingDeleted) {
+            NavigationStack { RecentlyDeletedView(inSheet: true) }
+                .environmentObject(library)
+                .tint(FondTheme.olive)
+                #if os(macOS)
+                .frame(minWidth: 460, minHeight: 480)
+                #endif
+        }
         // A recipe that left the list (deleted, or filtered out) is deselected.
         .onChange(of: library.recipes) { _, recipes in
             if let id = selection, library.results == nil, !recipes.contains(where: { $0.id == id }) {
@@ -53,13 +103,19 @@ struct LibraryView: View {
 
     private var threeColumns: some View {
         NavigationSplitView(columnVisibility: $columns) {
-            LibrarySidebar()
+            LibrarySidebar(showingDeleted: $showingDeleted)
                 .navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 300)
                 .tint(FondTheme.olive)
         } content: {
-            RecipeList(selection: $selection)
-                .navigationSplitViewColumnWidth(min: 300, ideal: 340, max: 440)
-                .tint(FondTheme.olive)
+            Group {
+                if showingDeleted {
+                    RecentlyDeletedView()
+                } else {
+                    RecipeList(selection: $selection)
+                }
+            }
+            .navigationSplitViewColumnWidth(min: 300, ideal: 340, max: 440)
+            .tint(FondTheme.olive)
         } detail: {
             detail
         }
@@ -86,10 +142,13 @@ struct LibraryView: View {
 enum SidebarItem: Hashable {
     case all
     case tag(String)
+    case deleted
 }
 
 struct LibrarySidebar: View {
     @EnvironmentObject private var library: LibraryModel
+    /// The content column shows Recently Deleted.
+    var showingDeleted: Binding<Bool> = .constant(false)
     #if os(iOS)
     @EnvironmentObject private var vault: VaultController
     @State private var showingSettings = false
@@ -97,11 +156,15 @@ struct LibrarySidebar: View {
 
     private var selection: Binding<SidebarItem?> {
         Binding(
-            get: { library.selectedTag.map(SidebarItem.tag) ?? .all },
+            get: {
+                if showingDeleted.wrappedValue { return .deleted }
+                return library.selectedTag.map(SidebarItem.tag) ?? .all
+            },
             set: { item in
+                showingDeleted.wrappedValue = item == .deleted
                 switch item {
                 case .tag(let name): library.selectedTag = name
-                case .all, nil: library.selectedTag = nil
+                case .all, .deleted, nil: library.selectedTag = nil
                 }
             }
         )
@@ -119,6 +182,13 @@ struct LibrarySidebar: View {
                             .badge(Int(tag.count))
                             .tag(SidebarItem.tag(tag.name))
                     }
+                }
+            }
+            if !library.deleted.isEmpty || showingDeleted.wrappedValue {
+                Section {
+                    Label("Recently Deleted", systemImage: "trash")
+                        .badge(library.deleted.count)
+                        .tag(SidebarItem.deleted)
                 }
             }
         }
@@ -142,6 +212,7 @@ struct LibrarySidebar: View {
 
 struct RecipeList: View {
     @EnvironmentObject private var library: LibraryModel
+    @Environment(\.libraryActions) private var actions
     @Binding var selection: String?
     /// Compact width: no sidebar, so tags and Settings live in this toolbar.
     var compact = false
@@ -151,6 +222,7 @@ struct RecipeList: View {
     #endif
 
     private var rows: [VaultRecipeSummaryDto] { library.results ?? library.recipes }
+    @State private var deleting: VaultRecipeSummaryDto?
     private var searching: Bool { library.results != nil }
 
     var body: some View {
@@ -158,7 +230,29 @@ struct RecipeList: View {
             ForEach(rows) { recipe in
                 RecipeRow(recipe: recipe)
                     .tag(recipe.id)
+                    .contextMenu {
+                        Button("Edit", systemImage: "pencil") { actions.edit(recipe.id) }
+                        Divider()
+                        Button("Delete", systemImage: "trash", role: .destructive) { deleting = recipe }
+                    }
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        Button("Delete", systemImage: "trash", role: .destructive) { deleting = recipe }
+                    }
             }
+        }
+        .confirmationDialog(
+            "Delete “\(deleting?.title ?? "")”?",
+            isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+            titleVisibility: .visible,
+            presenting: deleting
+        ) { recipe in
+            Button("Delete Recipe", role: .destructive) {
+                if selection == recipe.id { selection = nil }
+                Task { try? await library.delete(recipe.id) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("It moves to Recently Deleted, with its photos, where you can restore it.")
         }
         .overlay { overlay }
         .safeAreaInset(edge: .bottom) { importBanner }
@@ -173,6 +267,11 @@ struct RecipeList: View {
                 ToolbarItem(placement: .topBarLeading) { TagFilterMenu() }
             }
             #endif
+            ToolbarItem(placement: .primaryAction) {
+                Button("New Recipe", systemImage: "plus") { actions.newRecipe() }
+                    .disabled(library.phase != .ready)
+                    .help("New Recipe (⌘N)")
+            }
             ToolbarItem {
                 Menu("More", systemImage: "ellipsis.circle") {
                     Button("Import Cooklang Folder…", systemImage: "folder.badge.plus") {
@@ -271,6 +370,7 @@ struct RecipeList: View {
 /// Tags at compact width: a filter menu, checked on the current tag.
 private struct TagFilterMenu: View {
     @EnvironmentObject private var library: LibraryModel
+    @Environment(\.libraryActions) private var actions
 
     var body: some View {
         Menu {
@@ -292,6 +392,10 @@ private struct TagFilterMenu: View {
                     .tag(String?.some(tag.name))
                 }
             }
+            if !library.deleted.isEmpty {
+                Divider()
+                Button("Recently Deleted", systemImage: "trash") { actions.showDeleted() }
+            }
         } label: {
             Label("Tags", systemImage: library.selectedTag == nil
                   ? "line.3.horizontal.decrease.circle"
@@ -299,7 +403,7 @@ private struct TagFilterMenu: View {
         }
         .accessibilityLabel("Filter by tag")
         .accessibilityValue(library.selectedTag ?? "All Recipes")
-        .disabled(library.isEmpty)
+        .disabled(library.isEmpty && library.deleted.isEmpty)
     }
 
     private func count(_ n: Int) -> String {
@@ -310,20 +414,23 @@ private struct TagFilterMenu: View {
 
 private struct EmptyLibrary: View {
     @EnvironmentObject private var library: LibraryModel
+    @Environment(\.libraryActions) private var actions
 
     var body: some View {
         ContentUnavailableView {
             Label("Your library is empty", systemImage: "book.closed")
         } description: {
-            Text("Import a folder of Cooklang recipes, such as your fond folder, or add a few samples to try browsing, scaling, and cook mode.")
+            Text("Write a recipe, import a folder of Cooklang recipes such as your fond folder, or add a few samples to try browsing, scaling, and cook mode.")
         } actions: {
             if case .failed(let message) = library.importState {
                 Text(message).font(.footnote).foregroundStyle(.red)
             }
             // Stacked, so both fit the narrow list column on Mac.
             VStack(spacing: 12) {
-                Button("Import Cooklang Folder…") { library.folderImport.choose() }
+                Button("New Recipe") { actions.newRecipe() }
                     .buttonStyle(.borderedProminent)
+                Button("Import Cooklang Folder…") { library.folderImport.choose() }
+                    .buttonStyle(.bordered)
                 Button("Add Sample Recipes") { library.importSamples() }
                     .buttonStyle(.bordered)
                     .disabled(!library.canImportSamples)

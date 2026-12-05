@@ -72,13 +72,24 @@ Enrollment (#186) starts only when it is `1`, so nothing is uploaded before the 
   `rev` op draft.
 - **Save** writes a revision whose only parent is the revision the editor loaded. If that base is stale, the save
   adds a head and the recipe is in conflict; nothing is overwritten. Saving the base's exact bytes writes nothing.
+  The editor's save (`save_recipe_edit`, #181) writes the text revision and its staged photo changes in **one**
+  transaction: new photos (`recipe/asset/pos/deleted`), replacements (`asset` only), reorders (`pos` only, for photos
+  that moved), and removals (`deleted: true`). It names the live photos it loaded (photo, asset, position); if they
+  changed since, nothing is written. A text-only save writes no photo ops.
 - **Resolve** writes a revision whose parents are exactly the heads the user chose to supersede; heads that were not
-  named stay.
+  named stay. The app's compare view (`keep_recipe_version`) names the versions the owner compared and is refused
+  if the current heads differ. *Keep both* also creates a new recipe with the other version's text (photos stay
+  with the original), in the same transaction.
 - **Delete** writes `del {covers: current uncovered heads}` and, in the same transaction, `put {deleted: true}` for
   each live photo of the recipe. Notes, ratings, and other dependents stay and are hidden while the recipe is not
   visible.
-- **Restore** writes a revision whose parents are all covered heads, with the exact text of the highest-ordered one.
-  Photos stay deleted.
+- **Restore** writes a revision whose parents are all covered heads, with the exact text of the highest-ordered one,
+  and, in the same transaction, brings back the photos that delete removed (#181): a photo qualifies when the op
+  that last set its `deleted` field is a `deleted: true` put in the same batch (`ops.txn`) as a `del` of this
+  recipe. Each comes back with `deleted: false` and a **fresh asset** holding a copy of its bytes (ADR-025 §9);
+  photos whose bytes are gone stay deleted and are reported. Photos removed on their own stay removed. A later
+  remote *cleanup* batch (ADR-025 §6.6) must carry or be linked to its covering delete before restore treats its
+  tombstones as eligible; #195 owns that link, and sync must keep batch identity on ops.
 - State follows ADR-025 §6.6: heads, covered (named by a delete or an ancestor of one), visible (some uncovered
   head), in conflict (uncovered heads with different bytes), displayed (highest-ordered uncovered head). Order is
   `(hlc_w, hlc_c, op id)`; the stream component of the §2 order is added by #195 when streams exist.
@@ -87,8 +98,17 @@ Enrollment (#186) starts only when it is `1`, so nothing is uploaded before the 
 
 - Each image version is an asset with a fresh UUIDv7, 1 byte to **10 MiB** (spike 005), written and read with
   incremental blob I/O. Replacing a photo writes a new asset and keeps the old one (ADR-025 §9 conflict rows).
-- Removing a photo writes `put {deleted: true}` and sets `deleted_at`; its bytes stay ("recently deleted"). Purging
-  them after 30 days, and excluding them from snapshots and export, belong to #181 / #184.
+- Removing a photo writes `put {deleted: true}` and sets `deleted_at`; its bytes stay ("recently deleted").
+  `purge_removed_photo_bytes` (#181) clears the bytes and thumbnail of an image only when every photo using it was
+  removed more than 30 days ago, no live photo uses it, and no op still in the outbox references it (an asset must
+  be uploaded before its batch, ADR-025 §9). So bytes go **at least** 30 days after removal and only once sync no
+  longer needs them. It writes no ops and keeps metadata and tombstones. Because nothing is published until #187,
+  **this version purges nothing**. #187 must keep a stable batch identity on ops when it releases outbox rows
+  (today `ops.txn` references `outbox`, and Restore reads the delete's batch through it) and mark published rows
+  explicitly rather than by outbox membership; #195 must add conflict-row references to the guard before remote
+  apply. Excluding removed photos from snapshots and export belongs to #184. A restore whose text and photos
+  don't fit one change is refused as a whole; `restore_recipe_in_steps` then restores the text and each photo in
+  separate changes, on the owner's explicit choice.
 - Thumbnails (≤ 512 KiB) are produced by the caller in memory and stored per asset, device-local.
 
 ## Op log and outbox

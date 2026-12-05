@@ -1,5 +1,6 @@
 #if DEBUG
 import FondKit
+import ImageIO
 import SwiftUI
 #if os(macOS)
 import AppKit
@@ -13,7 +14,7 @@ import AppKit
 /// scheme's UI tests use it to grab real on-screen Mac windows.
 struct DesignCapture {
     enum Scene: String {
-        case split, empty, scaled, rule, importPreview, importResult
+        case split, empty, scaled, rule, importPreview, importResult, editor, deleted, versions
     }
 
     let scene: Scene
@@ -42,7 +43,7 @@ struct DesignCapture {
         switch scene {
         case .scaled: ScalePreview(servings: 6, smart: true)
         case .rule: ScalePreview(servings: 6, smart: true, explainFirstRule: true)
-        case .split, .empty, .importPreview, .importResult: nil
+        default: nil
         }
     }
 }
@@ -147,6 +148,26 @@ enum DesignFixture {
         return root
     }
 
+    /// A small JPEG that says where it was taken (GPS and a city).
+    static func locatedJPEG() -> Data {
+        let width = 4, height = 2
+        var pixels = [UInt8](repeating: 0x80, count: width * height * 4)
+        guard let context = CGContext(
+            data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue),
+              let image = context.makeImage() else { return Data() }
+        let data = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(data, "public.jpeg" as CFString, 1, nil) else {
+            return Data()
+        }
+        let props: [CFString: Any] = [
+            kCGImagePropertyGPSDictionary: [kCGImagePropertyGPSLatitude: 37.33, kCGImagePropertyGPSLatitudeRef: "N"],
+        ]
+        CGImageDestinationAddImage(destination, image, props as CFDictionary)
+        CGImageDestinationFinalize(destination)
+        return data as Data
+    }
+
     static func waitUntil(_ condition: () -> Bool) async throws {
         let deadline = Date().addingTimeInterval(15)
         while !condition() {
@@ -163,12 +184,16 @@ struct DesignCaptureRoot: View {
     @StateObject private var session = CookSessionModel()
     @State private var controller: VaultController?
     @State private var adobo: String?
+    @State private var initialEditor: EditorRequest?
+    @State private var initialCompare: String?
+    @State private var initialShowingDeleted = false
     @State private var failure: String?
 
     var body: some View {
         Group {
             if let controller {
-                LibraryView(selection: adobo)
+                LibraryView(selection: adobo, editor: initialEditor, compare: initialCompare,
+                            showingDeleted: initialShowingDeleted)
                     .environment(\.scalePreview, capture.preview)
                     .environmentObject(library)
                     .environmentObject(session)
@@ -203,6 +228,29 @@ struct DesignCaptureRoot: View {
                 window.center()
             }
             #endif
+            if capture.scene == .editor, let adobo {
+                _ = try vault.attachPhoto(recipeId: adobo, bytes: DesignFixture.locatedJPEG())
+                library.reloadAll()
+                initialEditor = .edit(recipeID: adobo)
+            }
+            if capture.scene == .deleted {
+                for slug in ["simple-eggs", "sourdough-bread"] {
+                    if let id = library.recipes.first(where: { $0.slug == slug })?.id { try vault.deleteRecipe(id: id) }
+                }
+                library.reloadAll()
+                await library.loadDeleted()
+                initialShowingDeleted = true
+            }
+            if capture.scene == .versions,
+               let curry = library.recipes.first(where: { $0.slug == "thai-green-curry" })?.id,
+               let current = try vault.getRecipe(id: curry) {
+                _ = try vault.saveRecipeText(id: curry, baseRev: current.displayedRev,
+                                             text: current.text + "\nAdd Thai basil at the end.\n")
+                _ = try vault.saveRecipeText(id: curry, baseRev: current.displayedRev,
+                                             text: current.text + "\nServe with jasmine rice.\n")
+                library.reloadAll()
+                initialCompare = curry
+            }
             controller = VaultController(directory: dir)
             if capture.scene == .importPreview || capture.scene == .importResult {
                 // A folder inside the app's own temp directory (the sandbox

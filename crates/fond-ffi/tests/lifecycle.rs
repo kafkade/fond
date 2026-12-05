@@ -437,4 +437,98 @@ mod encrypted {
         ));
         assert_eq!(vault.count_recipes().unwrap(), 3);
     }
+
+    #[test]
+    fn editing_round_trip_on_the_vault() {
+        use fond_ffi::{
+            KeepVersionOutcomeDto, PhotoEditsDto, PhotoSlotDto, PhotoSnapshotDto,
+            RecipeEditOutcomeDto,
+        };
+
+        let dir = TempDir::new().unwrap();
+        let vault =
+            FondVault::open(dir.path().to_string_lossy().into_owned(), vec![7; 32]).unwrap();
+        let id = vault
+            .create_recipe_with_photos(SAMPLE.into(), vec![b"one".to_vec(), b"two".to_vec()])
+            .unwrap();
+        let rows = vault.list_recipes(None).unwrap();
+        assert_eq!(rows[0].slug, "toast");
+        let recipe = vault.get_recipe(id.clone()).unwrap().unwrap();
+        let photos = vault.photos(id.clone()).unwrap();
+        let expected: Vec<PhotoSnapshotDto> = photos.iter().map(Into::into).collect();
+
+        let edits = PhotoEditsDto {
+            expected,
+            added: vec![b"three".to_vec()],
+            replaced: vec![],
+            removed: vec![photos[0].id.clone()],
+            order: vec![
+                PhotoSlotDto::New { index: 0 },
+                PhotoSlotDto::Existing {
+                    photo_id: photos[1].id.clone(),
+                },
+            ],
+        };
+        let out = vault
+            .save_recipe_edit(
+                id.clone(),
+                recipe.displayed_rev.clone(),
+                Some(SAMPLE.replace("2%slices", "3%slices")),
+                Some(edits),
+            )
+            .unwrap();
+        assert!(matches!(
+            out,
+            RecipeEditOutcomeDto::Saved {
+                rev: Some(_),
+                in_conflict: false
+            }
+        ));
+        let now = vault.photos(id.clone()).unwrap();
+        assert_eq!(now.len(), 2);
+        assert_eq!(
+            vault.photo_bytes(now[0].id.clone()).unwrap().unwrap().bytes,
+            b"three"
+        );
+
+        // A conditional replace of a stale image does nothing.
+        assert_eq!(
+            vault
+                .replace_photo_if(now[0].id.clone(), photos[0].asset_id.clone(), b"x".to_vec())
+                .unwrap(),
+            None
+        );
+
+        // Two versions, compared and resolved.
+        let base = vault.get_recipe(id.clone()).unwrap().unwrap().displayed_rev;
+        vault
+            .save_recipe_text(id.clone(), base.clone(), "mine\n".into())
+            .unwrap();
+        vault
+            .save_recipe_text(id.clone(), base, "theirs\n".into())
+            .unwrap();
+        let heads = vault.recipe_heads(id.clone()).unwrap();
+        let reviewed: Vec<String> = heads.iter().map(|h| h.rev.clone()).collect();
+        let keep = heads
+            .iter()
+            .find(|h| h.text == "mine\n")
+            .unwrap()
+            .rev
+            .clone();
+        assert!(matches!(
+            vault
+                .keep_recipe_version(id.clone(), keep, None, reviewed)
+                .unwrap(),
+            KeepVersionOutcomeDto::Resolved { copy_id: None, .. }
+        ));
+
+        // Delete, Recently Deleted, restore with photos.
+        assert!(vault.delete_recipe(id.clone()).unwrap());
+        let deleted = vault.list_deleted_recipes().unwrap();
+        assert_eq!(deleted[0].id, id);
+        let back = vault.restore_recipe_with_photos(id.clone()).unwrap();
+        assert_eq!((back.photos_restored, back.photos_missing), (2, 0));
+        assert!(vault.list_deleted_recipes().unwrap().is_empty());
+        assert_eq!(vault.purge_removed_photo_bytes().unwrap(), 0);
+    }
 }

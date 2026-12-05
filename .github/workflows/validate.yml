@@ -28,7 +28,8 @@ jobs:
           globs: "**/*.md"
 
   # NOTE: The Rust job uses a matrix that produces check names like
-  # "Rust (ubuntu-latest)", "Rust (macos-latest)", "Rust (windows-latest)".
+  # "Rust (ubuntu-latest)" and "Rust (macos-latest)". Windows is not a target
+  # (the alpha ships on iPhone + Mac, ADR-024), so it is not in the matrix.
   # Adding any of these as required status checks requires updating
   # kafkade/github-infra → repos/fond/main.tf (required_status_checks).
   rust:
@@ -36,7 +37,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, macos-latest]
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable

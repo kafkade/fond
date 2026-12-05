@@ -6,8 +6,8 @@
 > `com.kafkade.fond` on iOS 26 / macOS 26, with app tests in CI (#173); onboarding, an encrypted
 > vault, and Face ID / Touch ID unlock and relock (#178, see [Vault and unlock](#vault-and-unlock));
 > browse, search, tags, the recipe view, and scaling on the vault (#180, see [Library](#library));
-> Cooklang folder import (#179, see [Library](#library)). Planned: editing on the vault (#181) and
-> opt-in end-to-end encrypted CloudKit sync. The watchOS companion and widget are
+> Cooklang folder import (#179, see [Library](#library)); creating, editing, and deleting recipes and
+> photos (#181, see [Editing](#editing)). Planned: opt-in end-to-end encrypted CloudKit sync. The watchOS companion and widget are
 > dormant (#174). This README describes the app as it is today.
 
 This directory holds fond's Apple-platform front-ends. They are **skins over the
@@ -17,10 +17,9 @@ to Swift through the [`fond-ffi`](../crates/fond-ffi) crate via
 [UniFFI](https://mozilla.github.io/uniffi-rs/). See
 [ADR-011](../docs/adr/011-native-apple-bridge.md) for the design.
 
-Scope today: browse, search, tag filter, the recipe view, scaling, and cook mode,
-all on the encrypted vault, with an adaptive layout (three columns on Mac and iPad,
-the recipe list first on iPhone). Editing returns on the vault with #181. The watchOS companion is
-dormant (see below).
+Scope today: browse, search, tag filter, the recipe view, scaling, cook mode, and creating, editing,
+and deleting recipes and photos, all on the encrypted vault, with an adaptive layout (three columns on
+Mac and iPad, the recipe list first on iPhone). The watchOS companion is dormant (see below).
 
 ## Vault and unlock
 
@@ -107,6 +106,33 @@ controls) match the in-app tint.
 Cook mode timers are real countdowns (start/pause/resume/+1 min/cancel) with a haptic and visual
 alert on completion. Selection-driven lists give Magic Keyboard arrow-key navigation and trackpad
 hover.
+
+## Editing
+
+New Recipe (+ in the recipe list, ⌘N on Mac, the empty library) and Edit (recipe toolbar, a row's context
+menu) open `RecipeEditorView`, a sheet with a native form (Photos, Details, Tags, Method, a live Ingredients
+preview) and a **Form | Cooklang** switch for the exact text. The Cooklang lives in Rust
+(`cook_edit_fields`, `apply_cook_edits`): an edit rewrites only what changed, so other bytes, comments, unknown
+metadata, and line endings stay exactly as they were. Values the form can't hold as one line (YAML block
+values, flow lists, `>>` metadata) are read-only there and editable as Cooklang. Nothing is written until
+Save, which stores the text and the staged photo changes as one vault change; Cancel (and every dismissal)
+asks before discarding. A save over a version edited elsewhere keeps both versions, and **Compare Versions**
+(also on the recipe card) shows them side by side, with changed lines marked, to keep one (or, with two
+versions, both). Each window has its own editor and compare sheets; ⌘N acts on the focused window.
+
+- **Photos** are managed in the editor's strip: add from Photos, Files, or the camera (iPhone), replace,
+  remove, reorder (context menu or accessibility actions); the first is the cover. Images over 10 MB are
+  downsized in memory; nothing touches a file.
+- **Location.** A photo that says where it was taken (GPS, or IPTC/XMP place names) prompts once: Remove
+  Location or Keep Location; the answer is saved and changeable in Settings ▸ Photos, which explains what the
+  change means for photos already added. Removal is lossless when the format allows and verified; otherwise
+  the pixels are re-encoded without metadata; if neither is clean, the photo isn't added. Photos that keep a
+  location show a marker on the card and in the strip, with Remove Location.
+- **Delete** (editor, row context menu or swipe, both confirmed by name) moves a recipe and its photos to
+  **Recently Deleted** (sidebar on Mac and iPad, the tag menu on iPhone, Settings ▸ Library), where Restore
+  brings it back with the photos still on the device (a recipe too large to restore with its photos at once
+  can be restored in two steps). Removed photos' bytes are cleared at least 30 days after removal, once sync
+  no longer needs them; until sync ships (#187), nothing is cleared (see vault-format-v1).
 
 ## Layout
 
@@ -207,12 +233,12 @@ owner's vault or the Keychain. The capture library is the samples plus a descrip
 
 - iPhone and iPad: `DesignSnapshotTests` renders the library and recipe screens (light, dark,
   accessibility text size, scaled, a rule explanation), the folder import sheet (preview and
-  result), and the empty library when `FOND_SNAPSHOT_DIR` is set, for example
+  result), the editor (form, Cooklang, photo strip), Recently Deleted, Compare Versions, and the empty library when `FOND_SNAPSHOT_DIR` is set, for example
   `TEST_RUNNER_FOND_SNAPSHOT_DIR=/tmp/fond-shots xcodebuild … test -only-testing:FondTests/DesignSnapshotTests`.
   With `TEST_RUNNER_FOND_SNAPSHOT_EXTERNAL=1` it instead keeps each window on screen and writes
   `<name>.ready`, so a host loop can grab real frames with `xcrun simctl io <udid> screenshot`.
 - Mac: the `FondDesignCapture` scheme (not part of `Fond` or CI) runs `FondDesignUITests`, which
-  launches the Debug app with `FOND_DESIGN_CAPTURE=<split|scaled|rule|empty|importPreview|importResult>` (a throwaway vault in a
+  launches the Debug app with `FOND_DESIGN_CAPTURE=<split|scaled|rule|empty|importPreview|importResult|editor|deleted|versions>` (a throwaway vault in a
   temp folder) and grabs the real window, sidebar material, toolbar, and popovers included. Run it
   with `TEST_RUNNER_FOND_DESIGN_OUT=1` and optionally
   `TEST_RUNNER_FOND_DESIGN_PHOTOS="<slug>:<base64 JPEG>;…"`; PNGs land in the runner's sandbox temp

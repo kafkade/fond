@@ -23,7 +23,7 @@ struct FondApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
-        WindowGroup {
+        WindowGroup(id: "library") {
             #if DEBUG
             if let capture = DesignCapture.fromEnvironment() {
                 DesignCaptureRoot(capture: capture)
@@ -50,6 +50,11 @@ struct FondApp: App {
             CommandGroup(after: .appSettings) {
                 Button("Lock fond") { vault.lock() }
                     .keyboardShortcut("l", modifiers: .command)
+            }
+            // ⌘N is New Recipe; New Window moves to ⌥⌘N.
+            CommandGroup(replacing: .newItem) {
+                NewRecipeButton()
+                NewWindowButton()
             }
             CommandGroup(after: .importExport) {
                 Button("Import Cooklang Folder…") { library.folderImport.choose() }
@@ -165,3 +170,24 @@ final class MacRelockTriggers: ObservableObject {
     }
 }
 #endif
+
+/// File ▸ New Recipe in the focused library window (none while locked).
+private struct NewRecipeButton: View {
+    @FocusedValue(\.newRecipeAction) private var newRecipe
+
+    var body: some View {
+        Button("New Recipe") { newRecipe?() }
+            .keyboardShortcut("n", modifiers: .command)
+            .disabled(newRecipe == nil)
+    }
+}
+
+/// File ▸ New Window, kept on ⌥⌘N now that ⌘N makes a recipe.
+private struct NewWindowButton: View {
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Button("New Window") { openWindow(id: "library") }
+            .keyboardShortcut("n", modifiers: [.command, .option])
+    }
+}

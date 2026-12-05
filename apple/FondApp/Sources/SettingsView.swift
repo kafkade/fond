@@ -6,6 +6,8 @@ struct SettingsView: View {
     @EnvironmentObject private var vault: VaultController
     @EnvironmentObject private var library: LibraryModel
     @Environment(\.dismiss) private var dismiss
+    @AppStorage(PhotoLocation.policyKey) private var locationPolicy = PhotoLocation.Policy.ask.rawValue
+    @State private var policyNotice: String?
 
     var body: some View {
         if vault.state == .unlocked {
@@ -23,6 +25,7 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 librarySection
+                photosSection
                 securitySection
                 iCloudSyncSection
                 if let notice = vault.notice {
@@ -59,10 +62,60 @@ struct SettingsView: View {
             } label: {
                 Label("Import Cooklang Folder…", systemImage: "folder.badge.plus")
             }
+            NavigationLink {
+                RecentlyDeletedView()
+                    .environmentObject(library)
+            } label: {
+                Label("Recently Deleted", systemImage: "trash")
+            }
         } header: {
             Text("Library")
         } footer: {
             Text("Copies the .cook files and their photos from a folder, such as your fond folder, into your encrypted library. The folder isn’t changed.")
+        }
+    }
+
+    private var photosSection: some View {
+        Section {
+            Picker("Location in New Photos", selection: Binding(
+                get: { locationPolicy },
+                set: { new in
+                    let old = locationPolicy
+                    locationPolicy = new
+                    policyNotice = Self.notice(from: old, to: new)
+                }
+            )) {
+                Text("Ask Each Time").tag(PhotoLocation.Policy.ask.rawValue)
+                Text("Remove Location").tag(PhotoLocation.Policy.remove.rawValue)
+                Text("Keep Location").tag(PhotoLocation.Policy.keep.rawValue)
+            }
+        } header: {
+            Text("Photos")
+        } footer: {
+            Text("Applies to photos you add from now on. Removing clears the GPS location and place names saved in a photo. A photo that keeps its location shows a location marker, which you can tap to remove it.")
+        }
+        .alert(
+            "Location in New Photos",
+            isPresented: Binding(get: { policyNotice != nil }, set: { if !$0 { policyNotice = nil } })
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(policyNotice ?? "")
+        }
+    }
+
+    /// What changing the setting means for photos already in the library.
+    static func notice(from old: String, to new: String) -> String? {
+        guard old != new else { return nil }
+        switch PhotoLocation.Policy(rawValue: new) {
+        case .keep?, .ask?:
+            return old == PhotoLocation.Policy.remove.rawValue
+                ? "Photos whose location was already removed don’t get it back. New photos keep theirs\(new == PhotoLocation.Policy.ask.rawValue ? " if you choose to" : "") and show a location marker."
+                : nil
+        case .remove?:
+            return "Photos you already added keep their location. Each shows a location marker; tap it to remove the location from that photo."
+        case nil:
+            return nil
         }
     }
 

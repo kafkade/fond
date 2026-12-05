@@ -13,6 +13,7 @@
 //! constructor. The CLI's file-based home ([`crate::FondDb`]) never opens a
 //! vault, and a vault never opens a CLI database.
 
+mod edit;
 mod entity;
 mod hlc;
 mod ids;
@@ -31,6 +32,10 @@ use rusqlite::config::DbConfig;
 use rusqlite::{Connection, InterruptHandle, OptionalExtension};
 use uuid::Uuid;
 
+pub use edit::{
+    DeletedRecipe, EditOutcome, HeadInfo, KeepOutcome, MAX_EDIT_PHOTO_BYTES, MAX_EDIT_PHOTOS,
+    PHOTO_RETENTION_DAYS, PhotoEdits, PhotoSlot, PhotoSnapshot, RestoreOutcome,
+};
 pub use entity::FieldValue;
 pub use hlc::Hlc;
 pub use ids::{SourceKey, SourceNamespace, derive_eid, normalized_name};

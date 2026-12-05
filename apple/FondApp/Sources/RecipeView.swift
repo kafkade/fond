@@ -8,6 +8,7 @@ import FondKit
 struct RecipeView: View {
     let recipeID: String
     @EnvironmentObject private var library: LibraryModel
+    @Environment(\.libraryActions) private var actions
     @Environment(\.dynamicTypeSize) private var typeSize
 
     @State private var detail: VaultRecipeDetailDto?
@@ -18,6 +19,13 @@ struct RecipeView: View {
     @State private var height: CGFloat = 0
     @State private var cooking = false
     @State private var titlePassed = false
+    @State private var heroPhoto: VaultPhotoDto?
+    @State private var heroHasLocation = false
+    @State private var showingLocation = false
+    /// Photos deleted with this recipe that can still come back (an
+    /// interrupted two-step restore).
+    @State private var restorable: UInt32 = 0
+    @State private var restoringPhotos = false
 
     var body: some View {
         content
@@ -36,6 +44,12 @@ struct RecipeView: View {
             }
             #endif
             .toolbar {
+                if detail != nil {
+                    ToolbarItem(placement: .secondaryAction) {
+                        Button("Edit", systemImage: "pencil") { actions.edit(recipeID) }
+                            .help("Edit this recipe and its photos")
+                    }
+                }
                 if let parsed = detail?.parsed {
                     ToolbarItem(placement: .primaryAction) {
                         Button("Start Cooking", systemImage: "flame") { cooking = true }
@@ -56,7 +70,7 @@ struct RecipeView: View {
                 }
             }
             .tint(FondTheme.olive)
-            .task(id: recipeID) { await load() }
+            .task(id: "\(recipeID)#\(library.changeToken)") { await load() }
     }
 
     @ViewBuilder
@@ -96,6 +110,9 @@ struct RecipeView: View {
                         .accessibilityElement()
                         .accessibilityLabel("Photo of \(detail.parsed?.title ?? "the recipe")")
                         .accessibilityAddTraits(.isImage)
+                        .overlay(alignment: .bottomTrailing) {
+                            if heroHasLocation { locationButton }
+                        }
                 }
                 RecipeHeader(detail: detail)
                     .padding(.horizontal, margin)
@@ -103,6 +120,11 @@ struct RecipeView: View {
                     .onScrollVisibilityChange(threshold: 0.2) { visible in
                         withAnimation(.easeOut(duration: 0.2)) { titlePassed = !visible }
                     }
+                if restorable > 0 {
+                    restorableNotice
+                        .padding(.horizontal, margin)
+                        .padding(.top, 12)
+                }
                 if let parsed = detail.parsed {
                     Fiche(recipeID: recipeID, recipe: parsed, wide: wide)
                         .padding(.horizontal, margin)
@@ -140,11 +162,76 @@ struct RecipeView: View {
             let found = try await library.detail(recipeID)
             detail = found
             loaded = true
+            restorable = found == nil ? 0 : (await library.restorablePhotos(recipeID))?.present ?? 0
             if let cover = found?.photos.first(where: \.available) {
                 hero = await library.photo(cover.id, assetID: cover.assetId, maxPixels: 2048)
+                heroPhoto = cover
+                heroHasLocation = await library.photoHasLocation(cover.id, assetID: cover.assetId) == true
+            } else {
+                // The cover was removed or isn't on this device.
+                hero = nil
+                heroPhoto = nil
+                heroHasLocation = false
             }
         } catch {
             loadError = LibraryModel.describe(error)
+        }
+    }
+
+    private var restorableNotice: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label(
+                restorable == 1
+                    ? "1 photo deleted with this recipe can be restored."
+                    : "\(restorable) photos deleted with this recipe can be restored.",
+                systemImage: "photo.on.rectangle"
+            )
+            .foregroundStyle(.secondary)
+            Button(restoringPhotos ? "Restoring…" : "Restore Photos") {
+                restoringPhotos = true
+                Task {
+                    defer { restoringPhotos = false }
+                    _ = try? await library.restorePhotos(recipeID)
+                }
+            }
+            .buttonStyle(.bordered)
+            .disabled(restoringPhotos)
+        }
+        .font(.footnote)
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    /// Marks a cover photo that says where it was taken; offers to remove it.
+    private var locationButton: some View {
+        Button { showingLocation = true } label: {
+            LocationMarker()
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(8)
+        .accessibilityLabel("Photo includes location")
+        .accessibilityHint("Shows how to remove it")
+        .popover(isPresented: $showingLocation) {
+            VStack(alignment: .leading, spacing: 10) {
+                Label("This photo includes where it was taken", systemImage: "location.fill")
+                    .font(.headline)
+                Text("Removing it clears the GPS location and place names saved in this photo in your library. The original file, and earlier copies kept for sync, aren’t changed.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Remove Location") {
+                    showingLocation = false
+                    guard let photo = heroPhoto else { return }
+                    Task { _ = try? await library.removeLocation(photoID: photo.id, assetID: photo.assetId) }
+                }
+                .buttonStyle(.borderedProminent)
+            }
+            .padding()
+            .frame(idealWidth: 320)
+            .presentationCompactAdaptation(.popover)
         }
     }
 }
@@ -153,6 +240,7 @@ struct RecipeView: View {
 
 private struct RecipeHeader: View {
     let detail: VaultRecipeDetailDto
+    @Environment(\.libraryActions) private var actions
     @State private var expanded = false
     @State private var truncated = false
 
@@ -173,12 +261,16 @@ private struct RecipeHeader: View {
                 story_(story)
             }
             if detail.recipe.inConflict {
-                Label(
-                    "This recipe has two versions. Choosing between them comes with editing.",
-                    systemImage: "square.on.square"
-                )
+                VStack(alignment: .leading, spacing: 8) {
+                    Label(
+                        "This recipe was edited in two places, so it has two versions.",
+                        systemImage: "square.on.square"
+                    )
+                    .foregroundStyle(.secondary)
+                    Button("Compare Versions…") { actions.compare(CompareRequest(recipeID: detail.recipe.id)) }
+                        .buttonStyle(.bordered)
+                }
                 .font(.footnote)
-                .foregroundStyle(.secondary)
                 .padding(10)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 10, style: .continuous))

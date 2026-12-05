@@ -38,6 +38,10 @@ final class LibraryModel: ObservableObject {
     /// Search results for `query`, best first; `nil` when not searching.
     @Published private(set) var results: [VaultRecipeSummaryDto]?
     @Published private(set) var importState: ImportState = .idle
+    /// Bumped after every write, so open screens reload.
+    @Published private(set) var changeToken = 0
+    /// Recently Deleted, newest first (loaded on demand).
+    @Published private(set) var deleted: [DeletedRecipeDto] = []
     @Published var selectedTag: String? {
         didSet { if oldValue != selectedTag, session != nil { reloadList(); runSearch() } }
     }
@@ -51,6 +55,7 @@ final class LibraryModel: ObservableObject {
     private var searchRequest = 0
     private var searchTask: Task<Void, Never>?
     private let images = NSCache<NSString, ImageBox>()
+    private var locationCache: [String: Bool] = [:]
 
     /// Bundled sample recipes (`SampleData/recipes`).
     private let samplesURL: URL?
@@ -71,6 +76,7 @@ final class LibraryModel: ObservableObject {
         session = LibrarySession(vault: vault)
         phase = .loading
         reloadAll()
+        purgeRemovedPhotos()
     }
 
     /// End the session (relock): invalidate it first so nothing late is
@@ -86,6 +92,7 @@ final class LibraryModel: ObservableObject {
         listRequest += 1
         searchRequest += 1
         images.removeAllObjects()
+        locationCache = [:]
         recipes = []
         tags = []
         results = nil
@@ -93,6 +100,8 @@ final class LibraryModel: ObservableObject {
         query = ""
         selectedTag = nil
         importState = .idle
+        deleted = []
+        changeToken += 1
         phase = .closed
     }
 
@@ -104,6 +113,9 @@ final class LibraryModel: ObservableObject {
         guard let session, session.isValid else { return nil }
         return session
     }
+
+    /// Whether `session` is the live one (for work that started in it).
+    func isLive(_ session: LibrarySession) -> Bool { isCurrent(session) }
 
     /// Whether `session` is still the live one.
     private func isCurrent(_ session: LibrarySession) -> Bool {
@@ -143,6 +155,8 @@ final class LibraryModel: ObservableObject {
     // MARK: - Loading
 
     func reloadAll() {
+        changeToken += 1
+        track { [weak self] _ in await self?.loadDeleted() }
         listRequest += 1
         let request = listRequest
         let tag = selectedTag
@@ -211,6 +225,109 @@ final class LibraryModel: ObservableObject {
 
     func schedule(_ id: String, serveAt: String) async throws -> ScheduledTimelineDto? {
         try await perform { vault, _ in try vault.scheduleTimeline(id: id, serveAt: serveAt) }
+    }
+
+    // MARK: - Editing and Recently Deleted
+
+    /// Move a recipe and its photos to Recently Deleted.
+    func delete(_ id: String) async throws {
+        _ = try await perform { vault, session in
+            try session.admit { try vault.deleteRecipe(id: id) }
+        }
+        reloadAll()
+        await loadDeleted()
+    }
+
+    /// Restore a recipe and the photos its delete removed, in one change;
+    /// with `inSteps`, the text first and then each photo (for a recipe too
+    /// large to come back in one change).
+    func restore(_ id: String, inSteps: Bool = false) async throws -> RestoreOutcomeDto? {
+        // Every step belongs to the session it started in: a relock (and a
+        // new unlock) never continues an earlier restore.
+        guard let session = currentSession else { return nil }
+        guard inSteps else {
+            let outcome = try await perform(in: session) { vault, session in
+                try session.admit { try vault.restoreRecipeWithPhotos(id: id) }
+            }
+            reloadAll()
+            await loadDeleted()
+            return outcome ?? nil
+        }
+        let rev = try await perform(in: session) { vault, session in
+            try session.admit { try vault.restoreRecipeText(id: id) }
+        }
+        guard let rev = rev ?? nil, isLive(session) else { return nil }
+        let restored = try await restorePhotos(id, in: session)
+        guard isLive(session) else { return nil }
+        reloadAll()
+        await loadDeleted()
+        let left = try? await perform(in: session) { vault, _ in try vault.restorablePhotos(id: id) }
+        return RestoreOutcomeDto(rev: rev, photosRestored: restored, photosMissing: (left ?? nil)?.missing ?? 0)
+    }
+
+    /// Bring back the photos a recipe's delete removed, one change at a time,
+    /// within `session` (the current one when nil), stopping if it ends; what's
+    /// left can be restored later.
+    func restorePhotos(_ id: String, in session: LibrarySession? = nil) async throws -> UInt32 {
+        guard let session = session ?? currentSession else { return 0 }
+        var total: UInt32 = 0
+        while isLive(session) {
+            let step = try await perform(in: session) { vault, session in
+                try session.admit { try vault.restoreRemovedPhotos(id: id, limit: 1) }
+            }
+            guard let restored = step ?? nil, restored > 0 else { break }
+            total += restored
+        }
+        if isLive(session) { reloadAll() }
+        return total
+    }
+
+    /// Photos a recipe's delete removed that could still come back.
+    func restorablePhotos(_ id: String) async -> RestorablePhotosDto? {
+        (try? await perform { vault, _ in try vault.restorablePhotos(id: id) }) ?? nil
+    }
+
+    func loadDeleted() async {
+        guard let list = try? await perform({ vault, _ in try vault.listDeletedRecipes() }) else { return }
+        deleted = list
+    }
+
+    /// Clear removed photos' bytes past their 30 days (bounded, off the main
+    /// thread). Nothing is cleared while a change still needs to upload them.
+    func purgeRemovedPhotos() {
+        track { [weak self] session in
+            _ = try? await self?.perform(in: session) { vault, session in
+                try session.admit { try vault.purgeRemovedPhotoBytes() }
+            }
+        }
+    }
+
+    /// Whether a photo version says where it was taken (`nil` if unknown,
+    /// for example while its bytes aren't on this device). Cached by version.
+    func photoHasLocation(_ photoID: String, assetID: String) async -> Bool? {
+        if let known = locationCache[assetID] { return known }
+        let found = try? await perform { vault, _ -> Bool? in
+            guard let photo = try vault.photoBytes(photoId: photoID), photo.assetId == assetID else { return nil }
+            return PhotoLocation.hasLocation(photo.bytes)
+        }
+        let value = found ?? nil
+        if let value, session != nil { locationCache[assetID] = value }
+        return value
+    }
+
+    /// Remove the location from a saved photo, if it still shows `assetID`.
+    func removeLocation(photoID: String, assetID: String) async throws -> Bool {
+        let done = try await perform { vault, session -> Bool in
+            guard let photo = try vault.photoBytes(photoId: photoID), photo.assetId == assetID,
+                  let clean = PhotoLocation.removingLocation(photo.bytes),
+                  let stored = FolderImportModel.storable(clean) else { return false }
+            let replaced = try session.admit {
+                try vault.replacePhotoIf(photoId: photoID, expectedAssetId: assetID, bytes: stored)
+            }
+            return (replaced ?? nil) != nil
+        }
+        reloadAll()
+        return done ?? false
     }
 
     // MARK: - Samples
