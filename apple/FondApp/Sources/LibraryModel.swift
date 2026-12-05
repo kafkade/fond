@@ -54,6 +54,8 @@ final class LibraryModel: ObservableObject {
 
     /// Bundled sample recipes (`SampleData/recipes`).
     private let samplesURL: URL?
+    /// Import from a folder of `.cook` files; reset on every relock.
+    private(set) lazy var folderImport = FolderImportModel(library: self)
 
     init(samplesURL: URL? = Bundle.main.url(forResource: "recipes", withExtension: nil)) {
         self.samplesURL = samplesURL
@@ -76,6 +78,7 @@ final class LibraryModel: ObservableObject {
     func detach() {
         session?.invalidate()
         session = nil
+        folderImport.lockDown()
         searchTask?.cancel()
         searchTask = nil
         tasks.values.forEach { $0.cancel() }
@@ -95,6 +98,12 @@ final class LibraryModel: ObservableObject {
 
     var isEmpty: Bool { phase == .ready && totalCount == 0 }
     var canImportSamples: Bool { samplesURL != nil && session != nil }
+
+    /// The live session, if unlocked.
+    var currentSession: LibrarySession? {
+        guard let session, session.isValid else { return nil }
+        return session
+    }
 
     /// Whether `session` is still the live one.
     private func isCurrent(_ session: LibrarySession) -> Bool {

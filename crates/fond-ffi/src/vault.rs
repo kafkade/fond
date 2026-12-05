@@ -12,8 +12,8 @@ use std::sync::Arc;
 use fond_core::scale::{ScaleFactor, ScaleOptions, scale_recipe_with};
 use fond_domain::Recipe;
 use fond_store::vault::{
-    ImportOutcome, PhotoInfo, ProjectedRecipe, RebuildReport, RecipeView, SaveOutcome, SourceKey,
-    TagCount, Thumbnail,
+    CookImportOutcome, CookImportStatus, ImportOutcome, MAX_IMPORT_TEXT_JSON_LEN, PhotoInfo,
+    ProjectedRecipe, RebuildReport, RecipeView, SaveOutcome, SourceKey, TagCount, Thumbnail,
 };
 use fond_store::{DB_KEY_LEN, DbKey, Vault};
 use fond_timeline::{build_timeline, schedule_backward};
@@ -202,6 +202,56 @@ pub struct VaultImportOutcomeDto {
     pub recipe_id: String,
     /// False when this exact file was imported before (nothing was written).
     pub created: bool,
+}
+
+/// A `.cook` file from a folder scan, for [`FondVault::classify_cook_files`].
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct CookFileProbeDto {
+    /// BLAKE3 of the bytes, lowercase hex.
+    pub digest: String,
+    pub slug: String,
+    pub text_json_len: u64,
+}
+
+/// Where a `.cook` file would land if imported now.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum CookFileStatusDto {
+    New,
+    /// Already imported and still in the library.
+    Imported {
+        recipe_id: String,
+    },
+    /// Imported before, then deleted; importing again won't bring it back.
+    ImportedThenDeleted {
+        recipe_id: String,
+    },
+    /// Same name as a recipe in the library (`recipe_id`) or as an earlier
+    /// file in this folder (`None`), with different text.
+    SameName {
+        recipe_id: Option<String>,
+    },
+    /// Too long to fit one vault change.
+    TooLarge,
+}
+
+/// Result of [`FondVault::import_cook_recipe`].
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum CookImportResultDto {
+    Created {
+        recipe_id: String,
+        photos: u32,
+    },
+    /// These bytes were imported before; nothing was written.
+    Existing {
+        recipe_id: String,
+    },
+    /// A recipe with this name exists and a copy wasn't allowed; nothing was
+    /// written.
+    SameName {
+        recipe_id: String,
+    },
+    /// The file no longer matches the preview; nothing was written.
+    ChangedSincePreview,
 }
 
 /// Result of rebuilding projections.
@@ -395,7 +445,7 @@ impl FondVault {
 
     /// Import a `.cook` file's exact bytes (valid UTF-8). The same bytes always
     /// map to the same recipe, so importing them again writes nothing. The slug
-    /// comes from the file name.
+    /// comes from the file name (else the title).
     pub fn import_cook_file(
         &self,
         file_name: String,
@@ -405,21 +455,112 @@ impl FondVault {
         let text = String::from_utf8(bytes).map_err(|_| FondError::InvalidArgument {
             message: "a .cook file must be valid UTF-8".into(),
         })?;
-        let stem = file_name.strip_suffix(".cook").unwrap_or(&file_name);
-        let slug: String = fond_domain::slugify(stem).chars().take(200).collect();
-        let slug = slug.trim_end_matches('-').to_string();
         self.handle.run(move |ctx| {
-            let slug = (!slug.is_empty()).then_some(slug.as_str());
-            Ok(match ctx.db.import_recipe(&key, &text, slug, None)? {
-                ImportOutcome::Created { recipe, .. } => VaultImportOutcomeDto {
-                    recipe_id: recipe.to_string(),
-                    created: true,
+            // Parses the text, so it runs under the owner thread's panic guard.
+            let slug = fond_import::cook_folder::import_slug(&file_name, &text);
+            Ok(
+                match ctx.db.import_recipe(&key, &text, Some(&slug), None)? {
+                    ImportOutcome::Created { recipe, .. } => VaultImportOutcomeDto {
+                        recipe_id: recipe.to_string(),
+                        created: true,
+                    },
+                    ImportOutcome::Existing { recipe, .. } => VaultImportOutcomeDto {
+                        recipe_id: recipe.to_string(),
+                        created: false,
+                    },
                 },
-                ImportOutcome::Existing { recipe, .. } => VaultImportOutcomeDto {
-                    recipe_id: recipe.to_string(),
-                    created: false,
+            )
+        })
+    }
+
+    /// Classify scanned `.cook` files, in folder order, for an import preview.
+    /// A file whose slug an earlier new file in the list already uses is a
+    /// `SameName` copy too, matching what the import will do.
+    pub fn classify_cook_files(
+        &self,
+        probes: Vec<CookFileProbeDto>,
+    ) -> Result<Vec<CookFileStatusDto>, FondError> {
+        let keys = probes
+            .iter()
+            .map(|p| SourceKey::cook_digest(&p.digest).map_err(FondError::from))
+            .collect::<Result<Vec<_>, _>>()?;
+        self.handle.run(move |ctx| {
+            let mut claimed = std::collections::HashSet::new();
+            let mut out = Vec::with_capacity(probes.len());
+            for (probe, key) in probes.iter().zip(&keys) {
+                if ctx.is_cancelled() {
+                    return Err(FondError::Cancelled);
+                }
+                let too_large = probe.text_json_len > MAX_IMPORT_TEXT_JSON_LEN as u64;
+                let status = match ctx.db.classify_cook_import(key, &probe.slug)? {
+                    CookImportStatus::Imported {
+                        recipe,
+                        visible: true,
+                    } => CookFileStatusDto::Imported {
+                        recipe_id: recipe.to_string(),
+                    },
+                    CookImportStatus::Imported {
+                        recipe,
+                        visible: false,
+                    } => CookFileStatusDto::ImportedThenDeleted {
+                        recipe_id: recipe.to_string(),
+                    },
+                    // Too long to import, whatever its name.
+                    _ if too_large => CookFileStatusDto::TooLarge,
+                    CookImportStatus::SameName { recipe } => CookFileStatusDto::SameName {
+                        recipe_id: Some(recipe.to_string()),
+                    },
+                    CookImportStatus::New if !claimed.insert(probe.slug.clone()) => {
+                        CookFileStatusDto::SameName { recipe_id: None }
+                    }
+                    CookImportStatus::New => CookFileStatusDto::New,
+                };
+                out.push(status);
+            }
+            Ok(out)
+        })
+    }
+
+    /// Import one previewed `.cook` file with its photos (cover first) as a
+    /// single change: all of it, or nothing. `expected_digest` is the digest
+    /// the preview showed; different bytes are refused. With
+    /// `allow_same_name` false, a recipe whose name is now taken is skipped.
+    pub fn import_cook_recipe(
+        &self,
+        file_name: String,
+        bytes: Vec<u8>,
+        photos: Vec<Vec<u8>>,
+        expected_digest: String,
+        allow_same_name: bool,
+    ) -> Result<CookImportResultDto, FondError> {
+        if fond_import::cook_folder::cook_digest(&bytes) != expected_digest {
+            return Ok(CookImportResultDto::ChangedSincePreview);
+        }
+        let key = SourceKey::cook_file(&bytes);
+        let text = String::from_utf8(bytes).map_err(|_| FondError::InvalidArgument {
+            message: "a .cook file must be valid UTF-8".into(),
+        })?;
+        self.handle.run(move |ctx| {
+            // Parses the text, so it runs under the owner thread's panic guard.
+            let slug = fond_import::cook_folder::import_slug(&file_name, &text);
+            let refs: Vec<&[u8]> = photos.iter().map(Vec::as_slice).collect();
+            Ok(
+                match ctx
+                    .db
+                    .import_cook_with_photos(&key, &text, &slug, &refs, allow_same_name)?
+                {
+                    CookImportOutcome::Created { recipe, photos } => CookImportResultDto::Created {
+                        recipe_id: recipe.to_string(),
+                        photos: photos as u32,
+                    },
+                    CookImportOutcome::Existing { recipe } => CookImportResultDto::Existing {
+                        recipe_id: recipe.to_string(),
+                    },
+                    CookImportOutcome::SameName { recipe } => CookImportResultDto::SameName {
+                        recipe_id: recipe.to_string(),
+                    },
                 },
-            })
+            )
         })
     }
 

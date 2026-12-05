@@ -52,7 +52,7 @@ pub struct Thumbnail {
     pub height: u32,
 }
 
-fn check_photo_size(bytes: &[u8]) -> Result<(), StoreError> {
+pub(crate) fn check_photo_size(bytes: &[u8]) -> Result<(), StoreError> {
     if bytes.is_empty() {
         return Err(invalid("a photo must not be empty"));
     }
@@ -111,6 +111,33 @@ fn deleted_write(deleted: bool) -> FieldWrite {
         json: Json::Bool(deleted),
         sql: SqlValue::Integer(i64::from(deleted)),
     }
+}
+
+/// Write a new photo of `recipe` at `pos` into `batch` (sizes already checked).
+pub(crate) fn attach_in(
+    batch: &mut Batch<'_>,
+    recipe: Uuid,
+    bytes: &[u8],
+    pos: i64,
+) -> Result<Uuid, StoreError> {
+    let (asset, reference) = insert_asset(batch, bytes)?;
+    let photo = Uuid::now_v7();
+    let fields = vec![
+        FieldWrite {
+            name: "recipe",
+            json: Json::str(uuid_text(recipe)),
+            sql: SqlValue::Text(uuid_text(recipe)),
+        },
+        asset_write(asset, reference),
+        FieldWrite {
+            name: "pos",
+            json: Json::Int(pos as u64),
+            sql: SqlValue::Integer(pos),
+        },
+        deleted_write(false),
+    ];
+    write_put(batch, EntityKind::Photo, photo, fields, Vec::new(), true)?;
+    Ok(photo)
 }
 
 /// `put {deleted: true}` for every live photo of `recipe` (part of a recipe
@@ -260,30 +287,7 @@ impl Vault {
         if next > 999 {
             return Err(invalid("a recipe can hold at most 1000 photos"));
         }
-        let (asset, reference) = insert_asset(&mut batch, bytes)?;
-        let photo = Uuid::now_v7();
-        let fields = vec![
-            FieldWrite {
-                name: "recipe",
-                json: Json::str(uuid_text(recipe)),
-                sql: SqlValue::Text(uuid_text(recipe)),
-            },
-            asset_write(asset, reference),
-            FieldWrite {
-                name: "pos",
-                json: Json::Int(next as u64),
-                sql: SqlValue::Integer(next),
-            },
-            deleted_write(false),
-        ];
-        write_put(
-            &mut batch,
-            EntityKind::Photo,
-            photo,
-            fields,
-            Vec::new(),
-            true,
-        )?;
+        let photo = attach_in(&mut batch, recipe, bytes, next)?;
         batch.commit()?;
         Ok(photo)
     }

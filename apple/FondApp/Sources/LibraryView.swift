@@ -42,6 +42,7 @@ struct LibraryView: View {
             #endif
         }
         .environment(\.scaleMemory, scaleMemory)
+        .modifier(FolderImportPresenter(model: library.folderImport))
         // A recipe that left the list (deleted, or filtered out) is deselected.
         .onChange(of: library.recipes) { _, recipes in
             if let id = selection, library.results == nil, !recipes.contains(where: { $0.id == id }) {
@@ -128,9 +129,10 @@ struct LibrarySidebar: View {
                 Button("Settings", systemImage: "gearshape") { showingSettings = true }
             }
         }
-        .sheet(isPresented: $showingSettings) {
+        .sheet(isPresented: $showingSettings, onDismiss: library.folderImport.presentPendingPicker) {
             SettingsView()
                 .environmentObject(vault)
+                .environmentObject(library)
         }
         #endif
     }
@@ -173,6 +175,10 @@ struct RecipeList: View {
             #endif
             ToolbarItem {
                 Menu("More", systemImage: "ellipsis.circle") {
+                    Button("Import Cooklang Folder…", systemImage: "folder.badge.plus") {
+                        library.folderImport.choose()
+                    }
+                    .disabled(library.phase != .ready)
                     Button("Add Sample Recipes", systemImage: "square.and.arrow.down") {
                         library.importSamples()
                     }
@@ -187,9 +193,10 @@ struct RecipeList: View {
             }
         }
         #if os(iOS)
-        .sheet(isPresented: $showingSettings) {
+        .sheet(isPresented: $showingSettings, onDismiss: library.folderImport.presentPendingPicker) {
             SettingsView()
                 .environmentObject(vault)
+                .environmentObject(library)
         }
         #endif
     }
@@ -308,18 +315,19 @@ private struct EmptyLibrary: View {
         ContentUnavailableView {
             Label("Your library is empty", systemImage: "book.closed")
         } description: {
-            VStack(spacing: 8) {
-                Text("Add a few sample recipes to try browsing, scaling, and cook mode.")
-                Text("Bringing in your own recipes from your fond folder and other apps comes in a later update.")
-                    .foregroundStyle(.secondary)
-            }
+            Text("Import a folder of Cooklang recipes, such as your fond folder, or add a few samples to try browsing, scaling, and cook mode.")
         } actions: {
             if case .failed(let message) = library.importState {
                 Text(message).font(.footnote).foregroundStyle(.red)
             }
-            Button("Add Sample Recipes") { library.importSamples() }
-                .buttonStyle(.borderedProminent)
-                .disabled(!library.canImportSamples)
+            // Stacked, so both fit the narrow list column on Mac.
+            VStack(spacing: 12) {
+                Button("Import Cooklang Folder…") { library.folderImport.choose() }
+                    .buttonStyle(.borderedProminent)
+                Button("Add Sample Recipes") { library.importSamples() }
+                    .buttonStyle(.bordered)
+                    .disabled(!library.canImportSamples)
+            }
         }
     }
 }

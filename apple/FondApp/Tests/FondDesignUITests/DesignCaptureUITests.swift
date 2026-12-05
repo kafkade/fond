@@ -25,6 +25,9 @@ final class DesignCaptureUITests: XCTestCase {
         Shot(name: "mac-recipe-scaled-light", scene: "scaled", dark: false, size: "1280x820", waitFor: "Ingredients"),
         Shot(name: "mac-recipe-rule-light", scene: "rule", dark: false, size: "1280x820", waitFor: "Adjusted by a rule"),
         Shot(name: "mac-empty", scene: "empty", dark: false, size: "1100x700", waitFor: "Add Sample Recipes"),
+        Shot(name: "mac-import-preview-light", scene: "importPreview", dark: false, size: "1100x720", waitFor: "To import"),
+        Shot(name: "mac-import-preview-dark", scene: "importPreview", dark: true, size: "1100x720", waitFor: "To import"),
+        Shot(name: "mac-import-result-light", scene: "importResult", dark: false, size: "1100x720", waitFor: "Done"),
     ]
 
     @MainActor

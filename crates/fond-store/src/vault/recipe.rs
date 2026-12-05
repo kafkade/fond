@@ -76,6 +76,40 @@ pub enum ImportOutcome {
     Existing { recipe: Uuid, source: Uuid },
 }
 
+/// Where an import of a `.cook` file would land ([`Vault::classify_cook_import`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CookImportStatus {
+    /// Not imported before, and no visible recipe uses its slug.
+    New,
+    /// These exact bytes were imported before. `visible` is false when that
+    /// recipe has since been deleted (importing again won't bring it back).
+    Imported { recipe: Uuid, visible: bool },
+    /// Not imported before, but a visible recipe already uses its slug.
+    SameName { recipe: Uuid },
+}
+
+/// Result of [`Vault::import_cook_with_photos`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CookImportOutcome {
+    /// The recipe, its source, and `photos` photos were written.
+    Created { recipe: Uuid, photos: usize },
+    /// These bytes were imported before; nothing was written.
+    Existing { recipe: Uuid },
+    /// A visible recipe uses this slug and a second copy wasn't allowed;
+    /// nothing was written.
+    SameName { recipe: Uuid },
+}
+
+/// Most photos one `.cook` import attaches.
+pub const MAX_IMPORT_PHOTOS: usize = 8;
+/// Most photo bytes one `.cook` import attaches, so the change stays quick.
+pub const MAX_IMPORT_PHOTO_BYTES: usize = 24 * 1024 * 1024;
+/// Longest recipe text (as a JSON string) an import can carry: the batch
+/// body limit less its own reserve and room for the recipe's other ops and
+/// photo references. Longer text is refused before anything is written.
+pub const MAX_IMPORT_TEXT_JSON_LEN: usize =
+    super::ops::MAX_BATCH_BODY - super::ops::BATCH_OVERHEAD_RESERVE - 16 * 1024;
+
 /// An import provenance row.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SourceInfo {
@@ -343,6 +377,79 @@ fn write_slug_op(batch: &mut Batch<'_>, id: Uuid, slug: &str) -> Result<(), Stor
     Ok(())
 }
 
+/// Write a new imported recipe and its source row into `batch`; returns the
+/// recipe's ID.
+fn import_in(
+    batch: &mut Batch<'_>,
+    source: &SourceKey,
+    text: &str,
+    slug: &str,
+    label: Option<&str>,
+) -> Result<Uuid, StoreError> {
+    let recipe = source.recipe_id();
+    let source_id = source.source_id();
+    create_in(batch, recipe, slug, text)?;
+    let mut fields = vec![
+        FieldWrite {
+            name: "recipe",
+            json: Json::str(uuid_text(recipe)),
+            sql: SqlValue::Text(uuid_text(recipe)),
+        },
+        FieldWrite {
+            name: "namespace",
+            json: Json::str(source.namespace().as_str()),
+            sql: SqlValue::Text(source.namespace().as_str().into()),
+        },
+        FieldWrite {
+            name: "key",
+            json: Json::str(source.key()),
+            sql: SqlValue::Text(source.key().into()),
+        },
+        FieldWrite {
+            name: "imported",
+            json: Json::str(batch.now_text()),
+            sql: SqlValue::Text(batch.now_text()),
+        },
+        FieldWrite {
+            name: "deleted",
+            json: Json::Bool(false),
+            sql: SqlValue::Integer(0),
+        },
+    ];
+    if let Some(label) = label {
+        fields.push(FieldWrite {
+            name: "label",
+            json: Json::str(label),
+            sql: SqlValue::Text(label.into()),
+        });
+    }
+    write_put(
+        batch,
+        EntityKind::Source,
+        source_id,
+        fields,
+        Vec::new(),
+        true,
+    )?;
+    Ok(recipe)
+}
+
+/// A visible recipe whose authored slug is `slug` (oldest first).
+fn visible_with_slug(conn: &Connection, slug: &str) -> Result<Option<Uuid>, StoreError> {
+    let ids: Vec<String> = conn
+        .prepare("SELECT id FROM recipes WHERE slug = ?1 ORDER BY id")?
+        .query_map([slug], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    for id in ids {
+        if let Some(id) = parse_uuid(&id)
+            && is_visible(conn, id)?
+        {
+            return Ok(Some(id));
+        }
+    }
+    Ok(None)
+}
+
 impl Vault {
     /// Create a recipe from Cooklang text, stored byte for byte. `slug`
     /// defaults to the title's slug. Returns the new recipe's UUIDv7.
@@ -372,6 +479,26 @@ impl Vault {
         slug: Option<&str>,
         label: Option<&str>,
     ) -> Result<ImportOutcome, StoreError> {
+        if let Some(existing) = self.imported(source)? {
+            return Ok(existing);
+        }
+        let slug = match slug {
+            Some(s) => s.to_string(),
+            None => default_slug(text),
+        };
+        validate_slug(&slug)?;
+        let mut batch = Batch::begin(self)?;
+        let recipe = import_in(&mut batch, source, text, &slug, label)?;
+        projection::reproject(&batch.tx, recipe)?;
+        batch.commit()?;
+        Ok(ImportOutcome::Created {
+            recipe,
+            source: source.source_id(),
+        })
+    }
+
+    /// The earlier import of `source`, if any (on any device once synced).
+    fn imported(&self, source: &SourceKey) -> Result<Option<ImportOutcome>, StoreError> {
         let recipe = source.recipe_id();
         let source_id = source.source_id();
         let found: Option<String> = self
@@ -384,72 +511,84 @@ impl Vault {
             .optional()?;
         if let Some(existing) = found {
             let recipe = parse_uuid(&existing).unwrap_or(recipe);
-            return Ok(ImportOutcome::Existing {
+            return Ok(Some(ImportOutcome::Existing {
                 recipe,
                 source: source_id,
-            });
+            }));
         }
         if recipe_exists(self.conn(), recipe)? {
-            return Ok(ImportOutcome::Existing {
+            return Ok(Some(ImportOutcome::Existing {
                 recipe,
                 source: source_id,
-            });
+            }));
         }
-        let slug = match slug {
-            Some(s) => s.to_string(),
-            None => default_slug(text),
-        };
-        validate_slug(&slug)?;
+        Ok(None)
+    }
 
-        let mut batch = Batch::begin(self)?;
-        create_in(&mut batch, recipe, &slug, text)?;
-        let mut fields = vec![
-            FieldWrite {
-                name: "recipe",
-                json: Json::str(uuid_text(recipe)),
-                sql: SqlValue::Text(uuid_text(recipe)),
-            },
-            FieldWrite {
-                name: "namespace",
-                json: Json::str(source.namespace().as_str()),
-                sql: SqlValue::Text(source.namespace().as_str().into()),
-            },
-            FieldWrite {
-                name: "key",
-                json: Json::str(source.key()),
-                sql: SqlValue::Text(source.key().into()),
-            },
-            FieldWrite {
-                name: "imported",
-                json: Json::str(batch.now_text()),
-                sql: SqlValue::Text(batch.now_text()),
-            },
-            FieldWrite {
-                name: "deleted",
-                json: Json::Bool(false),
-                sql: SqlValue::Integer(0),
-            },
-        ];
-        if let Some(label) = label {
-            fields.push(FieldWrite {
-                name: "label",
-                json: Json::str(label),
-                sql: SqlValue::Text(label.into()),
+    /// Where an import of a `.cook` file would land, for a preview: imported
+    /// before (and whether that recipe is still visible), sharing its slug
+    /// with a visible recipe, or new.
+    pub fn classify_cook_import(
+        &self,
+        source: &SourceKey,
+        slug: &str,
+    ) -> Result<CookImportStatus, StoreError> {
+        if let Some(ImportOutcome::Existing { recipe, .. }) = self.imported(source)? {
+            let visible = is_visible(self.conn(), recipe)?;
+            return Ok(CookImportStatus::Imported { recipe, visible });
+        }
+        Ok(match visible_with_slug(self.conn(), slug)? {
+            Some(recipe) => CookImportStatus::SameName { recipe },
+            None => CookImportStatus::New,
+        })
+    }
+
+    /// Import a `.cook` file and its photos in one change: either the recipe,
+    /// its source, and every photo are written, or nothing is. An earlier
+    /// import of the same bytes writes nothing (photos included). When
+    /// `allow_same_name` is false and a visible recipe already uses `slug`,
+    /// nothing is written either, so a preview that said "new" can't quietly
+    /// add a second copy.
+    pub fn import_cook_with_photos(
+        &self,
+        source: &SourceKey,
+        text: &str,
+        slug: &str,
+        photos: &[&[u8]],
+        allow_same_name: bool,
+    ) -> Result<CookImportOutcome, StoreError> {
+        validate_slug(slug)?;
+        if photos.len() > MAX_IMPORT_PHOTOS {
+            return Err(invalid(format!(
+                "an import can attach at most {MAX_IMPORT_PHOTOS} photos"
+            )));
+        }
+        let total: usize = photos.iter().map(|p| p.len()).sum();
+        if total > MAX_IMPORT_PHOTO_BYTES {
+            return Err(StoreError::TooLarge {
+                what: "these photos".into(),
+                limit: MAX_IMPORT_PHOTO_BYTES as u64,
             });
         }
-        write_put(
-            &mut batch,
-            EntityKind::Source,
-            source_id,
-            fields,
-            Vec::new(),
-            true,
-        )?;
+        for photo in photos {
+            super::photo::check_photo_size(photo)?;
+        }
+        if let Some(ImportOutcome::Existing { recipe, .. }) = self.imported(source)? {
+            return Ok(CookImportOutcome::Existing { recipe });
+        }
+        let mut batch = Batch::begin(self)?;
+        if !allow_same_name && let Some(recipe) = visible_with_slug(&batch.tx, slug)? {
+            return Ok(CookImportOutcome::SameName { recipe });
+        }
+        let recipe = import_in(&mut batch, source, text, slug, None)?;
+        for (pos, bytes) in photos.iter().enumerate() {
+            super::photo::attach_in(&mut batch, recipe, bytes, pos as i64)?;
+        }
         projection::reproject(&batch.tx, recipe)?;
         batch.commit()?;
-        Ok(ImportOutcome::Created {
+        Ok(CookImportOutcome::Created {
             recipe,
-            source: source_id,
+            photos: photos.len(),
         })
     }
 

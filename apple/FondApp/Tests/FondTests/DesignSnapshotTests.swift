@@ -101,8 +101,8 @@ final class DesignSnapshotTests: XCTestCase {
             ("iphone-filtered-dark", AnyView(screen(LibraryView())), .dark, .large),
         ])
         let only = env["FOND_SNAPSHOT_ONLY"].map { Set($0.split(separator: ",").map(String.init)) }
-        for (name, view, style, type) in shots where only?.contains(name) ?? true {
-            library.selectedTag = name.contains("filtered") ? "filipino" : nil
+        func shoot(_ name: String, _ view: AnyView, _ style: UIUserInterfaceStyle, _ type: DynamicTypeSize) async throws {
+            guard only?.contains(name) ?? true else { return }
             let host = UIHostingController(rootView: view.dynamicTypeSize(type))
             let scene = try XCTUnwrap(
                 UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
@@ -123,6 +123,44 @@ final class DesignSnapshotTests: XCTestCase {
             }
             window.isHidden = true
         }
+        for (name, view, style, type) in shots {
+            library.selectedTag = name.contains("filtered") ? "filipino" : nil
+            try await shoot(name, view, style, type)
+        }
+        library.selectedTag = nil
+
+        // The folder import sheet, on the real model over a folder in the
+        // simulator's temp directory: preview, then the result.
+        let folder = try DesignFixture.importFolder(in: dir, photo: photos["chocolate-chip-cookies"])
+        let model = library.folderImport
+        model.picked(.success(folder))
+        try await DesignFixture.waitUntil { if case .preview = model.phase { true } else { false } }
+        func sheet() -> AnyView {
+            AnyView(screen(FolderImportView(model: model)))
+        }
+        try await shoot("\(device)-import-preview-light", sheet(), .light, .large)
+        try await shoot("\(device)-import-preview-dark", sheet(), .dark, .large)
+        try await shoot("\(device)-import-preview-ax", sheet(), .light, .accessibility2)
+        model.startImport()
+        try await DesignFixture.waitUntil { if case .finished = model.phase { true } else { false } }
+        try await shoot("\(device)-import-result-light", sheet(), .light, .large)
+        try await shoot("\(device)-import-result-dark", sheet(), .dark, .large)
+        model.lockDown()
+
+        // A fresh, empty library with its two ways in.
+        let emptyDir = dir.appendingPathComponent("empty", isDirectory: true)
+        try FileManager.default.createDirectory(at: emptyDir, withIntermediateDirectories: true)
+        let emptyVault = try FondVault.open(dataDir: emptyDir.path, key: Data(repeating: 2, count: 32))
+        defer { emptyVault.close() }
+        let emptyLibrary = LibraryModel()
+        emptyLibrary.attach(emptyVault)
+        try await DesignFixture.waitUntil { emptyLibrary.phase == .ready }
+        let empty = AnyView(LibraryView()
+            .environmentObject(emptyLibrary)
+            .environmentObject(session)
+            .environmentObject(VaultController(directory: emptyDir)))
+        try await shoot("\(device)-empty-light", empty, .light, .large)
+        try await shoot("\(device)-empty-dark", empty, .dark, .large)
         #endif
     }
 }

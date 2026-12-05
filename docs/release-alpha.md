@@ -30,7 +30,7 @@ Requirement IDs below are stable; issues and tests reference them.
 | ID | Journey | Boundary |
 | --- | --- | --- |
 | J1 | First launch creates an encrypted vault and opens it with no account; relaunch and relock unlock with Face ID / Touch ID. | No Apple Account, server, or network required. |
-| J2 | Bring the existing library in: the CLI `~/fond` home and the current app's library, through a guided one-time migration. | Source never modified; staged and verified. |
+| J2 | Bring an existing library in: a folder of `.cook` files and photos, such as the CLI `~/fond` home, through a guided import with a preview. | Folder never modified; re-importing adds nothing twice. |
 | J3 | Browse, search, filter by tag, open a recipe with its photo, and scale it. | Existing search and scaling engines. |
 | J4 | Create and edit a recipe, attach photos. | Lossless Cooklang; untouched recipes export byte-identical. |
 | J5 | Cook: backward-scheduled timeline from a serve time, step-by-step cook mode, kitchen timers that keep running in the background. | One recipe at a time. |
@@ -45,7 +45,7 @@ Requirement IDs below are stable; issues and tests reference them.
 
 | Stage | Exit criteria |
 | --- | --- |
-| **M1 — local dogfood** | Signed build on both devices; vault with biometric unlock (R-01); migration of the owner's library (R-02); browse/search/view/scale (R-03); edit and photos (R-04, R-05); cook mode and timers (R-06); notes, ratings, cook log (R-07); offline backup, restore, and export (R-14); relaunch offline. |
+| **M1 — local dogfood** | Signed build on both devices; vault with biometric unlock (R-01); Cooklang folder import (R-02); browse/search/view/scale (R-03); edit and photos (R-04, R-05); cook mode and timers (R-06); notes, ratings, cook log (R-07); offline backup, restore, and export (R-14); relaunch offline. |
 | **Sync proof** (parallel with M1) | Protocol ADR and test vectors reviewed (N-12); one recipe plus one photo round-trips through CloudKit between two signed devices and recovers on a clean device, using synthetic data only. |
 | **M1.5 — household** | Pantry (R-11), grocery lists (R-12), meal planning (R-13); Paprika, URL, and capture importers (R-08 – R-10). Each ships with local delete, backup, restore, and export coverage and with op-model fixtures for sync (see the entity matrix); live sync of these entities is proven in M2. |
 | **M2 — sync** | Seed then bidirectional encrypted foreground sync of every synced entity on fixtures and on the owner's devices (R-15 – R-17, N-01); recovery on a fresh device (R-18). |
@@ -58,7 +58,7 @@ Requirement IDs below are stable; issues and tests reference them.
 | ID | Requirement | Acceptance criteria |
 | --- | --- | --- |
 | R-01 | Vault and unlock (J1) | A fresh install creates a SQLCipher vault keyed by a random device-local key in a non-synchronizable, biometric-access-controlled Keychain item, with no Apple Account or network. Launch and relock require Face ID / Touch ID (passcode fallback). Relock closes every database handle, cancels in-flight work, and clears keys. Cancel or failure leaves data inaccessible; there is never a plaintext fallback. |
-| R-02 | Library migration (J2) | A guided one-time import from the CLI home (`.cook` files, photos, overlay sidecars, and the live `fond.db` overlay, reconciled) and from the current app's sample or synced-folder library, on signed Mac and iPhone builds. Because the bundle ID changes, the new app cannot read the legacy app's private container: a final legacy build (or the CLI) exports the private library to Files before cutover, and the test uses an *edited* sample library, not only bundled samples. Legacy writers are quiesced or a consistent snapshot is read; the import is staged and verified (counts, bytes, relationships) before commit; stale, conflicting, orphaned, or unsupported records are reported, never silently dropped. The source is never modified. Cancel and failure are distinct from a fresh install, can be retried, and never open an empty library silently. The owner is told that old plaintext copies remain. |
+| R-02 | Cooklang folder import (J2) | Pick a folder on Mac or iPhone (a fond home with `recipes/` and `photos/`, or any folder of `.cook` files, subfolders included) and import its recipes with their photos (`image:` paths and same-name images beside the recipe). A preview groups the files as new, same name as a recipe already in the library (off by default), already imported (including imported and since deleted), and can't import, with a reason for each; nothing is dropped silently. Each recipe and its photos are one vault change keyed by the file's bytes, so stopping, relocking, or a failure keeps what finished, and importing again adds only the rest; files changed after the preview are skipped. Reads never follow links out of the folder, never fetch remote images, and never modify the folder; the owner is told its plaintext files remain. **No legacy migration:** the owner decided the earlier app and CLI data need no migration (2026-12-05), so overlay data (notes, ratings, cook logs, pantry, plans) and legacy containers are out of scope. |
 | R-03 | Browse, search, scale (J3) | List and detail views on iPhone and Mac; full-text search over title, ingredients, and tags; tag filter; recipe view with photo; linear and rule-based scaling (existing engines). Data survives relaunch. |
 | R-04 | Create and edit (J4) | Create, edit, and delete recipes; an unedited recipe re-emits byte-identical (fixtures cover comments, unknown metadata, line endings, whitespace); structured edits touch only intended spans; slugs can be renamed without breaking references. |
 | R-05 | Photos (J4) | Attach, replace, and remove photos stored as encrypted blobs in the vault, with a size bound; thumbnails are generated in memory or inside the vault; removing a photo removes it from sync and future backups. |
@@ -151,7 +151,7 @@ building as an unreleased **developer tool**.
 | `fond` CLI (incl. TUI, `fond serve`, voice cook, `fond share`) | **Developer tool** (OD-1): `publish = false`; no release artifacts; built and tested in a non-gating CI job (it compiles `fond-web` and `fond-voice` transitively without bringing them back into scope). Works only on its own file-based home; it cannot open the app's vault. |
 | `fond-web`, `fond-voice` | `publish = false`; a `DORMANT.md` note per crate; out of gating CI (only through the CLI job). |
 | `FondWatch`, `FondWatchWidget`, `apple/Shared` relay, `PhoneSessionRelay` | Removed from the generated project **and** from the app's startup binding; marked dormant. |
-| Plaintext folder mode in the app (synced folder, sample library seeding) | Removed from the app in #180: the library is read only from the vault, and an empty vault offers sample recipes. Existing folders and the CLI home come in through migration (R-02, #179). |
+| Plaintext folder mode in the app (synced folder, sample library seeding) | Removed from the app in #180: the library is read only from the vault, and an empty vault offers sample recipes. Existing folders and the CLI home's recipes come in through the Cooklang folder import (R-02, #179). |
 | `release.yml` (CLI binaries, crates.io publishing) | Moved to `.github/dormant-workflows/` (#174), so no tag or dispatch can run it; publishing of library crates is suspended with it; the unused `CARGO_REGISTRY_TOKEN` secret is removed in coordination with IaC. |
 | Active crates (`fond-core`, `fond-domain`, `fond-store`, `fond-import`, `fond-scrape`, `fond-timeline`, `fond-ffi`, and any new sync crate) | Gated explicitly in CI as the active package set (not `--workspace`). |
 | Required status checks | The required context **`CI`** stays stable; child jobs (including the Apple build, once stable) aggregate into it. Changing a required context must be coordinated with `kafkade/github-infra` (`repos/fond/main.tf`, `required_status_checks`) or PRs block. |
@@ -172,7 +172,7 @@ building as an unreleased **developer tool**.
   - Apple Account and iCloud Keychain compromise exposes the synced library (OD-3).
   - CloudKit is eventually consistent with quotas; ops are idempotent by ID.
   - Recipe-text conflicts need a usable compare-and-resolve UI or they become noise.
-  - Migration from two plaintext sources (CLI home, app folder) is the riskiest data step.
+  - Folder import reads untrusted plaintext folders; it pins the folder and never follows links out of it. Retrying never adds a missing photo to an already-imported recipe, and two devices importing the same folder before sync converge on one recipe but keep both photo sets.
   - Captured subscription content is the owner's personal copy; fond does not clear its legal use.
 
 ## Resolved decisions

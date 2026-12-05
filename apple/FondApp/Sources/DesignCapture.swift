@@ -13,7 +13,7 @@ import AppKit
 /// scheme's UI tests use it to grab real on-screen Mac windows.
 struct DesignCapture {
     enum Scene: String {
-        case split, empty, scaled, rule
+        case split, empty, scaled, rule, importPreview, importResult
     }
 
     let scene: Scene
@@ -42,7 +42,7 @@ struct DesignCapture {
         switch scene {
         case .scaled: ScalePreview(servings: 6, smart: true)
         case .rule: ScalePreview(servings: 6, smart: true, explainFirstRule: true)
-        case .split, .empty: nil
+        case .split, .empty, .importPreview, .importResult: nil
         }
     }
 }
@@ -113,6 +113,40 @@ enum DesignFixture {
         return adobo
     }
 
+    /// A fond home for the import captures: a sample's exact copy (already
+    /// imported), an edited sample under its name, new recipes (one with a
+    /// photo), and a file that can't be imported.
+    static func importFolder(in dir: URL, photo: Data?) throws -> URL {
+        let root = dir.appendingPathComponent("Recipes from fond", isDirectory: true)
+        let recipes = root.appendingPathComponent("recipes", isDirectory: true)
+        let fm = FileManager.default
+        try fm.createDirectory(at: recipes.appendingPathComponent("weeknight"), withIntermediateDirectories: true)
+        try fm.createDirectory(at: root.appendingPathComponent("photos/a1"), withIntermediateDirectories: true)
+        if let samples = Bundle.main.url(forResource: "recipes", withExtension: nil) {
+            let adobo = samples.appendingPathComponent("chicken-adobo.cook")
+            try fm.copyItem(at: adobo, to: recipes.appendingPathComponent("chicken-adobo.cook"))
+            let eggs = try String(contentsOf: samples.appendingPathComponent("simple-eggs.cook"), encoding: .utf8)
+            try (eggs + "\nFinish with chives.\n").write(
+                to: recipes.appendingPathComponent("simple-eggs.cook"), atomically: true, encoding: .utf8)
+        }
+        let image = photo ?? Data()
+        let pancakes = image.isEmpty ? "" : "image: photos/a1/pancakes.jpg\n"
+        if !image.isEmpty {
+            try image.write(to: root.appendingPathComponent("photos/a1/pancakes.jpg"))
+        }
+        let files: [(String, String)] = [
+            ("buttermilk-pancakes.cook", "---\ntitle: Buttermilk Pancakes\n\(pancakes)---\nWhisk @flour{2%cups} with @buttermilk{2%cups}.\n"),
+            ("weeknight/garlic-noodles.cook", "---\ntitle: Garlic Noodles\n---\nToss @noodles{200%g} with @garlic{6%cloves}.\n"),
+            ("weeknight/tomato-soup.cook", "---\ntitle: Roasted Tomato Soup\n---\nRoast @tomatoes{1%kg}.\n"),
+            ("lemon-bars.cook", "---\ntitle: Lemon Bars\nimage: https://example.com/lemon.jpg\n---\nBake @butter{200%g}.\n"),
+        ]
+        for (path, text) in files {
+            try text.write(to: recipes.appendingPathComponent(path), atomically: true, encoding: .utf8)
+        }
+        try Data([0xFF, 0xFE, 0x00]).write(to: recipes.appendingPathComponent("scan.cook"))
+        return root
+    }
+
     static func waitUntil(_ condition: () -> Bool) async throws {
         let deadline = Date().addingTimeInterval(15)
         while !condition() {
@@ -170,6 +204,18 @@ struct DesignCaptureRoot: View {
             }
             #endif
             controller = VaultController(directory: dir)
+            if capture.scene == .importPreview || capture.scene == .importResult {
+                // A folder inside the app's own temp directory (the sandbox
+                // allows it); the sheet opens over the library.
+                let folder = try DesignFixture.importFolder(in: dir, photo: capture.photos["chocolate-chip-cookies"])
+                let model = library.folderImport
+                model.picked(.success(folder))
+                try await DesignFixture.waitUntil { if case .preview = model.phase { true } else { false } }
+                if capture.scene == .importResult {
+                    model.startImport()
+                    try await DesignFixture.waitUntil { if case .finished = model.phase { true } else { false } }
+                }
+            }
         } catch {
             library.detach()
             opened?.close()

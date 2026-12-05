@@ -464,6 +464,121 @@ fn import_is_idempotent_and_ids_converge_across_devices() {
     );
 }
 
+#[test]
+fn a_cook_import_writes_the_recipe_and_its_photos_in_one_change_once() {
+    let v = vault();
+    let key = SourceKey::cook_file(ADOBO.as_bytes());
+    assert_eq!(
+        SourceKey::cook_digest(&blake3::hash(ADOBO.as_bytes()).to_hex()).unwrap(),
+        key
+    );
+    assert!(SourceKey::cook_digest("ABC").is_err());
+    assert_eq!(
+        v.classify_cook_import(&key, "chicken-adobo").unwrap(),
+        CookImportStatus::New
+    );
+
+    let photos: [&[u8]; 2] = [b"cover", b"second"];
+    let CookImportOutcome::Created { recipe, photos: 2 } = v
+        .import_cook_with_photos(&key, ADOBO, "chicken-adobo", &photos, false)
+        .unwrap()
+    else {
+        panic!("first import creates");
+    };
+    let outbox = v.outbox().unwrap();
+    assert_eq!(outbox.len(), 1, "recipe, source, and photos are one change");
+    assert_eq!(
+        outbox[0].ops.iter().filter(|o| o.entity == "photo").count(),
+        2
+    );
+    let got: Vec<_> = v
+        .photos_for_recipe(recipe)
+        .unwrap()
+        .iter()
+        .map(|p| (p.pos, v.photo_bytes(p.id).unwrap().unwrap()))
+        .collect();
+    assert_eq!(got, [(0, b"cover".to_vec()), (1, b"second".to_vec())]);
+
+    // Again: nothing is written, photos included.
+    assert_eq!(
+        v.import_cook_with_photos(&key, ADOBO, "chicken-adobo", &photos, false)
+            .unwrap(),
+        CookImportOutcome::Existing { recipe }
+    );
+    assert_eq!(v.outbox().unwrap().len(), 1);
+    assert_eq!(count(&v, "photos"), 2);
+    assert_eq!(
+        v.classify_cook_import(&key, "chicken-adobo").unwrap(),
+        CookImportStatus::Imported {
+            recipe,
+            visible: true
+        }
+    );
+
+    // Different bytes, same slug: refused unless allowed, then a second recipe.
+    let edited = format!("{ADOBO}Serve with rice.\n");
+    let other = SourceKey::cook_file(edited.as_bytes());
+    assert_eq!(
+        v.classify_cook_import(&other, "chicken-adobo").unwrap(),
+        CookImportStatus::SameName { recipe }
+    );
+    assert_eq!(
+        v.import_cook_with_photos(&other, &edited, "chicken-adobo", &[], false)
+            .unwrap(),
+        CookImportOutcome::SameName { recipe }
+    );
+    assert_eq!(v.outbox().unwrap().len(), 1);
+    let CookImportOutcome::Created { recipe: copy, .. } = v
+        .import_cook_with_photos(&other, &edited, "chicken-adobo", &[], true)
+        .unwrap()
+    else {
+        panic!("allowed copy is created");
+    };
+    assert_ne!(copy, recipe);
+    assert_eq!(v.recipe(copy).unwrap().unwrap().text, edited);
+
+    // A deleted import is reported, and importing again doesn't revive it.
+    v.delete_recipe(recipe).unwrap();
+    assert_eq!(
+        v.classify_cook_import(&key, "chicken-adobo").unwrap(),
+        CookImportStatus::Imported {
+            recipe,
+            visible: false
+        }
+    );
+    assert_eq!(
+        v.import_cook_with_photos(&key, ADOBO, "chicken-adobo", &photos, false)
+            .unwrap(),
+        CookImportOutcome::Existing { recipe }
+    );
+    assert!(!v.recipe(recipe).unwrap().unwrap().visible);
+}
+
+#[test]
+fn a_cook_import_that_fails_late_writes_nothing() {
+    let v = vault();
+    let key = SourceKey::cook_file(b"Soup.\n");
+    // Each photo is under its own limit, but together they make the change
+    // too large: the recipe and the first photo roll back too.
+    let big = vec![7u8; MAX_PHOTO_BYTES];
+    let photos: Vec<&[u8]> = vec![&big, &big, &big];
+    assert!(matches!(
+        v.import_cook_with_photos(&key, "Soup.\n", "soup", &photos, false),
+        Err(StoreError::TooLarge { .. })
+    ));
+    let long = "a".repeat(MAX_IMPORT_TEXT_JSON_LEN + 64 * 1024);
+    let long_key = SourceKey::cook_file(long.as_bytes());
+    assert!(matches!(
+        v.import_cook_with_photos(&long_key, &long, "long", &[b"x"], false),
+        Err(StoreError::TooLarge { .. })
+    ));
+    assert_eq!(count(&v, "recipes"), 0);
+    assert_eq!(count(&v, "photos"), 0);
+    assert_eq!(count(&v, "photo_assets"), 0);
+    assert_eq!(count(&v, "sources"), 0);
+    assert!(v.outbox().unwrap().is_empty());
+}
+
 // ── generic put ─────────────────────────────────────────────────────
 
 #[test]
