@@ -78,6 +78,10 @@ use crate::crypto::{self, CryptoError, KeyMaterial, KeyMode};
 const MAGIC: &[u8; 8] = b"FONDBKP1";
 /// Archive format version.
 const VERSION: u8 = 1;
+/// Largest manifest a reader accepts.
+const MAX_MANIFEST_BYTES: usize = 8 << 20;
+/// Most files a reader accepts.
+const MAX_ENTRIES: usize = 50_000;
 /// Length of the cleartext outer header: magic(8) + version(1) + mode(1) + anchor(1).
 const HEADER_LEN: usize = MAGIC.len() + 3;
 
@@ -446,6 +450,14 @@ pub fn read_header(bytes: &[u8]) -> Result<BackupHeader, BackupError> {
     })
 }
 
+/// The KDF costs (m KiB, t, p) an encrypted archive's passphrase envelope
+/// asks for, read without deriving anything.
+pub fn encrypted_kdf_costs(bytes: &[u8]) -> Option<(u32, u32, u32)> {
+    bytes
+        .get(HEADER_LEN..)
+        .and_then(crypto::peek_blob_kdf_costs)
+}
+
 /// Verify an archive's authentication and every per-file hash, returning the
 /// manifest. Writes nothing. Fails closed on any mismatch or missing key.
 pub fn verify_archive(
@@ -496,6 +508,9 @@ fn parse_and_check(payload: &[u8]) -> Result<(BackupManifest, Vec<BackupFile>), 
     let manifest_end = 4usize
         .checked_add(manifest_len)
         .ok_or_else(|| BackupError::Malformed("manifest length overflow".into()))?;
+    if manifest_len > MAX_MANIFEST_BYTES {
+        return Err(BackupError::Malformed("manifest too large".into()));
+    }
     let manifest_bytes = payload
         .get(4..manifest_end)
         .ok_or_else(|| BackupError::Malformed("truncated payload (manifest)".into()))?;
@@ -506,6 +521,9 @@ fn parse_and_check(payload: &[u8]) -> Result<(BackupManifest, Vec<BackupFile>), 
 
     if manifest.version != VERSION {
         return Err(BackupError::UnsupportedVersion(manifest.version));
+    }
+    if manifest.entries.len() > MAX_ENTRIES {
+        return Err(BackupError::Malformed("too many files".into()));
     }
 
     // Reconstruct each file from the body and verify its content hash.

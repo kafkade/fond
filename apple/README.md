@@ -47,7 +47,8 @@ relocking closes everything.
 - **A vault this device can't open** (its key is missing, for example after restoring a device
   from a backup, since the key is device-only, or the key doesn't match) is never overwritten. The
   app explains this and offers **Set Aside and Start a New Library**, which moves the vault into
-  `Vault/set-aside-<timestamp>/` and never deletes it or its key.
+  `Vault/set-aside-<timestamp>/` and never deletes it or its key. Onboarding also offers **Restore
+  from a Backup**, since a new device recovers a library from an encrypted backup (or sync).
 - The app no longer opens the old plaintext library (the bundled sample folder or a chosen synced
   folder). Those files stay on disk untouched; the app forgets the old folder bookmark at launch.
   Recipes from a folder come in through **Import Cooklang Folder** (#179).
@@ -142,6 +143,34 @@ finished and how many steps it reached. Rows edit and delete from their context 
 a short Undo. Library rows show the rating and the last cook. Everything is the owner's (`user_id`), stored in the
 vault as one change each with its outbox row (`FondVault.recipe_journal`, `add_note`, `set_rating`, `log_cook`, …);
 a cook is logged under an ID chosen once, so saving it again never logs it twice.
+
+## Backup and export
+
+Settings ▸ **Backup and Export** (`BackupViews.swift`, R-14):
+
+- **Back Up Library** encrypts the whole library, history included, with a passphrase (at least 12 characters,
+  typed twice; fond can't recover it) into a `.fondbackup` file ([format](../docs/snapshot-format-v1.md)). Rust
+  writes the ciphertext into the app's temporary folder; the system file mover saves it where the owner chooses, and
+  the temporary copy is removed.
+- **Restore from Backup** and **Import fond Export** build a new library in `Vault/staging-<time>/` with its own
+  Keychain item (its `key-id` is written and synced before the item exists), restore or import into it, and show
+  what it holds. Nothing changes until **Replace Library**. The switch then closes everything, waits for every
+  handle to finish closing, and runs a crash-safe journal (`Vault/restore-switch.json`, `begin_vault_switch` in
+  `fond-ffi`) that moves the current library and its key ID into `Vault/set-aside-<time>/` and the staged one into
+  place. A crash at any point is finished at the next launch (`recover_vault_switch`) before anything opens; if it
+  can't be finished safely, nothing is deleted and the app says so. A staging folder left without a journal is
+  removed with its key at launch. A restored library starts with sync off and skips the sync choice. A restore needs
+  free space of about 2.5 × the backup's size.
+- **Export Library** warns that the export isn't encrypted, then writes `fond-export-<time>/` into the chosen folder
+  ([format](../docs/export-format-v1.md)): each recipe's exact bytes, other unresolved versions as separate files,
+  photos, `overlay.json`, and `manifest.json`.
+- **Import Older Backup** reads a `fond backup` archive (`FONDBKP1`) made by the command-line tool, plain or
+  passphrase-encrypted (up to 128 MiB), and adds its recipes and photos like a folder import: recipes already in the
+  library are left as they are, and notes or ratings from the tool aren't imported. Archives sealed with the tool's
+  keychain key can't be opened in the app.
+- Relock never waits on this work: it cancels it, refuses new calls on every handle at once
+  (`FondVault.invalidate`), and lets the handles finish closing in the background. A restore stopped by a relock
+  removes its staging folder and key.
 
 ## Editing
 

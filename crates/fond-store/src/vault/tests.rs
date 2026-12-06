@@ -5,6 +5,7 @@ use rusqlite::types::Value as SqlValue;
 use serde_json::Value;
 use uuid::Uuid;
 
+use super::ids::uuid_text;
 use super::*;
 
 const MARKER: &str = "FOND-VAULT-MARKER-5d1e";
@@ -2257,4 +2258,599 @@ fn a_rebuild_keeps_journal_rows_and_lists_show_them() {
     let row = &v.search("adobo", None).unwrap()[0];
     assert_eq!(row.rating, Some(4));
     assert_eq!(row.last_cooked.as_deref(), Some("2026-12-01T19:00:00Z"));
+}
+
+// ── Snapshots (#184) ─────────────────────────────────────────────
+
+const PASS: &str = "correct horse battery staple";
+
+/// Every authored row and photo byte, device-local state excluded.
+fn snapshot_fingerprint(v: &Vault) -> String {
+    let conn = v.conn();
+    let mut hasher = blake3::Hasher::new();
+    for table in [
+        "users",
+        "recipes",
+        "recipe_revisions",
+        "recipe_revision_parents",
+        "recipe_deletes",
+        "recipe_delete_covers",
+        "photo_assets",
+        "photo_asset_bytes",
+        "photos",
+        "sources",
+        "notes",
+        "ratings",
+        "cook_logs",
+        "diets",
+        "pantry_items",
+        "grocery_lists",
+        "grocery_items",
+        "meal_plans",
+        "meal_entries",
+        "outbox",
+        "ops",
+    ] {
+        hasher.update(table.as_bytes());
+        let mut stmt = conn
+            .prepare(&format!("SELECT * FROM \"{table}\" ORDER BY 1, 2"))
+            .unwrap();
+        let n = stmt.column_count();
+        let mut rows = stmt.query([]).unwrap();
+        while let Some(row) = rows.next().unwrap() {
+            for i in 0..n {
+                let v: SqlValue = row.get(i).unwrap();
+                hasher.update(format!("{v:?}|").as_bytes());
+            }
+        }
+    }
+    hasher.finalize().to_hex().to_string()
+}
+
+/// A library with history: conflicts, a delete with a cascade-removed and a
+/// manually removed photo, provenance, journal rows with tombstones, and
+/// kitchen rows.
+fn library_with_history() -> (Vault, Uuid, Uuid) {
+    let (v, now) = vault_at(1_800_000_000_000);
+    let adobo = v.create_recipe(ADOBO, Some("adobo")).unwrap();
+    let base = v.recipe(adobo).unwrap().unwrap().displayed_rev;
+    v.save_recipe_text(adobo, base, "mine\n").unwrap();
+    now.store(1_800_000_001_000, Ordering::SeqCst);
+    v.save_recipe_text(adobo, base, "theirs\r\nno final newline")
+        .unwrap();
+    let imported = v
+        .import_recipe(
+            &SourceKey::cook_file(b"\xEF\xBB\xBFBOM text\n"),
+            "\u{feff}BOM text\n",
+            Some("bom"),
+            Some("A label"),
+        )
+        .unwrap();
+    let ImportOutcome::Created { recipe: soup, .. } = imported else {
+        panic!("created")
+    };
+    let kept = v.attach_photo(soup, &[1u8; 140_000]).unwrap();
+    let manual = v.attach_photo(soup, b"manual").unwrap();
+    v.remove_photo(manual).unwrap();
+    let _ = kept;
+    v.add_note(adobo, "note").unwrap();
+    let gone = v.add_note(adobo, "gone").unwrap();
+    v.delete_note(gone).unwrap();
+    v.set_rating(adobo, Some(4)).unwrap();
+    v.log_cook(
+        Uuid::now_v7(),
+        adobo,
+        &CookLogInput {
+            started: "2026-12-01T18:00:00Z".into(),
+            finished: "2026-12-01T19:00:00Z".into(),
+            steps_done: None,
+            steps_total: None,
+            notes: Some("good".into()),
+        },
+    )
+    .unwrap();
+    let list = v
+        .put(
+            EntityKind::GroceryList,
+            None,
+            &[("name", FieldValue::Text("Shop".into()))],
+            &[],
+        )
+        .unwrap();
+    v.put(
+        EntityKind::GroceryItem,
+        None,
+        &[
+            ("list", FieldValue::Text(list.to_string())),
+            ("name", FieldValue::Text("garlic".into())),
+            ("checked", FieldValue::Bool(false)),
+            ("recipe", FieldValue::Text(soup.to_string())),
+        ],
+        &[],
+    )
+    .unwrap();
+    v.delete_entity(EntityKind::GroceryList, list).unwrap();
+    // The soup is deleted with its live photo (a cascade removal).
+    v.delete_recipe(soup).unwrap();
+    (v, adobo, soup)
+}
+
+fn snapshot_of(v: &Vault) -> Vec<u8> {
+    let mut out = Vec::new();
+    v.write_snapshot(&mut out, PASS, "test", &|| false).unwrap();
+    out
+}
+
+#[test]
+fn a_snapshot_restores_every_authored_row_exactly() {
+    let (v, adobo, soup) = library_with_history();
+    let bytes = snapshot_of(&v);
+    assert_eq!(&bytes[..8], b"FONDSNP1");
+    // No plaintext anywhere in the file.
+    for marker in [&b"theirs"[..], b"Chicken Adobo", b"garlic", b"A label"] {
+        assert!(!bytes.windows(marker.len()).any(|w| w == marker));
+    }
+
+    let target = vault();
+    let summary = target
+        .restore_snapshot(&mut bytes.as_slice(), PASS, &|| false)
+        .unwrap();
+    assert_eq!(summary.count("recipes"), 2);
+    assert_eq!(snapshot_fingerprint(&target), snapshot_fingerprint(&v));
+    assert_eq!(projection_dump(&target), projection_dump(&v));
+    assert_eq!(target.owner().unwrap(), v.owner().unwrap());
+    assert_eq!(target.sync_opt_in().unwrap(), Some(false));
+    assert_eq!(target.hlc().unwrap(), v.hlc().unwrap());
+    // The restored library keeps working: the conflict, and a recipe restore
+    // that tells the cascade-removed photo from the manually removed one.
+    assert!(target.recipe(adobo).unwrap().unwrap().in_conflict);
+    let back = target.restore_recipe_with_photos(soup).unwrap();
+    assert_eq!((back.photos_restored, back.photos_missing), (1, 0));
+    assert_eq!(
+        target
+            .photos_for_recipe(soup)
+            .unwrap()
+            .iter()
+            .filter(|p| !p.deleted)
+            .count(),
+        1
+    );
+    // Writes after a restore move the clock forward.
+    target.add_note(adobo, "after").unwrap();
+}
+
+#[test]
+fn tampered_truncated_or_extended_snapshots_fail_and_write_nothing() {
+    let (v, _, _) = library_with_history();
+    let mut out = Vec::new();
+    let params = SnapshotParams {
+        header: SnapshotHeader {
+            m_kib: KDF_PROFILE.0,
+            t: KDF_PROFILE.1,
+            p: KDF_PROFILE.2,
+            salt: [7; 16],
+            stream_nonce: [9; 16],
+            chunk_size: 1 << 16,
+        },
+        created: "2026-12-05T00:00:00Z".into(),
+    };
+    v.write_snapshot_with(&mut out, PASS, "test", &params, &|| false)
+        .unwrap();
+    let good = out;
+    // Frame boundaries (offset of each chunk's length prefix).
+    let mut frames = Vec::new();
+    let mut pos = HEADER_LEN;
+    while pos < good.len() {
+        frames.push(pos);
+        let len = u32::from_le_bytes(good[pos..pos + 4].try_into().unwrap()) as usize;
+        pos += 4 + len;
+    }
+    assert_eq!(pos, good.len());
+    assert!(frames.len() >= 3, "several chunks");
+
+    let target = vault();
+    let fails = |bytes: &[u8], pass: &str| {
+        let r = target.restore_snapshot(&mut &bytes[..], pass, &|| false);
+        assert!(r.is_err(), "must fail closed");
+        assert_eq!(
+            snapshot_fingerprint(&target),
+            snapshot_fingerprint(&vault())
+        );
+    };
+    fails(&good, "the wrong passphrase!");
+    for i in [24usize, 41, 57, HEADER_LEN + 10, good.len() - 1] {
+        let mut b = good.clone();
+        b[i] ^= 1;
+        fails(&b, PASS);
+    }
+    for &f in &frames[1..] {
+        fails(&good[..f], PASS);
+    }
+    fails(&good[..good.len() - 3], PASS);
+    let mut extended = good.clone();
+    extended.extend_from_slice(&good[frames[1]..frames[2]]);
+    fails(&extended, PASS);
+    let mut trailing = good.clone();
+    trailing.push(0);
+    fails(&trailing, PASS);
+    // Swap two chunks.
+    let (a, b, c) = (frames[0], frames[1], frames[2]);
+    let mut swapped = good[..a].to_vec();
+    swapped.extend_from_slice(&good[b..c]);
+    swapped.extend_from_slice(&good[a..b]);
+    swapped.extend_from_slice(&good[c..]);
+    fails(&swapped, PASS);
+
+    // The untouched file still restores, with an NFC-equivalent passphrase.
+    let composed = "caf\u{e9} au lait pass";
+    let decomposed = "cafe\u{301} au lait pass";
+    let mut out = Vec::new();
+    v.write_snapshot(&mut out, composed, "test", &|| false)
+        .unwrap();
+    target
+        .restore_snapshot(&mut out.as_slice(), decomposed, &|| false)
+        .unwrap();
+}
+
+#[test]
+fn an_authenticated_but_inconsistent_snapshot_is_refused() {
+    use super::snapshot::{RECORD_KINDS, test_manifest, write_raw_snapshot};
+    let (manifest, row, _asset, end) = RECORD_KINDS;
+    let header = SnapshotHeader {
+        m_kib: KDF_PROFILE.0,
+        t: KDF_PROFILE.1,
+        p: KDF_PROFILE.2,
+        salt: [1; 16],
+        stream_nonce: [2; 16],
+        chunk_size: 1 << 16,
+    };
+    let note = serde_json::json!([
+        "notes",
+        [
+            Uuid::now_v7().to_string(),
+            "personal",
+            Uuid::now_v7().to_string(),
+            Uuid::now_v7().to_string(),
+            "orphan",
+            0,
+            "2026-12-01T00:00:00Z",
+            "2026-12-01T00:00:00Z"
+        ]
+    ]);
+    let mut rows = serde_json::Map::new();
+    for t in test_manifest(None)["tables"].as_object().unwrap().keys() {
+        rows.insert(t.clone(), serde_json::json!(u64::from(t == "notes")));
+    }
+    let records = vec![
+        (manifest, serde_json::to_vec(&test_manifest(None)).unwrap()),
+        (row, serde_json::to_vec(&note).unwrap()),
+        (
+            end,
+            serde_json::to_vec(&serde_json::json!({"rows": rows, "assets": 0, "asset_bytes": 0}))
+                .unwrap(),
+        ),
+    ];
+    let mut out = Vec::new();
+    write_raw_snapshot(&mut out, PASS, &header, &records).unwrap();
+    let target = vault();
+    assert!(
+        target
+            .restore_snapshot(&mut out.as_slice(), PASS, &|| false)
+            .is_err()
+    );
+    assert!(!target.is_populated().unwrap());
+}
+
+#[test]
+fn a_snapshot_whose_clocks_disagree_is_refused() {
+    for tamper in [
+        // A revision that would outrank later edits.
+        "UPDATE recipe_revisions SET hlc_w = hlc_w + 1000000",
+        // A draft whose clock isn't its row's.
+        "UPDATE ops SET hlc_c = hlc_c + 1 WHERE op = 'put'",
+        "UPDATE recipe_deletes SET hlc_c = hlc_c + 1",
+    ] {
+        let (v, _, _) = library_with_history();
+        v.conn().execute(tamper, []).unwrap();
+        let bytes = snapshot_of(&v);
+        let target = vault();
+        assert!(
+            target
+                .restore_snapshot(&mut bytes.as_slice(), PASS, &|| false)
+                .is_err(),
+            "{tamper}"
+        );
+        assert!(!target.is_populated().unwrap(), "{tamper}");
+    }
+}
+
+#[test]
+fn only_a_new_empty_library_takes_a_restore() {
+    let (v, _, _) = library_with_history();
+    let bytes = snapshot_of(&v);
+    let used = vault();
+    used.create_recipe("x\n", None).unwrap();
+    assert!(
+        used.restore_snapshot(&mut bytes.as_slice(), PASS, &|| false)
+            .is_err()
+    );
+    let mut short = Vec::new();
+    assert!(
+        v.write_snapshot(&mut short, "too short", "test", &|| false)
+            .is_err()
+    );
+    // An untouched library has no owner and still round-trips.
+    let empty = vault();
+    let mut out = Vec::new();
+    empty
+        .write_snapshot(&mut out, PASS, "test", &|| false)
+        .unwrap();
+    let target = vault();
+    target
+        .restore_snapshot(&mut out.as_slice(), PASS, &|| false)
+        .unwrap();
+    assert_eq!(target.owner().unwrap(), None);
+}
+
+#[test]
+fn the_reference_snapshot_of_an_empty_library_restores() {
+    let v: Value = serde_json::from_str(include_str!(
+        "../../../../test-vectors/snapshot-v1/vectors.json"
+    ))
+    .unwrap();
+    let case = v["streams"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["name"] == "empty-library")
+        .unwrap();
+    let hex = |s: &str| -> Vec<u8> {
+        (0..s.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
+            .collect()
+    };
+    let header = SnapshotHeader {
+        m_kib: KDF_PROFILE.0,
+        t: KDF_PROFILE.1,
+        p: KDF_PROFILE.2,
+        salt: hex(case["salt"].as_str().unwrap()).try_into().unwrap(),
+        stream_nonce: hex(case["stream_nonce"].as_str().unwrap())
+            .try_into()
+            .unwrap(),
+        chunk_size: case["chunk_size"].as_u64().unwrap() as u32,
+    };
+    let pass = case["passphrase"].as_str().unwrap();
+    let key = payload_key(&normalize_passphrase(pass).unwrap(), &header).unwrap();
+    let mut w = ChunkWriter::new(Vec::new(), &header, &key).unwrap();
+    w.write_all(&hex(case["payload"].as_str().unwrap()))
+        .unwrap();
+    let file = w.finish().unwrap();
+    let target = vault();
+    let summary = target
+        .restore_snapshot(&mut file.as_slice(), pass, &|| false)
+        .unwrap();
+    assert_eq!(summary.count("recipes"), 0);
+    assert_eq!(summary.created, "2026-12-05T00:00:00Z");
+}
+
+// ── Open export (#184) ───────────────────────────────────────────
+
+fn heads_and_texts(v: &Vault, id: Uuid) -> (Uuid, Vec<(Uuid, String)>) {
+    let view = v.recipe(id).unwrap().unwrap();
+    let texts = view
+        .heads
+        .iter()
+        .map(|h| (*h, v.revision_text(id, *h).unwrap().unwrap()))
+        .collect();
+    (view.displayed_rev, texts)
+}
+
+fn table_rows(v: &Vault, sql: &str) -> Vec<String> {
+    let mut stmt = v.conn().prepare(sql).unwrap();
+    let n = stmt.column_count();
+    stmt.query_map([], |r| {
+        Ok((0..n)
+            .map(|i| format!("{:?}", r.get::<_, SqlValue>(i).unwrap()))
+            .collect::<Vec<_>>()
+            .join("|"))
+    })
+    .unwrap()
+    .collect::<Result<_, _>>()
+    .unwrap()
+}
+
+#[test]
+fn an_open_export_imports_into_a_clean_vault_exactly() {
+    let (v, adobo, soup) = library_with_history();
+    let bom = v
+        .create_recipe(
+            "\u{feff}title: BOM\r\nCRLF lines\r\nno final newline",
+            Some("bom-crlf"),
+        )
+        .unwrap();
+    let photo = v.attach_photo(adobo, &[0xFF, 0xD8, 0xFF, 1, 2, 3]).unwrap();
+    // A photo whose image isn't on this device (a download pending).
+    let pending = v
+        .attach_photo(bom, &[0x89, b'P', b'N', b'G', 9, 9])
+        .unwrap();
+    v.conn()
+        .execute(
+            "DELETE FROM photo_asset_bytes WHERE asset = (SELECT asset FROM photos WHERE id = ?1)",
+            [uuid_text(pending)],
+        )
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let report = v.write_open_export(dir.path(), &|| false).unwrap();
+    assert_eq!(report.recipes, 2);
+    assert_eq!((report.photos, report.photos_missing), (1, 1));
+    assert_eq!(report.conflict_files, 1);
+    assert!(
+        report
+            .folder
+            .file_name()
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .starts_with("fond-export-")
+    );
+    assert!(!dir.path().read_dir().unwrap().any(|e| {
+        e.unwrap()
+            .file_name()
+            .to_string_lossy()
+            .ends_with(".incomplete")
+    }));
+    let displayed =
+        std::fs::read(report.folder.join(format!("recipes/bom-crlf-{bom}.cook"))).unwrap();
+    assert_eq!(
+        displayed,
+        "\u{feff}title: BOM\r\nCRLF lines\r\nno final newline".as_bytes()
+    );
+
+    let target = vault();
+    let imported = target
+        .import_open_export(&mut DirFiles(report.folder.clone()), &|| false)
+        .unwrap();
+    assert_eq!(imported.recipes, 2);
+    assert_eq!(imported.changed_files, 0);
+    // Bytes, IDs, and every head (in the same display order).
+    for id in [adobo, bom] {
+        assert_eq!(heads_and_texts(&target, id), heads_and_texts(&v, id));
+        assert_eq!(
+            target.recipe(id).unwrap().unwrap().in_conflict,
+            v.recipe(id).unwrap().unwrap().in_conflict
+        );
+    }
+    assert!(target.recipe(adobo).unwrap().unwrap().in_conflict);
+    assert_eq!(target.owner().unwrap(), v.owner().unwrap());
+    // Photo links and bytes.
+    let p = target.photo(photo).unwrap().unwrap();
+    assert_eq!(p.recipe, adobo);
+    assert_eq!(
+        target.photo_bytes(photo).unwrap().unwrap(),
+        [0xFF, 0xD8, 0xFF, 1, 2, 3]
+    );
+    // Journal and provenance rows (IDs, fields, timestamps).
+    for sql in [
+        "SELECT id, owner, recipe, body, created_at, updated_at FROM notes WHERE deleted = 0 ORDER BY id",
+        "SELECT id, owner, recipe, score FROM ratings WHERE deleted = 0 ORDER BY id",
+        "SELECT id, owner, recipe, started, finished, notes, created_at FROM cook_logs WHERE deleted = 0 ORDER BY id",
+        "SELECT id, name FROM users ORDER BY id",
+    ] {
+        assert_eq!(table_rows(&target, sql), table_rows(&v, sql), "{sql}");
+    }
+    // The hidden soup is a stub: the live grocery item still points at it,
+    // and its tombstoned list came along.
+    assert!(target.recipe(soup).unwrap().is_none());
+    assert_eq!(
+        table_rows(
+            &target,
+            "SELECT id, list, name, recipe FROM grocery_items ORDER BY id"
+        ),
+        table_rows(
+            &v,
+            "SELECT id, list, name, recipe FROM grocery_items ORDER BY id"
+        )
+    );
+    assert_eq!(
+        table_rows(&target, "SELECT id, deleted FROM grocery_lists ORDER BY id"),
+        table_rows(&v, "SELECT id, deleted FROM grocery_lists ORDER BY id")
+    );
+    assert_eq!(target.sync_opt_in().unwrap(), Some(false));
+    // The pending photo keeps its ID, link, and image length, still pending.
+    assert_eq!(imported.photos_missing, 1);
+    assert_eq!(target.photo(pending).unwrap().unwrap().recipe, bom);
+    assert_eq!(target.photo_bytes(pending).unwrap(), None);
+    let asset_of = |v: &Vault| {
+        table_rows(
+            v,
+            &format!(
+                "SELECT a.len, a.plain_hash FROM photos p JOIN photo_assets a ON a.id = p.asset WHERE p.id = '{}'",
+                uuid_text(pending)
+            ),
+        )
+    };
+    assert_eq!(asset_of(&target), asset_of(&v));
+    // A tombstoned parent was created live, then deleted (ADR-025).
+    let list = table_rows(&target, "SELECT id FROM grocery_lists WHERE deleted = 1");
+    assert_eq!(list.len(), 1);
+    let list_id = list[0]
+        .trim_start_matches("Text(\"")
+        .trim_end_matches("\")");
+    let deleted = table_rows(
+        &target,
+        &format!(
+            "SELECT json_extract(CAST(draft AS TEXT), '$.set.deleted') FROM ops \
+             WHERE eid = '{list_id}' ORDER BY hlc_w, hlc_c"
+        ),
+    );
+    assert_eq!(deleted, ["Integer(0)", "Integer(1)"]);
+
+    // The imported library backs up and restores, stub links and pending
+    // photo included.
+    let mut snap = Vec::new();
+    target
+        .write_snapshot(&mut snap, PASS, "test", &|| false)
+        .unwrap();
+    let again = vault();
+    again
+        .restore_snapshot(&mut snap.as_slice(), PASS, &|| false)
+        .unwrap();
+    assert_eq!(snapshot_fingerprint(&again), snapshot_fingerprint(&target));
+
+    // Only a clean vault takes an import.
+    assert!(
+        target
+            .import_open_export(&mut DirFiles(report.folder.clone()), &|| false)
+            .is_err()
+    );
+}
+
+#[test]
+fn an_export_with_only_its_owner_brings_the_owner_back() {
+    let v = vault();
+    let id = v.create_recipe("Toast.\n", Some("toast")).unwrap();
+    v.delete_recipe(id).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let report = v.write_open_export(dir.path(), &|| false).unwrap();
+    assert_eq!(report.recipes, 0);
+    let target = vault();
+    target
+        .import_open_export(&mut DirFiles(report.folder), &|| false)
+        .unwrap();
+    assert!(v.owner().unwrap().is_some());
+    assert_eq!(target.owner().unwrap(), v.owner().unwrap());
+    let users = "SELECT id, name, created_at, updated_at FROM users ORDER BY id";
+    assert_eq!(table_rows(&target, users), table_rows(&v, users));
+}
+
+#[test]
+fn an_edited_export_file_comes_back_as_a_new_version_and_a_changed_overlay_is_refused() {
+    let v = vault();
+    let id = v.create_recipe("Toast @bread{}.\n", Some("toast")).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let report = v.write_open_export(dir.path(), &|| false).unwrap();
+    let file = report.folder.join(format!("recipes/toast-{id}.cook"));
+    std::fs::write(&file, "Toast @bread{2%slices}.\n").unwrap();
+    let target = vault();
+    let imported = target
+        .import_open_export(&mut DirFiles(report.folder.clone()), &|| false)
+        .unwrap();
+    assert_eq!(imported.changed_files, 1);
+    let view = target.recipe(id).unwrap().unwrap();
+    assert_ne!(
+        view.displayed_rev,
+        v.recipe(id).unwrap().unwrap().displayed_rev
+    );
+    assert_eq!(view.text, "Toast @bread{2%slices}.\n");
+
+    let overlay = report.folder.join("overlay.json");
+    let mut bytes = std::fs::read(&overlay).unwrap();
+    bytes.push(b'\n');
+    std::fs::write(&overlay, bytes).unwrap();
+    assert!(
+        vault()
+            .import_open_export(&mut DirFiles(report.folder), &|| false)
+            .is_err()
+    );
 }

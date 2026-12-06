@@ -304,6 +304,52 @@ fn projection_only(ctx: AuthContext<'_>) -> Authorization {
     }
 }
 
+/// Recreate every projection inside the caller's open transaction, under the
+/// projection-only authorizer (a snapshot restore validates the projection
+/// before it commits).
+pub(crate) fn rebuild_projections_in(
+    conn: &Connection,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<RebuildReport, StoreError> {
+    let _guard = ProjectionGuard::install(conn)?;
+    rebuild_unguarded(conn, cancelled)
+}
+
+fn rebuild_unguarded(
+    conn: &Connection,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<RebuildReport, StoreError> {
+    let ids: Vec<String> = conn
+        .prepare("SELECT id FROM recipes ORDER BY id")?
+        .query_map([], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    conn.execute_batch(
+        "DELETE FROM proj_fts; DELETE FROM proj_tags; DELETE FROM proj_cookware; \
+         DELETE FROM proj_steps; DELETE FROM proj_ingredients; DELETE FROM proj_recipes;",
+    )?;
+    let mut report = RebuildReport {
+        projected: 0,
+        parse_errors: 0,
+    };
+    for id in ids {
+        if cancelled() {
+            return Err(StoreError::Cancelled);
+        }
+        let Some(uuid) = parse_uuid(&id) else {
+            continue;
+        };
+        if let Some(parse_error) = project_recipe(conn, uuid)? {
+            report.projected += 1;
+            report.parse_errors += usize::from(parse_error);
+        }
+    }
+    refresh_display_slugs(conn)?;
+    if cancelled() {
+        return Err(StoreError::Cancelled);
+    }
+    Ok(report)
+}
+
 impl Vault {
     /// Recreate every projection from authored rows in one transaction.
     ///
@@ -319,34 +365,7 @@ impl Vault {
         let tx = conn.unchecked_transaction()?;
         // The guard covers everything up to and including the commit.
         let guard = ProjectionGuard::install(conn)?;
-        let ids: Vec<String> = tx
-            .prepare("SELECT id FROM recipes ORDER BY id")?
-            .query_map([], |r| r.get(0))?
-            .collect::<Result<_, _>>()?;
-        tx.execute_batch(
-            "DELETE FROM proj_fts; DELETE FROM proj_tags; DELETE FROM proj_cookware; \
-             DELETE FROM proj_steps; DELETE FROM proj_ingredients; DELETE FROM proj_recipes;",
-        )?;
-        let mut report = RebuildReport {
-            projected: 0,
-            parse_errors: 0,
-        };
-        for id in ids {
-            if cancelled() {
-                return Err(StoreError::Cancelled);
-            }
-            let Some(uuid) = parse_uuid(&id) else {
-                continue;
-            };
-            if let Some(parse_error) = project_recipe(&tx, uuid)? {
-                report.projected += 1;
-                report.parse_errors += usize::from(parse_error);
-            }
-        }
-        refresh_display_slugs(&tx)?;
-        if cancelled() {
-            return Err(StoreError::Cancelled);
-        }
+        let report = rebuild_unguarded(&tx, cancelled)?;
         tx.commit()?;
         drop(guard);
         Ok(report)

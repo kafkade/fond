@@ -487,15 +487,16 @@ final class LibrarySession: @unchecked Sendable {
 
     var isValid: Bool { stateLock.withLock { valid } }
 
-    /// End the session, then wait for a write already admitted to finish.
+    /// End the session: no write starts after this returns. Never waits: a
+    /// write already admitted is stopped by the vault's cancellation and
+    /// finishes before the vault closes (the relock closes the vault in the
+    /// background, and a library switch waits for that).
     func invalidate() {
         stateLock.withLock { valid = false }
-        writeLock.withLock {}
     }
 
     /// Run a write only while the session is live: once `invalidate` returns,
-    /// no admitted write is still running and none starts. Returns `nil` when
-    /// the session has ended.
+    /// none starts. Returns `nil` when the session has ended.
     func admit<T>(_ write: () throws -> T) throws -> T? {
         try writeLock.withLock {
             guard isValid else { return nil }

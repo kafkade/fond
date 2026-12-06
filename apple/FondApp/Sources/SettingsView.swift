@@ -25,6 +25,7 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 librarySection
+                BackupSection()
                 photosSection
                 securitySection
                 iCloudSyncSection

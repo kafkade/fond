@@ -130,6 +130,9 @@ final class VaultControllerTests: XCTestCase {
         XCTAssertEqual(locked, 1)
         XCTAssertNil(c.vault)
         XCTAssertNil(c.syncOptIn)
+        // Refused at once, closed in the background.
+        XCTAssertThrowsError(try vault.countRecipes())
+        await c.drained()
         XCTAssertFalse(vault.isOpen())
         XCTAssertThrowsError(try vault.countRecipes()) { error in
             guard case FondError.Closed = error else { return XCTFail("\(error)") }
@@ -283,6 +286,7 @@ final class VaultControllerTests: XCTestCase {
         XCTAssertEqual(racing.state, .locked)
         XCTAssertNil(racing.vault)
         XCTAssertEqual(opened.all.count, 1)
+        await racing.drained()
         XCTAssertFalse(opened.all[0].isOpen(), "the late vault is closed")
     }
 
@@ -308,6 +312,297 @@ final class VaultControllerTests: XCTestCase {
         XCTAssertEqual(KeychainVaultKeyStore.map(errSecItemNotFound), .notFound)
         XCTAssertEqual(KeychainVaultKeyStore.map(errSecAuthFailed), .authenticationFailed)
         XCTAssertEqual(KeychainVaultKeyStore.map(errSecMissingEntitlement), .keychainUnavailable(errSecMissingEntitlement))
+    }
+
+    // MARK: - Restore and replace (#184)
+
+    private static let passphrase = "a long kitchen passphrase"
+
+    /// An encrypted backup of a separate library holding `titles`.
+    private func backup(of titles: [String]) throws -> URL {
+        let source = FileManager.default.temporaryDirectory
+            .appendingPathComponent("fond-source-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: source) }
+        let vault = try FondVault.open(dataDir: source.path, key: Data(repeating: 3, count: vaultKeyLength))
+        for title in titles {
+            _ = try vault.createRecipe(text: "---\ntitle: \(title)\n---\nCook @rice{1%cup}.\n", slug: nil)
+        }
+        let file = source.appendingPathComponent("library.fondbackup")
+        _ = try vault.writeSnapshot(path: file.path, passphrase: Self.passphrase, cancel: ScanCancel())
+        vault.close()
+        return file
+    }
+
+    private func entries(_ prefix: String) -> [URL] {
+        ((try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? [])
+            .filter { $0.lastPathComponent.hasPrefix(prefix) }
+    }
+
+    func testRestoringFromOnboardingSwitchesInTheBackupAndSkipsTheSyncChoice() async throws {
+        let file = try backup(of: ["Adobo", "Bread"])
+        let c = controller()
+        c.evaluate()
+        XCTAssertEqual(c.state, .onboarding)
+
+        let staged = try await c.prepareReplacement(from: .snapshot(file, passphrase: Self.passphrase))
+        guard case .snapshot(let summary) = staged.contents else { return XCTFail("\(staged)") }
+        XCTAssertEqual(summary.recipes, 2)
+        XCTAssertEqual(c.state, .onboarding, "nothing switches before the owner confirms")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: vaultFile.path))
+        XCTAssertEqual(entries("staging-").count, 1)
+
+        await c.replaceLibrary(with: staged)
+        XCTAssertEqual(c.state, .locked)
+        XCTAssertTrue(c.takeLaunchPrompt(), "the lock screen asks for Face ID")
+        XCTAssertEqual(keyID, staged.keyID)
+        XCTAssertTrue(entries("staging-").isEmpty)
+        XCTAssertTrue(entries("set-aside-").isEmpty, "nothing to set aside")
+
+        await c.unlock()
+        XCTAssertEqual(c.state, .unlocked)
+        XCTAssertEqual(try c.vault?.countRecipes(), 2)
+        XCTAssertEqual(c.syncOptIn, false, "a restored library isn't connected to sync")
+        XCTAssertFalse(c.needsSyncChoice)
+    }
+
+    func testReplacingSetsTheCurrentLibraryAsideWithItsKey() async throws {
+        let file = try backup(of: ["Adobo"])
+        let c = controller()
+        c.evaluate()
+        await c.createVault()
+        _ = try c.vault?.createRecipe(text: "---\ntitle: Mine\n---\nStir.\n", slug: nil)
+        let oldID = keyID
+        let oldKey = try XCTUnwrap(store.allKeys[oldID])
+
+        let staged = try await c.prepareReplacement(from: .snapshot(file, passphrase: Self.passphrase))
+        XCTAssertEqual(c.state, .unlocked)
+        XCTAssertEqual(try c.vault?.countRecipes(), 1, "the current library stays open until the switch")
+
+        var locks = 0
+        c.onLock = { locks += 1 }
+        await c.replaceLibrary(with: staged)
+        XCTAssertEqual(locks, 1)
+        XCTAssertEqual(c.state, .locked)
+        XCTAssertNil(c.vault)
+
+        let aside = try XCTUnwrap(entries("set-aside-").first)
+        let asideKey = try String(contentsOf: aside.appendingPathComponent("key-id"), encoding: .utf8)
+        XCTAssertEqual(asideKey.trimmingCharacters(in: .whitespacesAndNewlines), oldID)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: aside.appendingPathComponent("vault.db").path))
+        XCTAssertEqual(store.allKeys[oldID], oldKey, "the set-aside library keeps its key")
+        XCTAssertEqual(store.allKeys.count, 2)
+
+        await c.unlock()
+        XCTAssertEqual(try c.vault?.countRecipes(), 1)
+        let titles = try c.vault?.listRecipes(tag: nil).map(\.title)
+        XCTAssertEqual(titles, ["Adobo"])
+    }
+
+    func testAWrongPassphraseLeavesNoStagingAndNoKey() async throws {
+        let file = try backup(of: ["Adobo"])
+        let c = controller()
+        c.evaluate()
+        await c.createVault()
+        let keys = store.allKeys
+
+        do {
+            _ = try await c.prepareReplacement(from: .snapshot(file, passphrase: "not the right passphrase"))
+            XCTFail("a wrong passphrase must fail")
+        } catch {
+            XCTAssertFalse(VaultController.describe(error).isEmpty)
+        }
+        XCTAssertTrue(entries("staging-").isEmpty)
+        XCTAssertEqual(store.allKeys, keys)
+        XCTAssertNil(c.staged)
+        XCTAssertEqual(c.state, .unlocked)
+        XCTAssertEqual(try c.vault?.countRecipes(), 0)
+    }
+
+    func testRelockWhilePreparingStopsAndCleansUp() async throws {
+        let file = try backup(of: ["Adobo"])
+        let gate = DispatchSemaphore(value: 0)
+        let stalled = OpenedVaults()
+        let c = controller(opener: { dir, key in
+            let vault = try FondVault.open(dataDir: dir.path, key: key)
+            if dir.lastPathComponent.hasPrefix("staging-") {
+                stalled.append(vault)
+                gate.wait()
+            }
+            return vault
+        })
+        c.evaluate()
+        await c.createVault()
+        let keys = store.allKeys
+
+        let preparing = Task { try await c.prepareReplacement(from: .snapshot(file, passphrase: Self.passphrase)) }
+        while stalled.all.isEmpty { await Task.yield() }
+        c.lock()
+        XCTAssertEqual(c.state, .locked, "relock never waits for the staged work")
+        gate.signal()
+        do {
+            _ = try await preparing.value
+            XCTFail("a relock must stop the restore")
+        } catch {
+            XCTAssertEqual(error as? VaultController.ReplacementError, .cancelled)
+        }
+        await c.drained()
+        XCTAssertTrue(entries("staging-").isEmpty)
+        XCTAssertEqual(store.allKeys, keys)
+        XCTAssertFalse(stalled.all[0].isOpen())
+    }
+
+    func testCancellingAPreparedReplacementRemovesIt() async throws {
+        let file = try backup(of: ["Adobo"])
+        let c = controller()
+        c.evaluate()
+        let staged = try await c.prepareReplacement(from: .snapshot(file, passphrase: Self.passphrase))
+        XCTAssertNotNil(store.allKeys[staged.keyID])
+        await c.discardStaged(staged)
+        XCTAssertTrue(entries("staging-").isEmpty)
+        XCTAssertNil(store.allKeys[staged.keyID])
+        XCTAssertNil(c.staged)
+        await c.replaceLibrary(with: staged)
+        XCTAssertEqual(c.state, .onboarding, "a discarded library never switches in")
+    }
+
+    func testStagingLeftByACrashIsRemovedWithItsKeyAtLaunch() async throws {
+        _ = try await lockedVault()
+        let leftover = directory.appendingPathComponent("staging-20260101-000000-abcdef12", isDirectory: true)
+        try FileManager.default.createDirectory(at: leftover, withIntermediateDirectories: true)
+        let id = UUID().uuidString.lowercased()
+        try Data(id.utf8).write(to: leftover.appendingPathComponent("key-id"))
+        store.allKeys[id] = Data(repeating: 5, count: vaultKeyLength)
+        let liveKey = keyID
+
+        let relaunched = controller()
+        relaunched.evaluate()
+        XCTAssertEqual(relaunched.state, .locked)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: leftover.path))
+        XCTAssertNil(store.allKeys[id])
+        XCTAssertNotNil(store.allKeys[liveKey], "the library's own key is untouched")
+    }
+
+    func testASwitchWaitsForAnUnlockARelockLeftRunning() async throws {
+        let file = try backup(of: ["Adobo"])
+        _ = try await lockedVault()
+        let firstGate = DispatchSemaphore(value: 0)
+        let calls = OpenedVaults()
+        let counter = NSLock()
+        var count = 0
+        let c = controller(opener: { dir, key in
+            let n = counter.withLock { count += 1; return count }
+            if n == 1 { firstGate.wait() }
+            let vault = try FondVault.open(dataDir: dir.path, key: key)
+            calls.append(vault)
+            return vault
+        })
+        c.evaluate()
+        let first = Task { await c.unlock() }
+        while c.state != .unlocking { await Task.yield() }
+        c.lock()
+        await c.unlock()
+        XCTAssertEqual(c.state, .unlocked, "a second unlock succeeds while the first is stuck")
+
+        let staged = try await c.prepareReplacement(from: .snapshot(file, passphrase: Self.passphrase))
+        let replacing = Task { await c.replaceLibrary(with: staged) }
+        try await Task.sleep(for: .milliseconds(150))
+        XCTAssertEqual(c.state, .switching)
+        XCTAssertTrue(entries("set-aside-").isEmpty, "nothing moves while an open is settling")
+
+        firstGate.signal()
+        await first.value
+        await replacing.value
+        XCTAssertEqual(c.state, .locked)
+        XCTAssertEqual(keyID, staged.keyID)
+        XCTAssertEqual(entries("set-aside-").count, 1)
+        XCTAssertTrue(calls.all.allSatisfy { !$0.isOpen() }, "every handle closed before the switch")
+    }
+
+    func testAStaleCreateNeverReopensTheGateDuringASwitch() async throws {
+        let file = try backup(of: ["Adobo"])
+        let createGate = DispatchSemaphore(value: 0)
+        let counter = NSLock()
+        var count = 0
+        let c = controller(opener: { dir, key in
+            let vault = try FondVault.open(dataDir: dir.path, key: key)
+            // The first open (the creation) stalls after making the vault.
+            if counter.withLock({ count += 1; return count }) == 1 { createGate.wait() }
+            return vault
+        })
+        c.evaluate()
+        let creating = Task { await c.createVault() }
+        // The creation's vault is fully made (it stalls after opening).
+        while counter.withLock({ count }) < 1 { await Task.yield() }
+        c.lock()
+        XCTAssertEqual(c.state, .locked)
+        await c.unlock()
+        XCTAssertEqual(c.state, .unlocked)
+
+        let staged = try await c.prepareReplacement(from: .snapshot(file, passphrase: Self.passphrase))
+        let replacing = Task { await c.replaceLibrary(with: staged) }
+        while c.state != .switching { await Task.yield() }
+        createGate.signal()
+        await creating.value
+        XCTAssertEqual(c.state, .switching, "a stale creation leaves the switch's state alone")
+        await replacing.value
+        XCTAssertEqual(c.state, .locked)
+        XCTAssertEqual(keyID, staged.keyID)
+    }
+
+    func testALateDiscardNeverRemovesALibraryBeingSwitchedIn() async throws {
+        let file = try backup(of: ["Adobo"])
+        let c = controller()
+        c.evaluate()
+        let staged = try await c.prepareReplacement(from: .snapshot(file, passphrase: Self.passphrase))
+        let replacing = Task { await c.replaceLibrary(with: staged) }
+        while c.state != .switching { await Task.yield() }
+        await c.discardStaged(staged)
+        await replacing.value
+        XCTAssertEqual(c.state, .locked)
+        XCTAssertEqual(keyID, staged.keyID)
+        XCTAssertNotNil(store.allKeys[staged.keyID], "the switched-in library keeps its key")
+    }
+
+    func testEndingASessionNeverWaitsForAWriteInProgress() throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let vault = try FondVault.open(dataDir: directory.path, key: Data(repeating: 6, count: vaultKeyLength))
+        defer { vault.close() }
+        let session = LibrarySession(vault: vault)
+        let started = DispatchSemaphore(value: 0)
+        let release = DispatchSemaphore(value: 0)
+        DispatchQueue.global().async {
+            _ = try? session.admit {
+                started.signal()
+                release.wait()
+            }
+        }
+        started.wait()
+        let clock = ContinuousClock()
+        let elapsed = clock.measure { session.invalidate() }
+        XCTAssertLessThan(elapsed, .milliseconds(200))
+        XCTAssertFalse(session.isValid)
+        release.signal()
+        XCTAssertNil(try session.admit { 1 }, "no write starts after the session ends")
+    }
+
+    func testDurableCreationMakesEveryMissingFolder() throws {
+        let nested = directory.appendingPathComponent("a/b/staging-x", isDirectory: true)
+        try VaultController.createDurably(nested)
+        var isDirectory: ObjCBool = false
+        XCTAssertTrue(FileManager.default.fileExists(atPath: nested.path, isDirectory: &isDirectory))
+        XCTAssertTrue(isDirectory.boolValue)
+        try VaultController.createDurably(nested)
+    }
+
+    func testPassphraseRulesCountCharactersLikeTheBackupFormat() {
+        XCTAssertFalse(PassphraseRules.isAcceptable("short"))
+        XCTAssertTrue(PassphraseRules.isAcceptable("twelve chars"))
+        // "é" typed as e + combining accent is one character after NFC.
+        XCTAssertEqual(PassphraseRules.length("cafe\u{301}"), 4)
+        XCTAssertFalse(PassphraseRules.isAcceptable(String(repeating: "e\u{301}", count: 11)))
+        XCTAssertEqual(PassphraseRules.hint("abc"), "9 more characters.")
+        XCTAssertEqual(PassphraseRules.hint("salt pepper thyme bay"), "Strong.")
     }
 
     func testWipeZeroesTheBuffer() {

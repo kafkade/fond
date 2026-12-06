@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Everything the app shows before the vault is open (R-01): first-run
 /// onboarding, the lock screen, the sync choice, and the screens for a vault
@@ -30,6 +31,16 @@ struct VaultGate<Content: View>: View {
                 systemImage: "exclamationmark.lock",
                 message: message
             )
+        case .switching:
+            GateLayout {
+                ProgressView()
+                    .controlSize(.large)
+                Text("Switching libraries…")
+                    .font(.title2.bold())
+                Text("Your previous library is kept on this device, set aside.")
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
         }
     }
 }
@@ -38,6 +49,8 @@ struct VaultGate<Content: View>: View {
 
 private struct OnboardingView: View {
     @EnvironmentObject private var vault: VaultController
+    @State private var pickingBackup = false
+    @State private var restoring: PickedFile?
 
     var body: some View {
         GateLayout {
@@ -73,6 +86,24 @@ private struct OnboardingView: View {
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
             .disabled(vault.state == .creating)
+
+            VStack(spacing: 6) {
+                Button("Restore from a Backup…") { pickingBackup = true }
+                    .controlSize(.large)
+                    .disabled(vault.state == .creating)
+                Text("Your library’s key never leaves the device that made it, so a new device starts from an encrypted backup.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 420)
+            }
+        }
+        .fileImporter(isPresented: $pickingBackup, allowedContentTypes: [.data]) { result in
+            if case .success(let url) = result { restoring = PickedFile(url: url) }
+        }
+        .sheet(item: $restoring) { picked in
+            ReplaceLibrarySheet(source: .snapshot(picked.url), fresh: true)
+                .environmentObject(vault)
         }
     }
 }
@@ -257,7 +288,7 @@ private struct CannotOpenView: View {
     private var message: String {
         switch reason {
         case .keyMissing:
-            return "Its key stays on the device that created it and isn’t included in device backups, so a restored or new device can’t open it. Recover your recipes from iCloud sync or an encrypted backup (coming in a later version), or start a new library."
+            return "Its key stays on the device that created it and isn’t included in device backups, so a restored or new device can’t open it. Set it aside to start a new library or restore an encrypted fond backup."
         case .wrongKey:
             return "The key stored on this device doesn’t open the library. Nothing has been changed. You can recover from iCloud sync or an encrypted backup, or start a new library."
         case .notAVault:
