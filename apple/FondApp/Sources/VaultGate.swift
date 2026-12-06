@@ -140,8 +140,9 @@ enum SyncCopy {
 
 // MARK: - Lock
 
-private struct LockView: View {
+struct LockView: View {
     @EnvironmentObject private var vault: VaultController
+    @EnvironmentObject private var session: CookSessionModel
     @Environment(\.scenePhase) private var scenePhase
     @State private var wasInBackground = false
 
@@ -168,6 +169,20 @@ private struct LockView: View {
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
             .disabled(vault.state == .unlocking)
+
+            // Running timers stay reachable while locked, without any
+            // recipe text: the label the owner typed, or "Timer 2" (R-06).
+            if session.timers.hasTimers {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Timers")
+                        .font(.headline)
+                        .accessibilityAddTraits(.isHeader)
+                    TimerTray(model: session.timers, alerts: session.alerts)
+                }
+                .frame(maxWidth: 420, alignment: .leading)
+                .padding(.top, 24)
+                .tint(FondTheme.olive)
+            }
         }
         // Prompt by itself only at launch and when the app comes back from the
         // background, never right after a relock (the Mac's screen may be

@@ -15,7 +15,7 @@ import UIKit
 struct FondApp: App {
     @StateObject private var vault = VaultController()
     @StateObject private var library = LibraryModel()
-    @StateObject private var session = CookSessionModel()
+    @StateObject private var session = CookSessionModel(alerts: FondApp.makeAlerts())
     #if os(macOS)
     @StateObject private var relock = MacRelockTriggers()
     #endif
@@ -37,15 +37,18 @@ struct FondApp: App {
         #if os(macOS)
         .defaultSize(width: 1100, height: 720)
         #endif
-        #if os(iOS)
         .onChange(of: scenePhase) { _, phase in
-            // Cover every window, popovers and sheets included, whenever the
-            // app isn't active (app switcher, Control Center), and relock as
-            // soon as it leaves the screen.
-            PrivacyCover.shared.update(covered: phase != .active)
+            if phase == .active {
+                // Notification settings changed in Settings, then timers that
+                // ran out while fond was away, locked or not.
+                session.alerts.refresh { [weak session] in session?.timers.reconcile() }
+            }
+            #if os(iOS)
+            // Relock as soon as the app leaves the screen. Each scene covers
+            // itself while inactive (`PrivacyCovered`).
             if phase == .background { vault.lock() }
+            #endif
         }
-        #endif
         .commands {
             CommandGroup(after: .appSettings) {
                 Button("Lock fond") { vault.lock() }
@@ -56,6 +59,13 @@ struct FondApp: App {
                 NewRecipeButton()
                 NewWindowButton()
             }
+            #if os(macOS)
+            CommandGroup(after: .windowArrangement) {
+                ReturnToCookingButton()
+                    .environmentObject(session)
+                    .disabled(vault.state != .unlocked)
+            }
+            #endif
             CommandGroup(after: .importExport) {
                 Button("Import Cooklang Folder…") { library.folderImport.choose() }
                     .keyboardShortcut("i", modifiers: [.command, .shift])
@@ -64,6 +74,19 @@ struct FondApp: App {
         }
 
         #if os(macOS)
+        // Cook mode's own window (#182). Its title stays "Cooking" so the
+        // Window menu and Mission Control never show a recipe.
+        Window("Cooking", id: "cook") {
+            VaultGate {
+                CookModeView()
+            }
+            .modifier(CookWindowLifecycle())
+            .environmentObject(vault)
+            .environmentObject(library)
+            .environmentObject(session)
+        }
+        .defaultSize(width: 980, height: 680)
+
         Settings {
             SettingsView()
                 .environmentObject(vault)
@@ -80,7 +103,16 @@ struct FondApp: App {
         .environmentObject(vault)
         .environmentObject(library)
         .environmentObject(session)
+        #if os(iOS)
+        .modifier(PrivacyCovered())
+        #endif
         .task { start() }
+    }
+
+    /// Timer notifications, except in hosted unit tests.
+    private static func makeAlerts() -> TimerAlerts {
+        let testing = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+        return TimerAlerts(center: testing ? nil : SystemTimerNotifications())
     }
 
     private func start() {
@@ -96,7 +128,22 @@ struct FondApp: App {
         // Runs before the vault closes, so the library's session ends first.
         vault.onLock = { [weak library, weak session] in
             library?.detach()
-            session?.dropScheduleForLock()
+            session?.dropPlanForLock()
+        }
+        // A timer that rings while fond is in front and whose notification
+        // can't sound (notifications off, or not scheduled) rings in the app.
+        session.timers.onFinish = { [weak session] finished in
+            guard let session else { return }
+            let now = Date()
+            // Only timers that rang just now, not ones found finished on return.
+            let fresh = finished.filter { now.timeIntervalSince($0.deadline) < 5 }
+            guard !fresh.isEmpty else { return }
+            session.alerts.whenCurrent { [weak session] in
+                guard let session, AppActivity.isActive else { return }
+                if fresh.contains(where: { !session.alerts.isArmed($0.id) }) {
+                    KitchenAlert.ring()
+                }
+            }
         }
         #if os(macOS)
         relock.start { [weak vault] in vault?.lock() }
@@ -106,27 +153,68 @@ struct FondApp: App {
 }
 
 #if os(iOS)
-/// A window above everything in each scene (presented sheets and popovers
-/// included) that hides the app while it isn't active, so the app switcher and
-/// Control Center never show a recipe (N-02).
+/// A window above everything in a scene (presented sheets, popovers, and the
+/// cook screen included) that hides it while that scene isn't active, so the
+/// app switcher and Control Center never show a recipe (N-02). Each scene
+/// follows its own phase: on iPad one window can go inactive while another
+/// stays in front.
 @MainActor
 final class PrivacyCover {
     static let shared = PrivacyCover()
-    private var windows: [UIWindow] = []
+    private var windows: [ObjectIdentifier: UIWindow] = [:]
 
-    func update(covered: Bool) {
+    func update(_ scene: UIWindowScene, covered: Bool) {
+        let key = ObjectIdentifier(scene)
         if covered {
-            guard windows.isEmpty else { return }
-            for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
-                let window = UIWindow(windowScene: scene)
-                window.windowLevel = .alert + 1
-                window.rootViewController = UIHostingController(rootView: PrivacyCoverView())
-                window.isHidden = false
-                windows.append(window)
-            }
+            guard windows[key] == nil else { return }
+            let window = UIWindow(windowScene: scene)
+            window.windowLevel = .alert + 1
+            window.rootViewController = UIHostingController(rootView: PrivacyCoverView())
+            window.isHidden = false
+            windows[key] = window
         } else {
-            windows.forEach { $0.isHidden = true }
-            windows.removeAll()
+            windows[key]?.isHidden = true
+            windows[key] = nil
+        }
+    }
+}
+
+/// Covers this view's scene whenever the scene isn't active.
+struct PrivacyCovered: ViewModifier {
+    @Environment(\.scenePhase) private var phase
+    @State private var scene: UIWindowScene?
+
+    func body(content: Content) -> some View {
+        content
+            .background(SceneReader(scene: $scene).frame(width: 0, height: 0))
+            .onChange(of: phase) { _, phase in update(phase) }
+            .onChange(of: scene) { _, _ in update(phase) }
+    }
+
+    private func update(_ phase: ScenePhase) {
+        guard let scene else { return }
+        PrivacyCover.shared.update(scene, covered: phase != .active)
+    }
+}
+
+/// Finds the `UIWindowScene` a SwiftUI view is in.
+private struct SceneReader: UIViewRepresentable {
+    @Binding var scene: UIWindowScene?
+
+    func makeUIView(context: Context) -> SceneProbe {
+        let view = SceneProbe()
+        view.onScene = { scene = $0 }
+        return view
+    }
+
+    func updateUIView(_ uiView: SceneProbe, context: Context) {}
+
+    final class SceneProbe: UIView {
+        var onScene: ((UIWindowScene?) -> Void)?
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            let scene = window?.windowScene
+            DispatchQueue.main.async { [weak self] in self?.onScene?(scene) }
         }
     }
 }
@@ -189,5 +277,47 @@ private struct NewWindowButton: View {
     var body: some View {
         Button("New Window") { openWindow(id: "library") }
             .keyboardShortcut("n", modifiers: [.command, .option])
+    }
+}
+
+#if os(macOS)
+/// Window ▸ Return to Cooking, while a cook is on and its window is closed.
+private struct ReturnToCookingButton: View {
+    @EnvironmentObject private var session: CookSessionModel
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Button("Return to Cooking") { openWindow(id: "cook") }
+            .keyboardShortcut("r", modifiers: [.command, .shift])
+            .disabled(!session.isActive)
+    }
+}
+
+/// Tracks whether the cook window is open and closes it when the cook ends.
+private struct CookWindowLifecycle: ViewModifier {
+    @EnvironmentObject private var session: CookSessionModel
+    @Environment(\.dismissWindow) private var dismissWindow
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear {
+                if session.isActive { session.presented = true } else { dismissWindow(id: "cook") }
+            }
+            .onDisappear { session.presented = false }
+            .onChange(of: session.isActive) { _, active in
+                if !active { dismissWindow(id: "cook") }
+            }
+    }
+}
+#endif
+
+/// Whether fond is the app in front.
+enum AppActivity {
+    @MainActor static var isActive: Bool {
+        #if os(iOS)
+        UIApplication.shared.applicationState == .active
+        #else
+        NSApp.isActive
+        #endif
     }
 }

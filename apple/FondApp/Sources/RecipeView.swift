@@ -8,8 +8,14 @@ import FondKit
 struct RecipeView: View {
     let recipeID: String
     @EnvironmentObject private var library: LibraryModel
+    @EnvironmentObject private var session: CookSessionModel
     @Environment(\.libraryActions) private var actions
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.scaleMemory) private var scaleMemory
+    @Environment(\.cookScene) private var cookScene
+    #if os(macOS)
+    @Environment(\.openWindow) private var openWindow
+    #endif
 
     @State private var detail: VaultRecipeDetailDto?
     @State private var loadError: String?
@@ -17,7 +23,7 @@ struct RecipeView: View {
     @State private var hero: CGImage?
     @State private var width: CGFloat = 0
     @State private var height: CGFloat = 0
-    @State private var cooking = false
+    @State private var confirmingSwitch = false
     @State private var titlePassed = false
     @State private var heroPhoto: VaultPhotoDto?
     @State private var heroHasLocation = false
@@ -52,7 +58,9 @@ struct RecipeView: View {
                 }
                 if let parsed = detail?.parsed {
                     ToolbarItem(placement: .primaryAction) {
-                        Button("Start Cooking", systemImage: "flame") { cooking = true }
+                        Button(cookingThis ? "Return to Cooking" : "Start Cooking", systemImage: "flame") {
+                            startCooking()
+                        }
                             #if os(macOS)
                             .labelStyle(.titleAndIcon)
                             #endif
@@ -61,16 +69,38 @@ struct RecipeView: View {
                     }
                 }
             }
-            .navigationDestination(isPresented: $cooking) {
-                if let parsed = detail?.parsed {
-                    // Cook mode takes the app accent (olive) and its own
-                    // layout until #182 restyles it.
-                    CookModeView(recipeID: recipeID, title: parsed.title)
-                        .tint(.accentColor)
-                }
+            .confirmationDialog("End the current cook?", isPresented: $confirmingSwitch, titleVisibility: .visible) {
+                Button("End and Start This Recipe", role: .destructive) { beginCooking() }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("fond cooks one recipe at a time. Ending the current cook stops its timers.")
             }
             .tint(FondTheme.olive)
             .task(id: "\(recipeID)#\(library.changeToken)") { await load() }
+    }
+
+    private var cookingThis: Bool { session.recipeID == recipeID }
+
+    private func startCooking() {
+        if session.isActive, !cookingThis {
+            confirmingSwitch = true
+        } else {
+            beginCooking()
+        }
+    }
+
+    /// Cook this recipe as the card is scaled now.
+    private func beginCooking() {
+        let original = detail?.parsed?.servings.flatMap { Int($0.trimmingCharacters(in: .whitespaces)) }
+        let choice = scaleMemory?.choices[recipeID]
+        session.begin(
+            recipeID: recipeID,
+            scale: CookSessionModel.factor(choice, originalServings: original),
+            smart: choice?.smart ?? false,
+            scene: cookScene.isEmpty ? nil : cookScene)
+        #if os(macOS)
+        openWindow(id: "cook")
+        #endif
     }
 
     @ViewBuilder

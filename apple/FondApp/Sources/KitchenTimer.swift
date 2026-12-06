@@ -1,158 +1,208 @@
 import SwiftUI
 import Combine
+import AudioToolbox
 #if os(iOS)
 import UIKit
+#else
+import AppKit
 #endif
 
-/// A single running/paused/finished countdown, tied to a cook-mode step.
-struct KitchenTimer: Identifiable {
-    enum State { case running, paused, finished }
+/// One kitchen countdown. It holds no recipe text: a step timer remembers only
+/// which step it came from, and the label is one the owner typed (R-06).
+struct KitchenTimer: Identifiable, Equatable {
+    enum State: Equatable { case running, paused, finished }
 
-    let id = UUID()
-    /// Timeline step this timer was started from, when known. Lets the cook
-    /// session associate a running countdown with its scheduled step (for relay
-    /// + "start once per step" idempotency).
-    var stepId: UInt64?
-    let label: String
-    let total: Int
+    /// Where a timer was started.
+    struct Source: Equatable {
+        /// Index of the step in the recipe.
+        var step: UInt32
+        /// Index of the timer written in that step, `nil` for the step's
+        /// estimated length.
+        var timer: Int?
+    }
+
+    let id: UUID
+    /// 1, 2, … in the order the cook started them ("Timer 2").
+    let number: Int
+    var source: Source?
+    /// Typed by the owner; shown in the notification. Empty by default.
+    var label: String
+    var total: Int
     var state: State
-    /// Wall-clock fire time; authoritative while `running`.
+    /// Wall-clock end; authoritative while `running`.
     var deadline: Date
-    /// Seconds remaining; authoritative while `paused`/`finished`.
+    /// Seconds left; authoritative while `paused` or `finished`.
     var remaining: Int
 
-    /// Seconds to show right now, derived from wall-clock time while running so
-    /// countdowns stay accurate even if ticks coalesce.
-    var displaySeconds: Int {
+    func secondsLeft(at now: Date) -> Int {
         switch state {
-        case .running: return max(0, Int(deadline.timeIntervalSinceNow.rounded(.up)))
+        case .running: return max(0, Int(deadline.timeIntervalSince(now).rounded(.up)))
         case .paused, .finished: return remaining
         }
     }
 
-    var progress: Double {
-        guard total > 0 else { return 0 }
-        return 1 - Double(displaySeconds) / Double(total)
+    /// "Tea" or "Timer 2": what fond shows when it can't show the step.
+    var genericLabel: String {
+        let typed = label.trimmingCharacters(in: .whitespacesAndNewlines)
+        return typed.isEmpty ? "Timer \(number)" : typed
     }
 }
 
-/// Drives every active kitchen timer from one shared 1-second ticker. Owns
-/// start/pause/resume/cancel and fires a haptic + flips to `.finished` when a
-/// countdown reaches zero.
+/// Every running kitchen timer, ticking once a second from wall-clock
+/// deadlines, so a timer stays right however long fond was suspended. Each
+/// change keeps the timer's notification in step (`TimerAlerts`).
 @MainActor
 final class KitchenTimerModel: ObservableObject {
     @Published private(set) var timers: [KitchenTimer] = []
-    private var cancellable: AnyCancellable?
 
-    /// Fired on discrete state changes (start/pause/resume/+1/cancel/finish) —
-    /// *not* on every 1-second tick — so an owner (the cook session) can relay
-    /// the new state to the Watch without spamming a per-second broadcast.
-    var onChange: (() -> Void)?
+    let alerts: TimerAlerts
+    private let clock: () -> Date
+    private var ticker: AnyCancellable?
+    private var nextNumber = 1
+    /// Called with the timers that just ran out.
+    var onFinish: (([KitchenTimer]) -> Void)?
 
+    init(alerts: TimerAlerts, clock: @escaping () -> Date = Date.init) {
+        self.alerts = alerts
+        self.clock = clock
+    }
+
+    var now: Date { clock() }
     var hasTimers: Bool { !timers.isEmpty }
+    var hasLiveTimers: Bool { timers.contains { $0.state != .finished } }
+
+    /// The most urgent first: rung, then running by end time, then paused.
+    var ordered: [KitchenTimer] {
+        let now = clock()
+        func rank(_ t: KitchenTimer) -> Int {
+            switch t.state { case .finished: 0; case .running: 1; case .paused: 2 }
+        }
+        return timers.sorted {
+            rank($0) != rank($1) ? rank($0) < rank($1) : $0.secondsLeft(at: now) < $1.secondsLeft(at: now)
+        }
+    }
 
     @discardableResult
-    func start(label: String, seconds: Int, stepId: UInt64? = nil) -> UUID? {
+    func start(seconds: Int, label: String = "", source: KitchenTimer.Source? = nil) -> UUID? {
+        reconcile()
         guard seconds > 0 else { return nil }
         let timer = KitchenTimer(
-            stepId: stepId,
-            label: label,
-            total: seconds,
-            state: .running,
-            deadline: Date().addingTimeInterval(Double(seconds)),
-            remaining: seconds
-        )
+            id: UUID(), number: nextNumber, source: source, label: label, total: seconds,
+            state: .running, deadline: clock().addingTimeInterval(Double(seconds)), remaining: seconds)
+        nextNumber += 1
         timers.append(timer)
+        arm(timer)
         ensureTicking()
-        onChange?()
         return timer.id
     }
 
     func pause(_ id: UUID) {
+        reconcile()
         guard let i = index(id), timers[i].state == .running else { return }
-        timers[i].remaining = timers[i].displaySeconds
+        timers[i].remaining = timers[i].secondsLeft(at: clock())
         timers[i].state = .paused
-        stopIfIdle()
-        onChange?()
+        alerts.want(id, .cleared)
     }
 
     func resume(_ id: UUID) {
+        reconcile()
         guard let i = index(id), timers[i].state == .paused else { return }
-        timers[i].deadline = Date().addingTimeInterval(Double(timers[i].remaining))
+        timers[i].deadline = clock().addingTimeInterval(Double(timers[i].remaining))
         timers[i].state = .running
+        arm(timers[i])
         ensureTicking()
-        onChange?()
     }
 
+    /// One more minute; a timer that has rung starts again for a minute.
     func addMinute(_ id: UUID) {
+        reconcile()
         guard let i = index(id) else { return }
         switch timers[i].state {
         case .running:
             timers[i].deadline.addTimeInterval(60)
+            timers[i].total += 60
+            arm(timers[i])
         case .paused:
             timers[i].remaining += 60
+            timers[i].total += 60
         case .finished:
+            timers[i].total = 60
             timers[i].remaining = 60
-            timers[i].deadline = Date().addingTimeInterval(60)
+            timers[i].deadline = clock().addingTimeInterval(60)
             timers[i].state = .running
+            arm(timers[i])
             ensureTicking()
         }
-        onChange?()
     }
 
-    func cancel(_ id: UUID) {
+    func rename(_ id: UUID, to label: String) {
+        reconcile()
+        guard let i = index(id) else { return }
+        timers[i].label = label.trimmingCharacters(in: .whitespacesAndNewlines)
+        if timers[i].state == .running { arm(timers[i]) }
+    }
+
+    func stop(_ id: UUID) {
+        guard index(id) != nil else { return }
         timers.removeAll { $0.id == id }
-        stopIfIdle()
-        onChange?()
+        alerts.want(id, .cleared)
+        stopTickingIfIdle()
     }
 
-    func cancelAll() {
+    func stopAll() {
+        for timer in timers { alerts.want(timer.id, .cleared) }
         timers.removeAll()
-        stopIfIdle()
-        onChange?()
+        stopTickingIfIdle()
     }
 
-    /// Whether a (non-finished) timer already exists for a given step.
-    func hasActiveTimer(forStep stepId: UInt64) -> Bool {
-        timers.contains { $0.stepId == stepId && $0.state != .finished }
+    /// Forget which steps timers came from (their recipe changed).
+    func detachFromSteps() {
+        for i in timers.indices { timers[i].source = nil }
+    }
+
+    func hasLiveTimer(for source: KitchenTimer.Source) -> Bool {
+        timers.contains { $0.source == source && $0.state != .finished }
+    }
+
+    /// Flip every timer whose time is up to finished. Runs on every tick and
+    /// before every action, and when fond comes back to the front.
+    func reconcile() {
+        let now = clock()
+        var finished: [KitchenTimer] = []
+        for i in timers.indices where timers[i].state == .running && timers[i].deadline <= now {
+            timers[i].state = .finished
+            timers[i].remaining = 0
+            finished.append(timers[i])
+        }
+        if !finished.isEmpty { onFinish?(finished) }
+        stopTickingIfIdle()
     }
 
     // MARK: - Ticking
 
     private func index(_ id: UUID) -> Int? { timers.firstIndex { $0.id == id } }
 
-    private var hasRunning: Bool { timers.contains { $0.state == .running } }
+    private func arm(_ timer: KitchenTimer) {
+        alerts.want(timer.id, .armed(fireAt: timer.deadline, label: timer.label))
+    }
 
     private func ensureTicking() {
-        guard cancellable == nil else { return }
-        cancellable = Timer.publish(every: 1, on: .main, in: .common)
+        guard ticker == nil else { return }
+        ticker = Timer.publish(every: 1, on: .main, in: .common)
             .autoconnect()
-            .sink { [weak self] _ in self?.tick() }
-    }
-
-    private func stopIfIdle() {
-        if !hasRunning {
-            cancellable?.cancel()
-            cancellable = nil
-        }
-    }
-
-    private func tick() {
-        var justFinished = false
-        for i in timers.indices where timers[i].state == .running {
-            if timers[i].displaySeconds <= 0 {
-                timers[i].state = .finished
-                timers[i].remaining = 0
-                justFinished = true
+            .sink { [weak self] _ in
+                guard let self else { return }
+                self.reconcile()
+                // Countdowns derive from the clock: redraw every second.
+                self.objectWillChange.send()
             }
+    }
+
+    private func stopTickingIfIdle() {
+        if !timers.contains(where: { $0.state == .running }) {
+            ticker?.cancel()
+            ticker = nil
         }
-        if justFinished { KitchenHaptics.done() }
-        stopIfIdle()
-        // Running countdowns are derived from `deadline`, so nudge observers to
-        // re-read even on ticks where the stored array is otherwise unchanged.
-        objectWillChange.send()
-        // Only relay on the tick that actually flips a timer to `.finished`.
-        if justFinished { onChange?() }
     }
 
     static func clock(_ seconds: Int) -> String {
@@ -162,99 +212,154 @@ final class KitchenTimerModel: ObservableObject {
             ? String(format: "%d:%02d:%02d", h, m, sec)
             : String(format: "%d:%02d", m, sec)
     }
+
+    /// "1 hour, 4 minutes, 5 seconds" for VoiceOver.
+    static func spoken(_ seconds: Int) -> String {
+        Duration.seconds(max(0, seconds)).formatted(
+            .units(allowed: [.hours, .minutes, .seconds], width: .wide))
+    }
 }
 
-enum KitchenHaptics {
-    static func done() {
+/// The alert fond plays itself when a timer rings while it is in front and its
+/// notification can't sound.
+enum KitchenAlert {
+    static func ring() {
         #if os(iOS)
         UINotificationFeedbackGenerator().notificationOccurred(.success)
+        AudioServicesPlayAlertSound(SystemSoundID(1005))
+        #else
+        if let sound = NSSound(named: "Glass") {
+            sound.play()
+        } else {
+            NSSound.beep()
+        }
         #endif
     }
 }
 
-/// A single timer card: label, live remaining time, progress ring, and controls.
-struct KitchenTimerView: View {
+// MARK: - Timer rows
+
+/// One timer: its label, the time left in large tabular digits, and its
+/// controls. Flat on the background, olive only; a rung timer reads "Done".
+struct TimerRow: View {
     let timer: KitchenTimer
-    let onPause: () -> Void
-    let onResume: () -> Void
-    let onAddMinute: () -> Void
-    let onCancel: () -> Void
+    /// The label to show (the step's name while unlocked, else generic).
+    let label: String
+    let now: Date
+    let model: KitchenTimerModel
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var renaming = false
+    @State private var draft = ""
 
     var body: some View {
-        HStack(spacing: 12) {
-            ZStack {
-                Circle().stroke(.quaternary, lineWidth: 4)
-                Circle()
-                    .trim(from: 0, to: timer.progress)
-                    .stroke(ringColor, style: StrokeStyle(lineWidth: 4, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-                Image(systemName: timer.state == .finished ? "bell.fill" : "timer")
-                    .font(.caption)
-                    .foregroundStyle(ringColor)
-            }
-            .frame(width: 40, height: 40)
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(timer.label)
-                    .font(.subheadline)
-                    .lineLimit(1)
-                Text(timer.state == .finished ? "Done" : KitchenTimerModel.clock(timer.displaySeconds))
-                    .font(.system(.title3, design: .monospaced))
-                    .foregroundStyle(timer.state == .finished ? Color.green : .primary)
-            }
-
-            Spacer()
-
-            controls
+        // At accessibility sizes the controls go under the time, so the
+        // digits never wrap.
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: 12))
+        layout {
+            readout
+            if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
+            HStack(spacing: 12) { controls }
         }
-        .padding(10)
-        .background(timer.state == .finished ? Color.green.opacity(0.12) : Color.secondarySystemBackgroundCompat,
-                    in: RoundedRectangle(cornerRadius: 12))
+        .padding(.vertical, 8)
+        .contextMenu { menuItems }
+        .alert("Timer Label", isPresented: $renaming) {
+            TextField("Label", text: $draft)
+            Button("Cancel", role: .cancel) {}
+            Button("Save") { model.rename(timer.id, to: draft) }
+        } message: {
+            Text("Shown in this timer’s notification, including on the Lock Screen.")
+        }
+    }
+
+    private var readout: some View {
+        let left = timer.secondsLeft(at: now)
+        return VStack(alignment: .leading, spacing: 2) {
+                Text(label)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                if timer.state == .finished {
+                    Label("Done", systemImage: "bell.fill")
+                        .font(.title2.weight(.semibold))
+                        .foregroundStyle(FondTheme.olive)
+                } else {
+                    Text(KitchenTimerModel.clock(left))
+                        .font(.title2.weight(.semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(timer.state == .paused ? Color.secondary : Color.primary)
+                        .lineLimit(1)
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(label)
+            .accessibilityValue(
+                timer.state == .finished ? "Done"
+                    : timer.state == .paused ? "Paused, \(KitchenTimerModel.spoken(left)) left"
+                    : "\(KitchenTimerModel.spoken(left)) left")
     }
 
     @ViewBuilder
     private var controls: some View {
         switch timer.state {
         case .running:
-            iconButton("pause.fill", action: onPause)
-            iconButton("goforward.60", action: onAddMinute)
-            iconButton("xmark", role: .destructive, action: onCancel)
+            iconButton("Pause", "pause.fill") { model.pause(timer.id) }
+            iconButton("Add 1 Minute", "goforward.60") { model.addMinute(timer.id) }
+            iconButton("Stop", "xmark") { model.stop(timer.id) }
         case .paused:
-            iconButton("play.fill", action: onResume)
-            iconButton("goforward.60", action: onAddMinute)
-            iconButton("xmark", role: .destructive, action: onCancel)
+            iconButton("Resume", "play.fill") { model.resume(timer.id) }
+            iconButton("Add 1 Minute", "goforward.60") { model.addMinute(timer.id) }
+            iconButton("Stop", "xmark") { model.stop(timer.id) }
         case .finished:
-            iconButton("arrow.counterclockwise", action: onAddMinute)
-            iconButton("checkmark", role: .destructive, action: onCancel)
+            iconButton("1 More Minute", "goforward.60") { model.addMinute(timer.id) }
+            Button("Stop") { model.stop(timer.id) }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
         }
     }
 
-    private func iconButton(_ symbol: String, role: ButtonRole? = nil, action: @escaping () -> Void) -> some View {
-        Button(role: role, action: action) {
-            Image(systemName: symbol)
-                .frame(width: 28, height: 28)
+    @ViewBuilder
+    private var menuItems: some View {
+        Button("Label…", systemImage: "character.cursor.ibeam") {
+            draft = timer.label
+            renaming = true
         }
-        .buttonStyle(.bordered)
-        .buttonBorderShape(.circle)
+        Button("Stop", systemImage: "xmark", role: .destructive) { model.stop(timer.id) }
     }
 
-    private var ringColor: Color {
-        switch timer.state {
-        case .running: return .orange
-        case .paused: return .secondary
-        case .finished: return .green
-        }
+    private func iconButton(_ title: String, _ symbol: String, action: @escaping () -> Void) -> some View {
+        Button(title, systemImage: symbol, action: action)
+            .labelStyle(.iconOnly)
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.circle)
+            .controlSize(.large)
+            .help(title)
     }
 }
 
-// `secondarySystemBackground` is iOS-only; provide a cross-platform stand-in so
-// the shared multiplatform target keeps compiling on macOS.
-extension ShapeStyle where Self == Color {
-    static var secondarySystemBackgroundCompat: Color {
-        #if os(iOS)
-        Color(uiColor: .secondarySystemBackground)
-        #else
-        Color(nsColor: .underPageBackgroundColor)
-        #endif
+/// The running timers, most urgent first, separated by hairlines.
+struct TimerTray: View {
+    @ObservedObject var model: KitchenTimerModel
+    @ObservedObject var alerts: TimerAlerts
+    /// What to call a timer; generic when no plan is open.
+    var label: (KitchenTimer) -> String = { $0.genericLabel }
+
+    var body: some View {
+        if model.hasTimers {
+            VStack(alignment: .leading, spacing: 0) {
+                let now = model.now
+                ForEach(Array(model.ordered.enumerated()), id: \.element.id) { offset, timer in
+                    if offset > 0 { Divider() }
+                    TimerRow(timer: timer, label: label(timer), now: now, model: model)
+                }
+                if alerts.permission == .off {
+                    Text("Notifications are off, so timers only alert while fond is open.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .padding(.top, 4)
+                }
+            }
+        }
     }
 }

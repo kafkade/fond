@@ -40,8 +40,10 @@ relocking closes everything.
 - **Relock**: on iPhone, whenever the app goes to the background; on Mac, when the screen locks,
   the display or the Mac sleeps, or the user switches away; anywhere with **Lock fond** (⌘L) or
   Settings. Relock ends the library session, closes the vault (cancelling its work), and drops
-  every loaded recipe and image. Kitchen timers keep running. On iPhone a privacy cover hides the
-  app whenever it isn't active, so the app switcher never shows a recipe.
+  every loaded recipe and image. Kitchen timers keep running, and the lock screen lists them with
+  no recipe text (the label you typed, or "Timer 2"). A cook in progress comes straight back after
+  Face ID. On iPhone and iPad a privacy cover hides each window whenever it isn't active, so the
+  app switcher never shows a recipe.
 - **A vault this device can't open** (its key is missing, for example after restoring a device
   from a backup, since the key is device-only, or the key doesn't match) is never overwritten. The
   app explains this and offers **Set Aside and Start a New Library**, which moves the vault into
@@ -85,7 +87,7 @@ controls) match the in-app tint.
   a ×½…×3 menu when servings aren't a number) scales in place; changed quantities show in olive
   and flash once (not with Reduce Motion). **Smart scaling** applies the rule-based engine; a
   rule-adjusted quantity carries an ember dot, a button that explains the rule. **Start Cooking**
-  (⌘R) opens cook mode on the vault recipe.
+  (⌘R) opens cook mode (see [Cook mode](#cook-mode)).
 - **An empty library** offers **Import Cooklang Folder** and **Add Sample Recipes**, which
   imports the bundled `SampleData/recipes/*.cook` files byte for byte. Importing them again adds
   nothing; both actions also stay in the list's ••• menu.
@@ -103,9 +105,33 @@ controls) match the in-app tint.
 - All vault work runs off the main thread on the vault's owner thread; results from a session
   that a relock ended are dropped, and images are decoded and thumbnails encoded in memory only.
 
-Cook mode timers are real countdowns (start/pause/resume/+1 min/cancel) with a haptic and visual
-alert on completion. Selection-driven lists give Magic Keyboard arrow-key navigation and trackpad
-hover.
+Selection-driven lists give Magic Keyboard arrow-key navigation and trackpad hover.
+
+## Cook mode
+
+**Start Cooking** (⌘R) begins a cook of one recipe at a time, scaled as its card is
+(`CookSessionModel`, `CookModeView`). It covers the library on iPhone and iPad and opens its own
+**Cooking** window on the Mac (Window ▸ Return to Cooking, ⇧⌘R). Rust plans it in one call
+(`FondVault.cook_plan`): the timeline is scheduled on an absolute time axis, either **as soon as
+possible** (starting now) or backward from a chosen serve time; steps without a known length stay
+untimed and are never given a time; each step lists its own ingredients, scaled. Then one step at a
+time: the step in large type, its ingredients, a button per timer it names (or an estimated one),
+Back and Next (swipe, or ← → on Mac), and a timeline sidebar on wide screens. Finishing stops the
+timers; logging the cook joins it with #183.
+
+- **Timers** (`KitchenTimerModel`) count down from wall-clock deadlines, so they stay right after
+  fond was suspended; free timers take up to 24 hours and an optional label. Each timer keeps one local
+  notification in step (`TimerAlerts`): "Timer done" plus only the label you typed, never a recipe
+  title, step, or ingredient (R-06). Notifications are Time Sensitive (the capability is added to
+  the App ID with #218); when they're off or can't sound, fond rings itself while it's in front.
+  Timers live in memory: if iOS ends fond, the notifications already scheduled still fire.
+- **Relock** keeps the cook (recipe ID, revision, step, scale) and its timers but drops the plan;
+  after Face ID the cook screen comes back at the same step. A recipe edited while cooking asks to
+  start over; a deleted one offers to end.
+- On iPhone the screen stays awake while cook mode is open. Leaving cook mode with timers running
+  keeps them, and a **Return to Cooking** bar under the library shows the next one.
+- To check on a signed device (#218): a timer rings in the background and in front, with Time
+  Sensitive on and off in Settings ▸ Notifications.
 
 ## Editing
 
@@ -233,7 +259,9 @@ owner's vault or the Keychain. The capture library is the samples plus a descrip
 
 - iPhone and iPad: `DesignSnapshotTests` renders the library and recipe screens (light, dark,
   accessibility text size, scaled, a rule explanation), the folder import sheet (preview and
-  result), the editor (form, Cooklang, photo strip), Recently Deleted, Compare Versions, and the empty library when `FOND_SNAPSHOT_DIR` is set, for example
+  result), the editor (form, Cooklang, photo strip), Recently Deleted, Compare Versions, cook mode
+  (plan, step with timers, finish, the lock screen with timers), and the empty library when
+  `FOND_SNAPSHOT_DIR` is set, for example
   `TEST_RUNNER_FOND_SNAPSHOT_DIR=/tmp/fond-shots xcodebuild … test -only-testing:FondTests/DesignSnapshotTests`.
   With `TEST_RUNNER_FOND_SNAPSHOT_EXTERNAL=1` it instead keeps each window on screen and writes
   `<name>.ready`, so a host loop can grab real frames with `xcrun simctl io <udid> screenshot`.

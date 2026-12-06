@@ -14,6 +14,7 @@
 //! [`CookFolder`] reads a picked folder of `.cook` files for import.
 
 mod client;
+mod cook;
 mod dto;
 mod editing;
 mod error;
@@ -22,6 +23,7 @@ mod handle;
 mod vault;
 
 pub use client::FondClient;
+pub use cook::*;
 pub use dto::*;
 pub use editing::*;
 pub use error::FondError;

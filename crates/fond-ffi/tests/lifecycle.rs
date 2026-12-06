@@ -531,4 +531,56 @@ mod encrypted {
         assert!(vault.list_deleted_recipes().unwrap().is_empty());
         assert_eq!(vault.purge_removed_photo_bytes().unwrap(), 0);
     }
+
+    #[test]
+    fn cook_plans_are_tied_to_the_revision_they_were_read_from() {
+        use fond_ffi::{CookPlanOutcomeDto, CookServeDto, ScaleFactorDto};
+
+        let dir = TempDir::new().unwrap();
+        let vault =
+            FondVault::open(dir.path().to_string_lossy().into_owned(), vec![7; 32]).unwrap();
+        let id = vault
+            .create_recipe_with_photos(SAMPLE.into(), vec![])
+            .unwrap();
+        let plan = |expected: Option<String>| {
+            vault
+                .cook_plan(
+                    id.clone(),
+                    expected,
+                    CookServeDto::Asap { now: 1_800_000_000 },
+                    Some(ScaleFactorDto::ToServings { servings: 4 }),
+                    false,
+                )
+                .unwrap()
+        };
+        let CookPlanOutcomeDto::Plan { plan: first } = plan(None) else {
+            panic!("expected a plan");
+        };
+        assert_eq!(first.title, "Toast");
+        assert_eq!(first.servings.as_deref(), Some("4"));
+        assert_eq!(first.start_at, 1_800_000_000);
+        assert_eq!(first.serve_at, 1_800_000_000 + 180);
+        assert_eq!(first.steps[0].ingredients[0].quantity.as_deref(), Some("4"));
+        assert!(matches!(
+            plan(Some(first.revision.clone())),
+            CookPlanOutcomeDto::Plan { .. }
+        ));
+
+        // An edit, even one that no longer parses, is reported as a change.
+        vault
+            .save_recipe_text(id.clone(), first.revision.clone(), "[- unclosed\n".into())
+            .unwrap();
+        assert!(matches!(
+            plan(Some(first.revision.clone())),
+            CookPlanOutcomeDto::Changed
+        ));
+
+        assert!(vault.delete_recipe(id.clone()).unwrap());
+        assert!(matches!(
+            plan(Some(first.revision)),
+            CookPlanOutcomeDto::Missing
+        ));
+        // The vault still answers after every outcome.
+        assert!(vault.list_recipes(None).unwrap().is_empty());
+    }
 }

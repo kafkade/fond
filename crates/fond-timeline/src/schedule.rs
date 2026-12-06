@@ -10,10 +10,56 @@ use crate::model::{ScheduledNode, ScheduledTimeline, Timeline, TimelineNode};
 /// successor's start (zero-duration anchoring) but their duration
 /// remains `None` to indicate the time is unknown.
 pub fn schedule_backward(timeline: &Timeline, serve_at: NaiveDateTime) -> ScheduledTimeline {
+    try_schedule_backward(timeline, serve_at).unwrap_or_else(|_| {
+        // Out of range: keep the steps in order with no times rather than
+        // overflow (untimed, never fabricated).
+        let untimed = Timeline {
+            recipe_title: timeline.recipe_title.clone(),
+            recipe_slug: timeline.recipe_slug.clone(),
+            nodes: timeline
+                .nodes
+                .iter()
+                .cloned()
+                .map(|mut n| {
+                    n.duration = None;
+                    n
+                })
+                .collect(),
+        };
+        try_schedule_backward(&untimed, serve_at).expect("an untimed timeline always schedules")
+    })
+}
+
+/// Why a timeline couldn't be scheduled.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ScheduleError {
+    /// A step is longer than [`MAX_STEP_SECONDS`], or the plan runs past the
+    /// representable dates.
+    #[error("the recipe's times are too long to schedule")]
+    TooLong,
+}
+
+/// The longest single step fond schedules (7 days).
+pub const MAX_STEP_SECONDS: u64 = 7 * 24 * 3600;
+
+/// [`schedule_backward`] with checked arithmetic: a step longer than
+/// [`MAX_STEP_SECONDS`] or a plan outside the representable dates is an error,
+/// never a panic or a clamped time.
+pub fn try_schedule_backward(
+    timeline: &Timeline,
+    serve_at: NaiveDateTime,
+) -> Result<ScheduledTimeline, ScheduleError> {
     let n = timeline.nodes.len();
+    if timeline.nodes.iter().any(|node| {
+        node.duration
+            .as_ref()
+            .is_some_and(|d| d.seconds > MAX_STEP_SECONDS)
+    }) {
+        return Err(ScheduleError::TooLong);
+    }
 
     if n == 0 {
-        return ScheduledTimeline {
+        return Ok(ScheduledTimeline {
             recipe_title: timeline.recipe_title.clone(),
             recipe_slug: timeline.recipe_slug.clone(),
             serve_at,
@@ -22,7 +68,7 @@ pub fn schedule_backward(timeline: &Timeline, serve_at: NaiveDateTime) -> Schedu
             total_passive_seconds: 0,
             nodes: vec![],
             has_untimed_steps: false,
-        };
+        });
     }
 
     // Build successor map for backward pass
@@ -42,20 +88,20 @@ pub fn schedule_backward(timeline: &Timeline, serve_at: NaiveDateTime) -> Schedu
     // Backward pass: process in reverse topological order
     for &idx in topo_order.iter().rev() {
         // latest_end = min of all successors' latest_start
-        if !successors[idx].is_empty() {
-            latest_end[idx] = successors[idx]
-                .iter()
-                .map(|&s| latest_start[s])
-                .min()
-                .unwrap();
+        if let Some(end) = successors[idx].iter().map(|&s| latest_start[s]).min() {
+            latest_end[idx] = end;
         }
 
         // latest_start = latest_end - duration (or same if untimed)
-        if let Some(ref dur) = timeline.nodes[idx].duration {
-            latest_start[idx] = latest_end[idx] - chrono::Duration::seconds(dur.seconds as i64);
-        } else {
-            latest_start[idx] = latest_end[idx];
-        }
+        latest_start[idx] = match timeline.nodes[idx].duration {
+            Some(ref dur) => {
+                let secs = i64::try_from(dur.seconds).map_err(|_| ScheduleError::TooLong)?;
+                latest_end[idx]
+                    .checked_sub_signed(chrono::Duration::seconds(secs))
+                    .ok_or(ScheduleError::TooLong)?
+            }
+            None => latest_end[idx],
+        };
     }
 
     // Build scheduled nodes and compute totals
@@ -73,11 +119,12 @@ pub fn schedule_backward(timeline: &Timeline, serve_at: NaiveDateTime) -> Schedu
             }
 
             if let Some(ref dur) = node.duration {
-                if node.task_type.is_active() {
-                    total_active += dur.seconds;
+                let total = if node.task_type.is_active() {
+                    &mut total_active
                 } else {
-                    total_passive += dur.seconds;
-                }
+                    &mut total_passive
+                };
+                *total = total.saturating_add(dur.seconds);
             }
 
             ScheduledNode {
@@ -94,7 +141,7 @@ pub fn schedule_backward(timeline: &Timeline, serve_at: NaiveDateTime) -> Schedu
         .min()
         .unwrap_or(serve_at);
 
-    ScheduledTimeline {
+    Ok(ScheduledTimeline {
         recipe_title: timeline.recipe_title.clone(),
         recipe_slug: timeline.recipe_slug.clone(),
         serve_at,
@@ -103,7 +150,22 @@ pub fn schedule_backward(timeline: &Timeline, serve_at: NaiveDateTime) -> Schedu
         total_passive_seconds: total_passive,
         nodes: scheduled_nodes,
         has_untimed_steps: has_untimed,
-    }
+    })
+}
+
+/// Schedule a timeline to start at `start` ("as soon as possible"): the same
+/// plan as [`try_schedule_backward`], shifted so its earliest step begins at
+/// `start` and the dish is served when the last step ends.
+pub fn try_schedule_from_start(
+    timeline: &Timeline,
+    start: NaiveDateTime,
+) -> Result<ScheduledTimeline, ScheduleError> {
+    let probe = try_schedule_backward(timeline, start)?;
+    let length = start - probe.start_at;
+    let serve_at = start
+        .checked_add_signed(length)
+        .ok_or(ScheduleError::TooLong)?;
+    try_schedule_backward(timeline, serve_at)
 }
 
 /// Kahn's algorithm for topological sorting.
@@ -187,6 +249,47 @@ mod tests {
         NaiveDate::from_ymd_opt(2025, 7, 20)
             .unwrap()
             .and_time(NaiveTime::from_hms_opt(hour, minute, 0).unwrap())
+    }
+
+    #[test]
+    fn from_start_begins_now_and_serves_when_done() {
+        let recipe = make_recipe(vec![
+            step(0, "Marinate", vec![timer(None, Some("30 minutes"))]),
+            step(1, "Season to taste", vec![]),
+            step(2, "Bake", vec![timer(None, Some("20 minutes"))]),
+        ]);
+        let tl = build_timeline(&recipe);
+        let start = serve_time(18, 0);
+        let sched = try_schedule_from_start(&tl, start).unwrap();
+        assert_eq!(sched.start_at, start);
+        assert_eq!(sched.serve_at, serve_time(18, 50));
+        // The untimed step stays untimed.
+        assert!(sched.nodes[1].node.duration.is_none());
+        assert!(sched.has_untimed_steps);
+    }
+
+    #[test]
+    fn too_long_steps_are_an_error_not_a_panic() {
+        let recipe = make_recipe(vec![step(0, "Age", vec![timer(None, Some("10000 hours"))])]);
+        let tl = build_timeline(&recipe);
+        assert_eq!(
+            try_schedule_backward(&tl, serve_time(19, 0)).unwrap_err(),
+            ScheduleError::TooLong
+        );
+        // Near the end of representable time, a long-but-allowed plan errors too.
+        let recipe = make_recipe(vec![step(0, "Rise", vec![timer(None, Some("48 hours"))])]);
+        let tl = build_timeline(&recipe);
+        assert_eq!(
+            try_schedule_from_start(&tl, NaiveDateTime::MAX).unwrap_err(),
+            ScheduleError::TooLong
+        );
+        assert_eq!(
+            try_schedule_backward(&tl, NaiveDateTime::MIN).unwrap_err(),
+            ScheduleError::TooLong
+        );
+        // The legacy entry point never panics.
+        let legacy = schedule_backward(&tl, NaiveDateTime::MIN);
+        assert!(legacy.nodes[0].node.duration.is_none());
     }
 
     #[test]

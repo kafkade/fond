@@ -8,5 +8,10 @@
 	<array>
 		<string>$(AppIdentifierPrefix)com.kafkade.fond</string>
 	</array>
+	<!-- Kitchen timer notifications break through Focus (#182). Signed builds
+	     need the Time Sensitive Notifications capability (#218); unsigned and
+	     ad-hoc builds deliver them as ordinary notifications. -->
+	<key>com.apple.developer.usernotifications.time-sensitive</key>
+	<true/>
 </dict>
 </plist>
