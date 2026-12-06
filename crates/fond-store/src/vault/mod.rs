@@ -15,6 +15,7 @@
 
 mod edit;
 mod entity;
+mod export;
 mod hlc;
 mod ids;
 mod jcs;
@@ -24,6 +25,7 @@ mod photo;
 mod projection;
 mod recipe;
 mod schema;
+mod snapshot;
 
 use std::path::Path;
 use std::sync::Arc;
@@ -38,6 +40,7 @@ pub use edit::{
     PHOTO_RETENTION_DAYS, PhotoEdits, PhotoSlot, PhotoSnapshot, RestoreOutcome,
 };
 pub use entity::FieldValue;
+pub use export::{DirFiles, ExportFiles, ExportImportReport, ExportReport};
 pub use hlc::Hlc;
 pub use ids::{SourceKey, SourceNamespace, derive_eid, normalized_name};
 pub use jcs::Json;
@@ -53,6 +56,11 @@ pub use recipe::{
     MAX_IMPORT_TEXT_JSON_LEN, RecipeDocument, RecipeView, SaveOutcome, SourceInfo,
 };
 pub use schema::{EntityKind, FieldSpec, FieldType, Identity, Scope};
+pub use snapshot::{
+    ChunkReader, ChunkWriter, DEFAULT_CHUNK_SIZE, HEADER_LEN, KDF_PROFILE, MIN_PASSPHRASE_CHARS,
+    PAYLOAD_KEY_CONTEXT, SNAPSHOT_MAGIC, SnapshotHeader, SnapshotParams, SnapshotSummary,
+    normalize_passphrase, payload_key, read_snapshot_header,
+};
 
 use crate::{DbKey, StoreError};
 

@@ -60,6 +60,8 @@ chacha20poly1305 = "0.11"
 argon2 = "0.6"
 zeroize = "1"
 blake3 = "1"
+base64 = "0.22"
+unicode-normalization = "0.1"
 rpassword = "7"
 tempfile = "3"
 clap_complete = "4"
@@ -67,3 +69,10 @@ comfy-table = "8"
 ratatui = "0.30"
 tokio = { version = "1", features = ["full"] }
 uniffi = "0.33"
+
+# Argon2id (vault snapshots, 64 MiB) is unusably slow unoptimized; keep tests fast.
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3

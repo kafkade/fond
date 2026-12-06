@@ -13,6 +13,7 @@
 //! conflicts, rename, delete, restore), photos, search, and projection rebuild.
 //! [`CookFolder`] reads a picked folder of `.cook` files for import.
 
+mod backup;
 mod client;
 mod cook;
 mod dto;
@@ -21,8 +22,10 @@ mod error;
 mod folder;
 mod handle;
 mod journal;
+mod switch;
 mod vault;
 
+pub use backup::*;
 pub use client::FondClient;
 pub use cook::*;
 pub use dto::*;
@@ -30,6 +33,7 @@ pub use editing::*;
 pub use error::FondError;
 pub use folder::*;
 pub use journal::*;
+pub use switch::*;
 pub use vault::*;
 
 /// Report the SQLite library linked into this binary.
