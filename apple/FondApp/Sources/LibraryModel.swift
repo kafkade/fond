@@ -223,8 +223,14 @@ final class LibraryModel: ObservableObject {
         try await perform { vault, _ in try vault.scaleRecipe(id: id, factor: factor, rules: rules) }
     }
 
-    func schedule(_ id: String, serveAt: String) async throws -> ScheduledTimelineDto? {
-        try await perform { vault, _ in try vault.scheduleTimeline(id: id, serveAt: serveAt) }
+    /// Plan a recipe for cook mode (`nil` when locked).
+    func cookPlan(
+        _ id: String, expected: String?, serve: CookServeDto, scale: ScaleFactorDto?, rules: Bool
+    ) async throws -> CookPlanOutcomeDto? {
+        try await perform { vault, _ in
+            try vault.cookPlan(
+                id: id, expectedRevision: expected, serve: serve, scale: scale, rules: rules)
+        }
     }
 
     // MARK: - Editing and Recently Deleted

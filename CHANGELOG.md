@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Cook mode on the encrypted library (#182): plan when to eat (**As Soon As Possible**, or a serve time with the steps worked backward from it), then cook one step at a time with that step's ingredients, scaled like the card, its timers, and Back / Next. Steps without a known time stay untimed. On iPhone it covers the library and keeps the screen awake; on Mac it opens a **Cooking** window (Window ▸ Return to Cooking, ⇧⌘R).
+- Kitchen timers that keep going in the background (#182): start one from a step or add your own (up to 24 hours) with an optional label. A notification says only "Timer done" and the label you typed, never what you're cooking. Running timers stay on fond's lock screen, and a cook comes straight back where you were after Face ID.
 - Create, edit, and delete recipes and their photos in the iPhone + Mac app (#181). **New Recipe** (+, ⌘N on Mac, or the empty library) and **Edit** open an editor with a form for the title, details, tags, and method (with a live ingredient list), or the recipe's Cooklang text. Saving changes only what you edited: everything else in the recipe, including comments, unknown fields, spacing, and line endings, stays exactly as it was. Photos are added from Photos, Files, or the camera, replaced, reordered (the first is the cover), and removed in the same editor, and are saved together with the text; Cancel discards everything.
 - **Recently Deleted** (sidebar, the iPhone tag menu, and Settings): deleted recipes wait there, and Restore brings them back with the photos deleted with them while those are still on the device (#181).
 - **Compare Versions** (#181): when a recipe was edited in two places, see both versions side by side with the changed lines marked, and keep one or both.
@@ -44,6 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Cook mode follows the app's design: olive only, no coloured cards, large type for reading at arm's length, and labelled Back and Next buttons (#182).
 - Smart scaling speaks plainly (#180): the explanations, the cook-time note, and the pan note now read like kitchen advice ("Salt and seasoning go by taste, so this is a range…") in the app and in `fond scale --rules`, and whole items that would scale to a fraction, like 4½ bay leaves, show as a range ("4 to 5") with the exact amount kept for reference
 - The app's settings screen is now called **Settings** and adds Security (lock) and iCloud Sync sections; until the library moves into the encrypted vault (#179, #180), your sample or synced-folder library opens only after you unlock fond (#178)
 - The Swift API opens the encrypted library with `FondVault.open(dataDir:key:)` instead of `FondClient.openEncrypted` (#177); `FondClient` keeps serving the existing plaintext library until the app moves to the vault
@@ -58,6 +61,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The app no longer opens its old unencrypted library or a synced recipes folder, and **Settings ▸ Recipe Storage** is gone (#180). The library now lives only in the encrypted vault; bringing recipes over from an existing folder arrives with migration (#179)
 - The Apple Watch companion app and its "Next up" widget are no longer part of the iPhone app (#174). They are paused for the iPhone + Mac alpha: the code stays in the repository, but the app no longer includes or talks to them
 - The `fond` command-line tool is no longer released (#174): tagging a version no longer builds CLI binaries, creates a GitHub release, or publishes crates to crates.io. The CLI stays available as a developer tool built from source (`cargo run -p fond`) and keeps working on its own file-based library
+
+### Fixed
+
+- Cook mode no longer crashes on a long step whose 60th byte falls inside an accented or other non-ASCII character (#182).
+- On iPad, each window now hides behind the privacy cover on its own when it isn't active, so the app switcher never shows a recipe from a window in the background (#182).
 
 ### Security
 

@@ -13,6 +13,18 @@ use crate::slug::{slugify, title_from_stem};
 /// If the file lacks a `title` metadata key, the title is derived
 /// from `file_stem` (e.g., `"chicken-adobo"` → `"Chicken Adobo"`).
 pub fn parse_cook(content: &str, file_stem: &str) -> Result<Recipe, DomainError> {
+    parse_cook_with_step_ingredients(content, file_stem).map(|(recipe, _)| recipe)
+}
+
+/// [`parse_cook`], plus each step's ingredients: for every entry of
+/// [`Recipe::steps`], the indices into [`Recipe::ingredients`] of the
+/// ingredient occurrences the step mentions, in order (a text paragraph has
+/// none). Each occurrence keeps its own index, so a `&` reference with its own
+/// quantity is its own entry.
+pub fn parse_cook_with_step_ingredients(
+    content: &str,
+    file_stem: &str,
+) -> Result<(Recipe, Vec<Vec<usize>>), DomainError> {
     let parser = CooklangParser::new(Extensions::all(), Default::default());
     let result = parser.parse(content);
     let scaled = result
@@ -89,6 +101,7 @@ pub fn parse_cook(content: &str, file_stem: &str) -> Result<Recipe, DomainError>
 
     // Extract steps with timers
     let mut steps = Vec::new();
+    let mut step_ingredients: Vec<Vec<usize>> = Vec::new();
     let mut order = 0u32;
     for section in &scaled.sections {
         let section_name = section.name.clone();
@@ -97,6 +110,7 @@ pub fn parse_cook(content: &str, file_stem: &str) -> Result<Recipe, DomainError>
                 cooklang::Content::Step(step) => {
                     let mut body = String::new();
                     let mut timers = Vec::new();
+                    let mut mentioned: Vec<usize> = Vec::new();
 
                     for si in &step.items {
                         match si {
@@ -104,6 +118,9 @@ pub fn parse_cook(content: &str, file_stem: &str) -> Result<Recipe, DomainError>
                             cooklang::Item::Ingredient { index } => {
                                 if let Some(ing) = scaled.ingredients.get(*index) {
                                     body.push_str(&ing.name);
+                                    if !mentioned.contains(index) {
+                                        mentioned.push(*index);
+                                    }
                                 }
                             }
                             cooklang::Item::Cookware { index } => {
@@ -140,6 +157,7 @@ pub fn parse_cook(content: &str, file_stem: &str) -> Result<Recipe, DomainError>
                         timers,
                         order,
                     });
+                    step_ingredients.push(mentioned);
                     order += 1;
                 }
                 cooklang::Content::Text(text) => {
@@ -149,6 +167,7 @@ pub fn parse_cook(content: &str, file_stem: &str) -> Result<Recipe, DomainError>
                         timers: Vec::new(),
                         order,
                     });
+                    step_ingredients.push(Vec::new());
                     order += 1;
                 }
             }
@@ -157,7 +176,7 @@ pub fn parse_cook(content: &str, file_stem: &str) -> Result<Recipe, DomainError>
 
     let now = Utc::now();
 
-    Ok(Recipe {
+    let recipe = Recipe {
         slug,
         title,
         source: get("source"),
@@ -175,5 +194,6 @@ pub fn parse_cook(content: &str, file_stem: &str) -> Result<Recipe, DomainError>
         created_at: now,
         updated_at: now,
         raw_source: Some(content.to_string()),
-    })
+    };
+    Ok((recipe, step_ingredients))
 }

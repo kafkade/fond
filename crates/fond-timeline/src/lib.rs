@@ -20,4 +20,7 @@ pub use coordinate::{
 };
 pub use model::*;
 pub use resource::{KitchenResources, OvenTemp, ResourceKind, ResourceRequirement};
-pub use schedule::schedule_backward;
+pub use schedule::{
+    MAX_STEP_SECONDS, ScheduleError, schedule_backward, try_schedule_backward,
+    try_schedule_from_start,
+};

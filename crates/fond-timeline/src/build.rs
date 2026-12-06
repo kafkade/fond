@@ -122,8 +122,14 @@ fn build_label(step: &fond_domain::Step) -> String {
     if body.len() <= 60 {
         body.to_string()
     } else {
-        // Find word boundary near 60 chars
-        let truncated = &body[..60];
+        // Find word boundary near 60 bytes, never inside a character.
+        let cut = body
+            .char_indices()
+            .map(|(i, _)| i)
+            .take_while(|&i| i <= 60)
+            .last()
+            .unwrap_or(0);
+        let truncated = &body[..cut];
         match truncated.rfind(' ') {
             Some(pos) => format!("{}…", &body[..pos]),
             None => format!("{truncated}…"),
@@ -133,6 +139,20 @@ fn build_label(step: &fond_domain::Step) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn long_labels_cut_on_a_character_boundary() {
+        // "é" straddles byte 60.
+        let body = format!("{}é and more text after the cut", "a".repeat(59));
+        let step = fond_domain::Step {
+            section: None,
+            body,
+            timers: vec![],
+            order: 0,
+        };
+        let label = build_label(&step);
+        assert!(label.ends_with('…'));
+    }
+
     use chrono::Utc;
     use fond_domain::{Recipe, Step, Timer};
 

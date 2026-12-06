@@ -15,7 +15,7 @@ use fond_store::{
     FondDb, RecipeRepository, bytes_hash, content_hash, read_recipe_file, reindex_cancellable,
     remove_old_file_after_rename, write_recipe_file,
 };
-use fond_timeline::{build_timeline, schedule_backward};
+use fond_timeline::{build_timeline, try_schedule_backward};
 
 use crate::dto::*;
 use crate::error::FondError;
@@ -181,7 +181,9 @@ impl FondClient {
         let recipe = self.load_recipe(slug)?;
         let serve_at = parse_naive_datetime(&serve_at)?;
         let timeline = build_timeline(&recipe);
-        Ok(schedule_backward(&timeline, serve_at).into())
+        Ok(try_schedule_backward(&timeline, serve_at)
+            .map_err(crate::cook::too_long)?
+            .into())
     }
 
     // ── Editing / write-back ──────────────────────────────────────

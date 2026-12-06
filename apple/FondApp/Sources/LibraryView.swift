@@ -10,6 +10,9 @@ import FondKit
 /// compact width uses two columns instead.
 struct LibraryView: View {
     @EnvironmentObject private var library: LibraryModel
+    @EnvironmentObject private var session: CookSessionModel
+    /// This scene's identity for cook mode: it outlives the view (relock).
+    @SceneStorage("fond.scene") private var sceneID = ""
     @State private var selection: String?
     @State private var columns: NavigationSplitViewVisibility = .all
     /// Survives the split being rebuilt when the size class changes; dies
@@ -63,6 +66,23 @@ struct LibraryView: View {
             #endif
         }
         .environment(\.scaleMemory, scaleMemory)
+        .environment(\.cookScene, sceneID)
+        .onAppear { if sceneID.isEmpty { sceneID = UUID().uuidString } }
+        #if os(iOS)
+        .safeAreaInset(edge: .bottom) {
+            if session.isActive, !showsCook {
+                ReturnToCookingBar { session.claim(scene: sceneID) }
+            }
+        }
+        .fullScreenCover(isPresented: Binding(
+            get: { showsCook },
+            set: { if !$0 { session.hide() } }
+        )) {
+            CookModeView()
+                .environmentObject(library)
+                .environmentObject(session)
+        }
+        #endif
         .modifier(FolderImportPresenter(model: library.folderImport))
         .environment(\.libraryActions, actions)
         .focusedSceneValue(\.newRecipeAction, actions.newRecipe)
@@ -99,6 +119,11 @@ struct LibraryView: View {
                 selection = nil
             }
         }
+    }
+
+    /// The cook screen belongs to this scene and should be up.
+    private var showsCook: Bool {
+        session.isActive && session.presented && !sceneID.isEmpty && session.ownerScene == sceneID
     }
 
     private var threeColumns: some View {
@@ -530,3 +555,62 @@ enum RecipeFormat {
         }
     }
 }
+
+// MARK: - Cooking
+
+extension EnvironmentValues {
+    /// The scene a library view is in, for cook mode (empty on the Mac).
+    @Entry var cookScene = ""
+}
+
+#if os(iOS)
+/// Under the library while a cook is on and its screen is closed: the soonest
+/// timer and the way back.
+private struct ReturnToCookingBar: View {
+    @EnvironmentObject private var session: CookSessionModel
+    let open: () -> Void
+
+    var body: some View {
+        Button(action: open) {
+            HStack(spacing: 12) {
+                Image(systemName: "flame")
+                    .font(.title3)
+                    .foregroundStyle(FondTheme.olive)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Return to Cooking")
+                        .font(.headline)
+                    if let detail {
+                        Text(detail)
+                            .font(.subheadline)
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.up")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, minHeight: 56)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 22, style: .continuous))
+        .padding(.horizontal, 12)
+        .padding(.bottom, 4)
+    }
+
+    /// "Timer 2 · 4:12" for the timer that ends soonest.
+    private var detail: String? {
+        let timers = session.timers
+        guard let next = timers.ordered.first else { return session.plan?.title }
+        let left = next.state == .finished
+            ? "Done" : KitchenTimerModel.clock(next.secondsLeft(at: timers.now))
+        return "\(session.label(for: next)) · \(left)"
+    }
+}
+#endif

@@ -340,3 +340,42 @@ fn recipe_round_trips_through_json() {
     let deserialized: fond_domain::Recipe = serde_json::from_str(&json).unwrap();
     assert_eq!(recipe, deserialized);
 }
+
+// ── Step ingredients (cook mode) ──────────────────────────────────
+
+#[test]
+fn step_ingredients_follow_each_step_in_order() {
+    let text = "Boil @water{2%l} with @salt{1%tsp}.\n\n\
+                > A note between steps.\n\n\
+                == Sauce ==\n\n\
+                Melt @butter{30%g}, then add @&salt{1/2%tsp} and @salt{}.\n";
+    let (recipe, steps) = fond_domain::parse_cook_with_step_ingredients(text, "soup").unwrap();
+    assert_eq!(steps.len(), recipe.steps.len());
+    let names = |i: usize| -> Vec<(String, Option<String>)> {
+        steps[i]
+            .iter()
+            .map(|&k| {
+                let ing = &recipe.ingredients[k];
+                (ing.name.clone(), ing.quantity.clone())
+            })
+            .collect()
+    };
+    assert_eq!(
+        names(0),
+        vec![
+            ("water".to_string(), Some("2".to_string())),
+            ("salt".to_string(), Some("1".to_string()))
+        ]
+    );
+    // The note paragraph mentions nothing.
+    assert!(steps[1].is_empty());
+    // The `&` reference keeps its own quantity as its own occurrence.
+    let sauce = names(2);
+    assert_eq!(sauce[0], ("butter".to_string(), Some("30".to_string())));
+    assert_eq!(sauce[1], ("salt".to_string(), Some("1/2".to_string())));
+    assert_eq!(recipe.steps[2].section.as_deref(), Some("Sauce"));
+    // Same parse as `parse_cook`.
+    let plain = fond_domain::parse_cook(text, "soup").unwrap();
+    assert_eq!(plain.ingredients, recipe.ingredients);
+    assert_eq!(plain.steps, recipe.steps);
+}

@@ -16,7 +16,7 @@ use fond_store::vault::{
     ProjectedRecipe, RebuildReport, RecipeView, SaveOutcome, SourceKey, TagCount, Thumbnail,
 };
 use fond_store::{DB_KEY_LEN, DbKey, Vault};
-use fond_timeline::{build_timeline, schedule_backward};
+use fond_timeline::{build_timeline, try_schedule_backward};
 use uuid::Uuid;
 use zeroize::Zeroize;
 
@@ -440,7 +440,9 @@ impl FondVault {
     ) -> Result<ScheduledTimelineDto, FondError> {
         let recipe = self.parsed(&id)?;
         let serve_at = parse_naive_datetime(&serve_at)?;
-        Ok(schedule_backward(&build_timeline(&recipe), serve_at).into())
+        Ok(try_schedule_backward(&build_timeline(&recipe), serve_at)
+            .map_err(crate::cook::too_long)?
+            .into())
     }
 
     /// Import a `.cook` file's exact bytes (valid UTF-8). The same bytes always

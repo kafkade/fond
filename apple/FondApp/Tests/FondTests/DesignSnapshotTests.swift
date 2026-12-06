@@ -177,6 +177,38 @@ final class DesignSnapshotTests: XCTestCase {
                         AnyView(screen(NavigationStack { RecentlyDeletedView(inSheet: true) }.tint(FondTheme.olive))),
                         .light, .large)
 
+        // Cook mode (#182): the plan, a step with its timers, the finish, and
+        // the lock screen with timers running.
+        library.reloadAll()
+        let cook = CookSessionModel()
+        cook.begin(recipeID: adobo, scale: .toServings(servings: 6), smart: false, scene: nil)
+        await cook.load(using: library)
+        func cookShot() -> AnyView {
+            AnyView(CookModeView().environmentObject(library).environmentObject(cook))
+        }
+        try await shoot("\(device)-cook-plan-light", cookShot(), .light, .large)
+        try await shoot("\(device)-cook-plan-dark", cookShot(), .dark, .large)
+        cook.start(in: library)
+        await cook.load(using: library)
+        cook.go(to: 1)
+        if let step = cook.plan?.steps[1], let seconds = step.timers.first?.seconds {
+            cook.startTimer(step: step.index, timer: 0, seconds: seconds)
+        }
+        cook.startFreeTimer(seconds: 18 * 60, label: "Rice")
+        try await shoot("\(device)-cook-step-light", cookShot(), .light, .large)
+        try await shoot("\(device)-cook-step-dark", cookShot(), .dark, .large)
+        try await shoot("\(device)-cook-step-ax", cookShot(), .light, .accessibility2)
+        cook.finish()
+        try await shoot("\(device)-cook-finish-light", cookShot(), .light, .large)
+        cook.dropPlanForLock()
+        let lock = AnyView(LockView()
+            .environmentObject(VaultController(directory: dir))
+            .environmentObject(cook)
+            .tint(FondTheme.olive))
+        try await shoot("\(device)-lock-timers-light", lock, .light, .large)
+        try await shoot("\(device)-lock-timers-dark", lock, .dark, .large)
+        cook.end()
+
         // A fresh, empty library with its two ways in.
         let emptyDir = dir.appendingPathComponent("empty", isDirectory: true)
         try FileManager.default.createDirectory(at: emptyDir, withIntermediateDirectories: true)
