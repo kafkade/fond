@@ -111,6 +111,27 @@ Enrollment (#186) starts only when it is `1`, so nothing is uploaded before the 
   separate changes, on the owner's explicit choice.
 - Thumbnails (≤ 512 KiB) are produced by the caller in memory and stored per asset, device-local.
 
+## Notes, ratings, and cook log
+
+The owner's journal (#183, R-07) uses the personal `note`, `rating`, and `cook_log` entities of ADR-025 §6.3
+through typed writes in `vault/journal.rs`, each one change (op, outbox row) and each checked inside its own
+transaction: the row is the owner's (by `(id, owner)`), its tombstone state, and its recipe is visible (a recipe in
+conflict is visible). Edits, deletes, and undo under a hidden recipe are refused; reads (`recipe_journal`) return
+nothing for it. A deleted recipe only hides its journal, so restoring it shows exactly what was live; tombstoned
+rows stay deleted.
+
+- **Notes:** many per recipe, body stored exactly as typed, not blank, at most 32 KiB of UTF-8 (`MAX_JOURNAL_TEXT_BYTES`,
+  also the cook-note limit). Edit writes `body`; delete and undo write `deleted`.
+- **Rating:** one slot per recipe and owner (derived ID). Create writes `recipe, score, deleted:false`; a new score
+  writes `score`; clearing writes `deleted:true`; rating again after clearing revives the slot with
+  `score, deleted:false` in one put. No-ops write nothing.
+- **Cook log:** the caller chooses the log's UUIDv7 once per cook (`new_record_id`), so logging the same cook again
+  (a retry after a relock, a second tap) writes nothing; a reused ID that is deleted, another owner's, for another
+  recipe, or under a hidden recipe is refused, never revived. IDs that aren't RFC 4122 version 7 are refused.
+  `finished` ≥ `started`; `steps_done` ≤ `steps_total` (steps reached in cook mode; a hand-logged cook has none).
+  Edits change `finished` and `notes` (set or unset).
+- Library rows carry the owner's live rating and latest `finished` time, read with indexed subqueries (N-09).
+
 ## Op log and outbox
 
 Every mutation runs in **one** SQLite transaction that writes the entity state, the op drafts, one `outbox` row, the

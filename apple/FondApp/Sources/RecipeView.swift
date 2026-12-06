@@ -31,6 +31,13 @@ struct RecipeView: View {
     /// Photos deleted with this recipe that can still come back (an
     /// interrupted two-step restore).
     @State private var restorable: UInt32 = 0
+    /// The owner's notes, rating, and cooks (#183).
+    @State private var journal: RecipeJournalDto?
+    /// Rating writes run one at a time, in tap order.
+    @State private var ratingWrite: Task<Void, Never>?
+    @State private var ratingProblem: String?
+    /// The rating the vault holds (the card may show a newer pending one).
+    @State private var savedRating: UInt8?
     @State private var restoringPhotos = false
 
     var body: some View {
@@ -144,7 +151,7 @@ struct RecipeView: View {
                             if heroHasLocation { locationButton }
                         }
                 }
-                RecipeHeader(detail: detail)
+                RecipeHeader(detail: detail, rating: journal.map(\.rating), ratingProblem: ratingProblem, onRate: rate)
                     .padding(.horizontal, margin)
                     .padding(.top, hero == nil ? 16 : 20)
                     .onScrollVisibilityChange(threshold: 0.2) { visible in
@@ -159,11 +166,17 @@ struct RecipeView: View {
                     Fiche(recipeID: recipeID, recipe: parsed, wide: wide)
                         .padding(.horizontal, margin)
                         .padding(.top, 24)
-                        .padding(.bottom, 40)
                 } else {
                     RawText(text: detail.recipe.text)
-                        .padding(margin)
+                        .padding(.horizontal, margin)
+                        .padding(.top, margin)
                 }
+                if let journal {
+                    JournalSection(recipeID: recipeID, journal: journal)
+                        .padding(.horizontal, margin)
+                        .padding(.top, 40)
+                }
+                Color.clear.frame(height: 40)
             }
             .frame(maxWidth: 1100, alignment: .leading)
             .frame(maxWidth: .infinity)
@@ -190,7 +203,11 @@ struct RecipeView: View {
     private func load() async {
         do {
             let found = try await library.detail(recipeID)
+            let history = found == nil ? nil : try? await library.journal(recipeID)
+            guard !Task.isCancelled else { return }
             detail = found
+            journal = history
+            savedRating = history?.rating
             loaded = true
             restorable = found == nil ? 0 : (await library.restorablePhotos(recipeID))?.present ?? 0
             if let cover = found?.photos.first(where: \.available) {
@@ -205,6 +222,29 @@ struct RecipeView: View {
             }
         } catch {
             loadError = LibraryModel.describe(error)
+        }
+    }
+
+    /// Rate (or clear) at once; the vault writes follow in tap order, and a
+    /// failed write puts back the saved rating.
+    private func rate(_ score: UInt8?) {
+        journal?.rating = score
+        ratingProblem = nil
+        let previous = ratingWrite
+        let session = library.currentSession
+        let id = recipeID
+        ratingWrite = Task {
+            await previous?.value
+            do {
+                guard try await library.journalChange(in: session, {
+                    try $0.setRating(recipe: id, score: score)
+                }) != nil else { return }
+                savedRating = score
+            } catch {
+                // Put back what the vault holds, unless a newer tap is showing.
+                if journal?.rating == score { journal?.rating = savedRating }
+                ratingProblem = "The rating couldn’t be saved."
+            }
         }
     }
 
@@ -270,6 +310,10 @@ struct RecipeView: View {
 
 private struct RecipeHeader: View {
     let detail: VaultRecipeDetailDto
+    /// `nil` until the journal has loaded; then the rating, if any.
+    let rating: UInt8??
+    let ratingProblem: String?
+    let onRate: (UInt8?) -> Void
     @Environment(\.libraryActions) private var actions
     @State private var expanded = false
     @State private var truncated = false
@@ -286,6 +330,14 @@ private struct RecipeHeader: View {
                 Text(meta)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
+            }
+            if let rating {
+                StarRating(rating: rating, onChange: onRate)
+                if let ratingProblem {
+                    Text(ratingProblem)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
             }
             if let story = recipe?.description, !story.isEmpty {
                 story_(story)

@@ -266,6 +266,13 @@ Native controls carry their platform shape and states, tinted olive. The compone
 - **Away from cook mode:** the lock screen lists every timer (running, paused, or rung) under Unlock, with the label the owner typed or "Timer 2", never recipe text. On iPhone a **Return to Cooking** bar on Liquid Glass (olive flame, the next timer in tabular digits) sits under the library.
 - No orange, green, or red: state shows through olive, secondary text, and symbols.
 
+### Notes and cooks
+
+- **Rating:** five SF stars under the meta line, filled olive for the score and tertiary outlines for the rest, each a 44pt target on iPhone (28pt on Mac). Tapping the current score clears it. VoiceOver hears one adjustable "Rating, 4 of 5 stars" with a Clear Rating action.
+- **After the method:** two heads in `.title2` bold like Ingredients and Method, **Notes** and **Cooked**, each with a borderless olive "+" action (Add Note, Log a Cook) trailing, stacked under the head at accessibility sizes. Rows are flat with hairline dividers: a note's text in body over its date in secondary footnote; a cook's day ("Thursday, December 3") over a secondary line in middle dots ("6:04 PM · 1 hr, 12 min · 7 of 7 steps", only what was recorded), then its note in secondary body. Empty states are one secondary line ("No notes yet.", "Not cooked yet."). Edit and Delete live in the context menu and as accessibility actions; a deletion shows "Note deleted." with an Undo button for a few seconds.
+- **Sheets:** native grouped forms with Cancel and Save: New/Edit Note (a text editor), Log a Cook (a date-and-time picker and a note), and cook mode's Log This Cook (the cook's summary and a note).
+- **Library rows:** the meta line adds the rating (a star symbol and the digit) and "Cooked Dec 3", joined by middle dots, wrapping to two lines rather than clipping.
+
 ### Ingredient row (signature)
 
 Name on the left, quantity on the right, a hairline divider below, at least 44pt tall. Unchanged quantities are secondary. After scaling, changed quantities turn semibold olive and flash olive once. The flash holds for 60ms, then fades over 0.9s ease-out, and it is skipped when Reduce Motion is on. "optional" follows the name in secondary caption.

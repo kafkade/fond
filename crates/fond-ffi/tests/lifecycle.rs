@@ -583,4 +583,62 @@ mod encrypted {
         // The vault still answers after every outcome.
         assert!(vault.list_recipes(None).unwrap().is_empty());
     }
+
+    #[test]
+    fn notes_ratings_and_cooks_round_trip_through_the_ffi() {
+        use fond_ffi::{CookLogInputDto, NoteChangeDto, new_record_id};
+
+        let dir = TempDir::new().unwrap();
+        let vault =
+            FondVault::open(dir.path().to_string_lossy().into_owned(), vec![7; 32]).unwrap();
+        let id = vault
+            .create_recipe_with_photos(SAMPLE.into(), vec![])
+            .unwrap();
+        let note = vault.add_note(id.clone(), "Crispier bread".into()).unwrap();
+        assert!(vault.set_rating(id.clone(), Some(4)).unwrap());
+        let log = new_record_id();
+        let input = CookLogInputDto {
+            started: 1_800_000_000,
+            finished: 1_800_000_600,
+            steps_done: Some(1),
+            steps_total: Some(1),
+            notes: None,
+        };
+        assert!(
+            vault
+                .log_cook(log.clone(), id.clone(), input.clone())
+                .unwrap()
+        );
+        assert!(
+            !vault.log_cook(log.clone(), id.clone(), input).unwrap(),
+            "a retry is a no-op"
+        );
+        assert!(
+            vault
+                .edit_cook_log(
+                    log.clone(),
+                    None,
+                    NoteChangeDto::Set {
+                        text: "Good".into()
+                    }
+                )
+                .unwrap()
+        );
+
+        let journal = vault.recipe_journal(id.clone()).unwrap().unwrap();
+        assert_eq!(journal.notes[0].id, note);
+        assert_eq!(journal.rating, Some(4));
+        assert_eq!(journal.cooks[0].finished, 1_800_000_600);
+        assert_eq!(journal.cooks[0].notes.as_deref(), Some("Good"));
+        let row = &vault.list_recipes(None).unwrap()[0];
+        assert_eq!(
+            (row.rating, row.last_cooked),
+            (Some(4), Some(1_800_000_600))
+        );
+
+        assert!(vault.delete_note(note.clone()).unwrap());
+        assert!(vault.restore_note(note).unwrap());
+        assert!(vault.delete_recipe(id.clone()).unwrap());
+        assert!(vault.recipe_journal(id).unwrap().is_none());
+    }
 }

@@ -474,11 +474,12 @@ struct RecipeRow: View {
                 Text(recipe.title)
                     .font(.headline)
                     .lineLimit(2)
-                if !meta.isEmpty {
-                    Text(meta)
+                if let meta = metaText {
+                    meta
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        .lineLimit(2)
+                        .accessibilityLabel(spokenMeta)
                 }
                 if !recipe.tags.isEmpty {
                     Text(recipe.tags.prefix(2).joined(separator: " · "))
@@ -498,10 +499,32 @@ struct RecipeRow: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var meta: String {
-        [RecipeFormat.duration(recipe.totalTimeMinutes, fallback: recipe.totalTime), recipe.source]
-            .filter { !$0.isEmpty }
-            .joined(separator: " · ")
+    /// Total time · rating · last cooked · source, joined with middle dots.
+    private var parts: [Text] {
+        var out: [Text] = []
+        let time = RecipeFormat.duration(recipe.totalTimeMinutes, fallback: recipe.totalTime)
+        if !time.isEmpty { out.append(Text(time)) }
+        if let rating = recipe.rating {
+            out.append(Text("\(Image(systemName: "star.fill")) \(rating)"))
+        }
+        if let cooked = recipe.lastCooked { out.append(Text("Cooked \(JournalFormat.short(cooked))")) }
+        if !recipe.source.isEmpty { out.append(Text(recipe.source)) }
+        return out
+    }
+
+    private var metaText: Text? {
+        guard let first = parts.first else { return nil }
+        return parts.dropFirst().reduce(first) { Text("\($0) · \($1)") }
+    }
+
+    private var spokenMeta: String {
+        var out: [String] = []
+        let time = RecipeFormat.duration(recipe.totalTimeMinutes, fallback: recipe.totalTime)
+        if !time.isEmpty { out.append(time) }
+        if let rating = recipe.rating { out.append("rated \(rating) of 5") }
+        if let cooked = recipe.lastCooked { out.append("cooked \(JournalFormat.short(cooked))") }
+        if !recipe.source.isEmpty { out.append(recipe.source) }
+        return out.joined(separator: ", ")
     }
 }
 

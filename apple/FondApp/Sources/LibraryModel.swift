@@ -233,6 +233,30 @@ final class LibraryModel: ObservableObject {
         }
     }
 
+    // MARK: - Notes, rating, and cooks (#183)
+
+    /// The owner's notes, rating, and cooks for a recipe (`nil` when locked or
+    /// the recipe isn't visible).
+    func journal(_ id: String) async throws -> RecipeJournalDto? {
+        try await perform { vault, _ in try vault.recipeJournal(recipe: id) } ?? nil
+    }
+
+    /// One journal change in `session` (the current one when `nil`), then the
+    /// list (ratings, last cooked) and open screens reload. `nil` when that
+    /// session has ended (the library locked first).
+    @discardableResult
+    func journalChange<T>(
+        in session: LibrarySession? = nil,
+        _ work: @escaping @Sendable (FondVault) throws -> T
+    ) async throws -> T? {
+        guard let session = session ?? currentSession, isLive(session) else { return nil }
+        let value = try await perform(in: session) { vault, session in
+            try session.admit { try work(vault) }
+        }
+        if isLive(session) { reloadAll() }
+        return value ?? nil
+    }
+
     // MARK: - Editing and Recently Deleted
 
     /// Move a recipe and its photos to Recently Deleted.

@@ -183,6 +183,9 @@ struct CookModeView: View {
                 Button("Try Again") { Task { await session.load(using: library) } }
                     .buttonStyle(.borderedProminent)
             }
+        case .changed where session.phase == .finished:
+            // The cook is done; it can still be logged (by recipe, not version).
+            FinishScreen(plan: nil)
         case .changed:
             ContentUnavailableView {
                 Label("This Recipe Changed", systemImage: "arrow.triangle.2.circlepath")
@@ -719,8 +722,11 @@ private struct FlowButtons<Content: View>: View {
 // MARK: - Finish
 
 private struct FinishScreen: View {
-    let plan: CookPlanDto
+    /// `nil` when the recipe changed after the cook finished.
+    let plan: CookPlanDto?
+    @EnvironmentObject private var library: LibraryModel
     @EnvironmentObject private var session: CookSessionModel
+    @State private var ticket: CookSessionModel.LogTicket?
 
     var body: some View {
         ScrollView {
@@ -743,14 +749,28 @@ private struct FinishScreen: View {
                     .frame(maxWidth: 480)
                     .padding(.top, 12)
                 }
-                // Logging this cook (date and a note) joins here with #183.
-                Button {
-                    session.end()
-                } label: {
-                    Text(session.timers.hasLiveTimers ? "Stop Timers and Finish" : "Done")
-                        .frame(minWidth: 200)
+                VStack(spacing: 12) {
+                    if session.logged {
+                        Label("Logged", systemImage: "checkmark")
+                            .foregroundStyle(FondTheme.olive)
+                            .font(.headline)
+                    } else {
+                        Button {
+                            ticket = session.logTicket(in: library)
+                        } label: {
+                            Label("Log This Cook", systemImage: "book.pages")
+                                .frame(minWidth: 200)
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                    Button {
+                        session.end()
+                    } label: {
+                        Text(session.timers.hasLiveTimers ? "Stop Timers and Finish" : "Done")
+                            .frame(minWidth: 200)
+                    }
+                    .buttonStyle(session.logged ? AnyPrimitiveButtonStyle(.borderedProminent) : AnyPrimitiveButtonStyle(.bordered))
                 }
-                .buttonStyle(.borderedProminent)
                 .controlSize(.large)
                 .padding(.top, 12)
             }
@@ -758,19 +778,104 @@ private struct FinishScreen: View {
             .frame(maxWidth: .infinity)
             .padding(.top, 40)
         }
+        .sheet(isPresented: Binding(get: { ticket != nil }, set: { if !$0 { ticket = nil } })) {
+            if let ticket {
+                FinishLogSheet(summary: detail) { note in
+                    (try? await session.logCook(ticket, note: note, using: library)) ?? false
+                }
+            }
+        }
     }
 
     private var detail: String {
-        var parts = [plan.title]
+        var parts: [String] = []
+        if let title = plan?.title { parts.append(title) }
         if let started = session.startedAt {
             parts.append("Started \(started.formatted(date: .omitted, time: .shortened))")
-            let minutes = Int(Date().timeIntervalSince(started) / 60)
+            let minutes = Int((session.finishedAt ?? Date()).timeIntervalSince(started) / 60)
             if minutes > 0 {
                 parts.append(Duration.seconds(minutes * 60)
                     .formatted(.units(allowed: [.hours, .minutes], width: .abbreviated)))
             }
         }
         return parts.joined(separator: " · ")
+    }
+}
+
+/// The two button styles the finish screen switches between.
+private struct AnyPrimitiveButtonStyle: PrimitiveButtonStyle {
+    private let make: (Configuration) -> AnyView
+
+    init<S: PrimitiveButtonStyle>(_ style: S) {
+        make = { AnyView(style.makeBody(configuration: $0)) }
+    }
+
+    func makeBody(configuration: Configuration) -> some View { make(configuration) }
+}
+
+/// Log the cook that just finished: what it was, and an optional note.
+private struct FinishLogSheet: View {
+    let summary: String
+    let save: (String?) async -> Bool
+    @Environment(\.dismiss) private var dismiss
+    @State private var note = ""
+    @State private var saving = false
+    @State private var failed = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Text(summary)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
+                Section {
+                    TextEditor(text: $note)
+                        .frame(minHeight: 120)
+                        .accessibilityLabel("Note")
+                } header: {
+                    Text("Note")
+                } footer: {
+                    if failed {
+                        Text("This cook couldn’t be logged. The recipe may have been deleted.")
+                    } else if note.utf8.count > NoteEditorSheet.maxBytes {
+                        Text("This note is too long to save.")
+                    } else {
+                        Text("Optional. How it went, what to change next time.")
+                    }
+                }
+            }
+            .formStyle(.grouped)
+            .navigationTitle("Log This Cook")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        saving = true
+                        let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
+                        Task {
+                            if await save(trimmed.isEmpty ? nil : note) {
+                                dismiss()
+                            } else {
+                                failed = true
+                            }
+                            saving = false
+                        }
+                    }
+                    .disabled(saving || note.utf8.count > NoteEditorSheet.maxBytes)
+                }
+            }
+        }
+        .tint(FondTheme.olive)
+        #if os(macOS)
+        .frame(minWidth: 420, minHeight: 320)
+        #endif
     }
 }
 

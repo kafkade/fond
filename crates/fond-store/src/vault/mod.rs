@@ -18,6 +18,7 @@ mod entity;
 mod hlc;
 mod ids;
 mod jcs;
+mod journal;
 mod ops;
 mod photo;
 mod projection;
@@ -40,6 +41,10 @@ pub use entity::FieldValue;
 pub use hlc::Hlc;
 pub use ids::{SourceKey, SourceNamespace, derive_eid, normalized_name};
 pub use jcs::Json;
+pub use journal::{
+    CookLogInput, CookLogRow, MAX_JOURNAL_TEXT_BYTES, NoteRow, RecipeJournal, TextEdit,
+    time_text_of,
+};
 pub use ops::{MAX_BATCH_BODY, OpRecord, OutboxEntry};
 pub use photo::{MAX_PHOTO_BYTES, MAX_THUMBNAIL_BYTES, PhotoInfo, StoredThumbnail, Thumbnail};
 pub use projection::{ProjectedRecipe, RebuildReport, TagCount};
