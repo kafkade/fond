@@ -69,10 +69,11 @@ struct SettingsView: View {
             } label: {
                 Label("Recently Deleted", systemImage: "trash")
             }
+            OlderCopyRows(model: library.olderCopy) { dismiss() }
         } header: {
             Text("Library")
         } footer: {
-            Text("Copies the .cook files and their photos from a folder, such as your fond folder, into your encrypted library. The folder isn’t changed.")
+            OlderCopyFooter(model: library.olderCopy)
         }
     }
 

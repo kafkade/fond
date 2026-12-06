@@ -84,6 +84,7 @@ struct LibraryView: View {
         }
         #endif
         .modifier(FolderImportPresenter(model: library.folderImport))
+        .modifier(OlderCopyNotice(model: library.olderCopy))
         .environment(\.libraryActions, actions)
         .focusedSceneValue(\.newRecipeAction, actions.newRecipe)
         .sheet(item: $editorRequest, onDismiss: {
