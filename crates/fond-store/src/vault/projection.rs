@@ -54,6 +54,10 @@ pub struct ProjectedRecipe {
     pub in_conflict: bool,
     /// The displayed text did not parse; the title falls back to the slug.
     pub parse_error: bool,
+    /// The owner's rating (1–5), if any.
+    pub rating: Option<u8>,
+    /// When the owner last finished cooking it (ADR-025 `time` text).
+    pub last_cooked: Option<String>,
 }
 
 /// A tag and how many visible recipes carry it.
@@ -384,6 +388,7 @@ impl Vault {
                 let id: String = r.get(1)?;
                 let cover: Option<String> = r.get(11)?;
                 let cover_asset: Option<String> = r.get(12)?;
+                let rating: Option<i64> = r.get(13)?;
                 Ok((
                     r.get(0)?,
                     ProjectedRecipe {
@@ -402,6 +407,8 @@ impl Vault {
                         cover_asset: cover_asset.and_then(|c| parse_uuid(&c)),
                         in_conflict: r.get(9)?,
                         parse_error: r.get(10)?,
+                        rating: rating.and_then(|s| u8::try_from(s).ok()),
+                        last_cooked: r.get(14)?,
                     },
                 ))
             })?
@@ -484,8 +491,11 @@ pub(crate) fn search_sql() -> String {
 /// the first live photo whose bytes are present, by `(pos, id)`.
 pub(crate) const ROW_SELECT: &str = "SELECT p.pid, p.recipe, p.slug, p.title, p.description, p.source, \
      p.servings, p.total_time, p.total_time_minutes, p.in_conflict, p.parse_error, \
-     c.id, c.asset \
-     FROM proj_recipes p LEFT JOIN photos c ON c.id = (SELECT ph.id FROM photos ph \
+     c.id, c.asset, \
+     (SELECT r.score FROM ratings r WHERE r.recipe = p.recipe AND r.owner = o.value AND r.deleted = 0), \
+     (SELECT MAX(l.finished) FROM cook_logs l WHERE l.recipe = p.recipe AND l.owner = o.value AND l.deleted = 0) \
+     FROM proj_recipes p LEFT JOIN vault_meta o ON o.key = 'owner_user' \
+     LEFT JOIN photos c ON c.id = (SELECT ph.id FROM photos ph \
         WHERE ph.recipe = p.recipe AND ph.deleted = 0 \
         AND EXISTS (SELECT 1 FROM photo_asset_bytes b WHERE b.asset = ph.asset) \
         ORDER BY ph.pos, ph.id LIMIT 1)";

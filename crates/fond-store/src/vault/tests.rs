@@ -1995,3 +1995,266 @@ fn browse_queries_use_indexes() {
         assert!(p.contains("sqlite_autoindex_proj_tags_1"), "{p}");
     }
 }
+
+// ── Notes, ratings, and cook log (#183) ──────────────────────────
+
+fn last_put(v: &Vault) -> (String, Value) {
+    let entry = v.outbox().unwrap().pop().unwrap();
+    assert_eq!(entry.ops.len(), 1, "one op per journal change");
+    let d: Value = serde_json::from_slice(&entry.ops[0].draft).unwrap();
+    (entry.ops[0].entity.clone(), d["set"].clone())
+}
+
+fn cook(started: &str, finished: &str) -> CookLogInput {
+    CookLogInput {
+        started: started.into(),
+        finished: finished.into(),
+        steps_done: Some(7),
+        steps_total: Some(7),
+        notes: Some("Less salt next time".into()),
+    }
+}
+
+#[test]
+fn notes_are_the_owners_newest_first_and_every_change_is_one_op() {
+    let (v, now) = vault_at(1_800_000_000_000);
+    let id = v.create_recipe(ADOBO, Some("adobo")).unwrap();
+    let first = v.add_note(id, "  Use thighs.  ").unwrap();
+    now.store(1_800_000_060_000, Ordering::SeqCst);
+    let second = v.add_note(id, "Double the garlic").unwrap();
+    let (entity, set) = last_put(&v);
+    assert_eq!(entity, "note");
+    assert_eq!(set["body"], "Double the garlic");
+    assert_eq!(set["recipe"], id.to_string());
+    assert_eq!(set["deleted"], false);
+
+    let journal = v.recipe_journal(id).unwrap().unwrap();
+    assert_eq!(
+        journal.notes.iter().map(|n| n.id).collect::<Vec<_>>(),
+        [second, first]
+    );
+    assert_eq!(
+        journal.notes[1].body, "  Use thighs.  ",
+        "kept exactly as typed"
+    );
+
+    let before = count(&v, "outbox");
+    assert!(!v.edit_note(first, "  Use thighs.  ").unwrap(), "unchanged");
+    assert!(v.add_note(id, "   ").is_err());
+    assert!(
+        v.add_note(id, &"x".repeat(MAX_JOURNAL_TEXT_BYTES + 1))
+            .is_err()
+    );
+    assert_eq!(
+        count(&v, "outbox"),
+        before,
+        "no writes for no-ops or rejections"
+    );
+
+    assert!(v.edit_note(first, "Use thighs, skin on").unwrap());
+    assert_eq!(
+        last_put(&v).1,
+        serde_json::json!({"body": "Use thighs, skin on"})
+    );
+    assert!(v.delete_note(first).unwrap());
+    assert_eq!(last_put(&v).1, serde_json::json!({"deleted": true}));
+    assert!(
+        v.edit_note(first, "again").is_err(),
+        "a deleted note can't be edited"
+    );
+    assert!(v.restore_note(first).unwrap());
+    assert_eq!(v.recipe_journal(id).unwrap().unwrap().notes.len(), 2);
+}
+
+#[test]
+fn rating_has_one_slot_that_clears_and_revives_in_one_write() {
+    let v = vault();
+    let id = v.create_recipe(ADOBO, Some("adobo")).unwrap();
+    assert!(!v.set_rating(id, None).unwrap());
+    assert!(v.set_rating(id, Some(4)).unwrap());
+    assert_eq!(
+        last_put(&v).1,
+        serde_json::json!({"recipe": id.to_string(), "score": 4, "deleted": false})
+    );
+    assert!(!v.set_rating(id, Some(4)).unwrap());
+    assert!(v.set_rating(id, Some(5)).unwrap());
+    assert_eq!(last_put(&v).1, serde_json::json!({"score": 5}));
+    assert!(v.set_rating(id, None).unwrap());
+    assert_eq!(last_put(&v).1, serde_json::json!({"deleted": true}));
+    assert_eq!(v.recipe_journal(id).unwrap().unwrap().rating, None);
+    assert!(v.set_rating(id, Some(2)).unwrap());
+    assert_eq!(
+        last_put(&v).1,
+        serde_json::json!({"score": 2, "deleted": false})
+    );
+    assert_eq!(count(&v, "ratings"), 1);
+    assert!(v.set_rating(id, Some(6)).is_err());
+    assert_eq!(v.list_recipes(None).unwrap()[0].rating, Some(2));
+}
+
+#[test]
+fn a_cook_is_logged_once_under_the_id_chosen_for_it() {
+    let v = vault();
+    let id = v.create_recipe(ADOBO, Some("adobo")).unwrap();
+    let log = Uuid::now_v7();
+    let input = cook("2026-12-05T18:04:00Z", "2026-12-05T19:16:00Z");
+    assert!(v.log_cook(log, id, &input).unwrap());
+    let (entity, set) = last_put(&v);
+    assert_eq!(entity, "cook_log");
+    assert_eq!(set["steps_done"], 7);
+    assert_eq!(set["notes"], "Less salt next time");
+    // A retry after the commit writes nothing.
+    let before = count(&v, "outbox");
+    assert!(!v.log_cook(log, id, &input).unwrap());
+    assert_eq!(count(&v, "outbox"), before);
+    assert_eq!(
+        v.list_recipes(None).unwrap()[0].last_cooked.as_deref(),
+        Some("2026-12-05T19:16:00Z")
+    );
+
+    // IDs must be real UUIDv7s.
+    let mut v4 = *Uuid::now_v7().as_bytes();
+    v4[6] = (v4[6] & 0x0f) | 0x40;
+    assert!(v.log_cook(Uuid::from_bytes(v4), id, &input).is_err());
+    let mut bytes = *Uuid::now_v7().as_bytes();
+    bytes[8] &= 0x3f; // a `7` version nibble with the NCS variant
+    assert!(v.log_cook(Uuid::from_bytes(bytes), id, &input).is_err());
+    // Times and steps are checked.
+    assert!(
+        v.log_cook(
+            Uuid::now_v7(),
+            id,
+            &cook("2026-12-05T19:00:00Z", "2026-12-05T18:00:00Z")
+        )
+        .is_err()
+    );
+    assert!(
+        v.log_cook(
+            Uuid::now_v7(),
+            id,
+            &cook("2026-12-05", "2026-12-05T18:00:00Z")
+        )
+        .is_err()
+    );
+    let mut too_many = input.clone();
+    too_many.steps_done = Some(8);
+    assert!(v.log_cook(Uuid::now_v7(), id, &too_many).is_err());
+    assert_eq!(count(&v, "outbox"), before, "rejections write nothing");
+
+    // A retry of a deleted log is refused, not revived.
+    assert!(v.delete_cook_log(log).unwrap());
+    assert!(v.log_cook(log, id, &input).is_err());
+    assert!(v.restore_cook_log(log).unwrap());
+
+    // Edits: the finish time and the note (set, keep, clear).
+    assert!(
+        v.edit_cook_log(log, Some("2026-12-05T19:20:00Z"), &TextEdit::Keep)
+            .unwrap()
+    );
+    assert!(v.edit_cook_log(log, None, &TextEdit::Clear).unwrap());
+    let entry = v.outbox().unwrap().pop().unwrap();
+    let d: Value = serde_json::from_slice(&entry.ops[0].draft).unwrap();
+    assert_eq!(d["unset"], serde_json::json!(["notes"]));
+    assert!(!v.edit_cook_log(log, None, &TextEdit::Clear).unwrap());
+    assert!(
+        v.edit_cook_log(log, Some("2026-12-05T17:00:00Z"), &TextEdit::Keep)
+            .is_err()
+    );
+    let cooks = v.recipe_journal(id).unwrap().unwrap().cooks;
+    assert_eq!(cooks.len(), 1);
+    assert_eq!(cooks[0].finished, "2026-12-05T19:20:00Z");
+    assert_eq!(cooks[0].notes, None);
+}
+
+#[test]
+fn a_deleted_recipe_hides_its_history_and_restore_brings_back_only_what_was_live() {
+    let v = vault();
+    let id = v.create_recipe(ADOBO, Some("adobo")).unwrap();
+    let kept = v.add_note(id, "kept").unwrap();
+    let removed = v.add_note(id, "removed").unwrap();
+    v.delete_note(removed).unwrap();
+    v.set_rating(id, Some(3)).unwrap();
+    let log = Uuid::now_v7();
+    v.log_cook(
+        log,
+        id,
+        &cook("2026-12-01T18:00:00Z", "2026-12-01T19:00:00Z"),
+    )
+    .unwrap();
+
+    v.delete_recipe(id).unwrap();
+    assert_eq!(v.recipe_journal(id).unwrap(), None);
+    let before = count(&v, "outbox");
+    assert!(v.add_note(id, "x").is_err());
+    assert!(v.edit_note(kept, "x").is_err());
+    assert!(
+        v.restore_note(removed).is_err(),
+        "no undo under a hidden recipe"
+    );
+    assert!(v.set_rating(id, Some(5)).is_err());
+    assert!(
+        v.log_cook(
+            log,
+            id,
+            &cook("2026-12-01T18:00:00Z", "2026-12-01T19:00:00Z")
+        )
+        .is_err()
+    );
+    assert_eq!(count(&v, "outbox"), before);
+
+    v.restore_recipe_text(id).unwrap();
+    let journal = v.recipe_journal(id).unwrap().unwrap();
+    assert_eq!(
+        journal.notes.iter().map(|n| n.id).collect::<Vec<_>>(),
+        [kept]
+    );
+    assert_eq!(journal.rating, Some(3));
+    assert_eq!(journal.cooks.len(), 1);
+}
+
+#[test]
+fn another_users_rows_are_neither_shown_nor_changed() {
+    let v = vault();
+    let id = v.create_recipe(ADOBO, Some("adobo")).unwrap();
+    let mine = v.add_note(id, "mine").unwrap();
+    // A note from another household member (as sync would apply it).
+    let theirs = Uuid::now_v7();
+    v.conn()
+        .execute(
+            "INSERT INTO notes (id, owner, recipe, body, deleted, created_at, updated_at) \
+             VALUES (?1, ?2, ?3, 'theirs', 0, '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')",
+            rusqlite::params![
+                theirs.to_string(),
+                Uuid::now_v7().to_string(),
+                id.to_string()
+            ],
+        )
+        .unwrap();
+    let journal = v.recipe_journal(id).unwrap().unwrap();
+    assert_eq!(
+        journal.notes.iter().map(|n| n.id).collect::<Vec<_>>(),
+        [mine]
+    );
+    assert!(v.edit_note(theirs, "mine now").is_err());
+    assert!(v.delete_note(theirs).is_err());
+}
+
+#[test]
+fn a_rebuild_keeps_journal_rows_and_lists_show_them() {
+    let v = vault();
+    let id = v.create_recipe(ADOBO, Some("adobo")).unwrap();
+    v.add_note(id, "note").unwrap();
+    v.set_rating(id, Some(4)).unwrap();
+    v.log_cook(
+        Uuid::now_v7(),
+        id,
+        &cook("2026-12-01T18:00:00Z", "2026-12-01T19:00:00Z"),
+    )
+    .unwrap();
+    let before = authored_fingerprint(&v);
+    v.rebuild_projections(&|| false).unwrap();
+    assert_eq!(authored_fingerprint(&v), before);
+    let row = &v.search("adobo", None).unwrap()[0];
+    assert_eq!(row.rating, Some(4));
+    assert_eq!(row.last_cooked.as_deref(), Some("2026-12-01T19:00:00Z"));
+}

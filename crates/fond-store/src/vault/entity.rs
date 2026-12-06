@@ -32,7 +32,7 @@ pub(crate) struct FieldWrite {
 
 /// Check a caller's value against the field's type. Errors name the field and
 /// rule, never the value.
-fn validate(spec: &FieldSpec, value: &FieldValue) -> Result<FieldWrite, StoreError> {
+pub(crate) fn validate(spec: &FieldSpec, value: &FieldValue) -> Result<FieldWrite, StoreError> {
     let bad = |rule: &str| invalid(format!("field `{}` {rule}", spec.name));
     let (json, sql) = match (spec.ty, value) {
         (FieldType::Text, FieldValue::Text(s)) => (Json::str(s), SqlValue::Text(s.clone())),

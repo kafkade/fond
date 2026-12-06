@@ -117,7 +117,7 @@ possible** (starting now) or backward from a chosen serve time; steps without a 
 untimed and are never given a time; each step lists its own ingredients, scaled. Then one step at a
 time: the step in large type, its ingredients, a button per timer it names (or an estimated one),
 Back and Next (swipe, or ← → on Mac), and a timeline sidebar on wide screens. Finishing stops the
-timers; logging the cook joins it with #183.
+timers and offers **Log This Cook** (see [Notes, ratings, and cook log](#notes-ratings-and-cook-log)).
 
 - **Timers** (`KitchenTimerModel`) count down from wall-clock deadlines, so they stay right after
   fond was suspended; free timers take up to 24 hours and an optional label. Each timer keeps one local
@@ -132,6 +132,16 @@ timers; logging the cook joins it with #183.
   keeps them, and a **Return to Cooking** bar under the library shows the next one.
 - To check on a signed device (#218): a timer rings in the background and in front, with Time
   Sensitive on and off in Settings ▸ Notifications.
+
+## Notes, ratings, and cook log
+
+Each recipe card has a five-star rating under its meta line (tap the current score to clear it) and, after the
+method, **Notes** and **Cooked** (`JournalViews.swift`). Notes are many, newest first; **Log a Cook** records a date
+and an optional note; finishing cook mode offers **Log This Cook**, filled in with when the cook started and
+finished and how many steps it reached. Rows edit and delete from their context menu (and VoiceOver actions), with
+a short Undo. Library rows show the rating and the last cook. Everything is the owner's (`user_id`), stored in the
+vault as one change each with its outbox row (`FondVault.recipe_journal`, `add_note`, `set_rating`, `log_cook`, …);
+a cook is logged under an ID chosen once, so saving it again never logs it twice.
 
 ## Editing
 

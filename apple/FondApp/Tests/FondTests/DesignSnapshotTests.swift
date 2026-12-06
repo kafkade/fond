@@ -177,6 +177,47 @@ final class DesignSnapshotTests: XCTestCase {
                         AnyView(screen(NavigationStack { RecentlyDeletedView(inSheet: true) }.tint(FondTheme.olive))),
                         .light, .large)
 
+        // Notes, rating, and cooks (#183): the header stars, the section after
+        // the method, its sheets, and library rows with rating and last cook.
+        _ = try vault.setRating(recipe: adobo, score: 4)
+        _ = try vault.addNote(recipe: adobo, body: "Brown the chicken first: dry it well and sear skin side down until deep gold.")
+        _ = try vault.addNote(recipe: adobo, body: "Coconut vinegar works if the cane vinegar runs out.")
+        let now = Int64(Date().timeIntervalSince1970)
+        _ = try vault.logCook(id: newRecordId(), recipe: adobo, input: CookLogInputDto(
+            started: now - 9 * 86_400 - 4_320, finished: now - 9 * 86_400, stepsDone: 7, stepsTotal: 7,
+            notes: "Reduced the sauce longer; perfect over garlic rice."))
+        _ = try vault.logCook(id: newRecordId(), recipe: adobo, input: CookLogInputDto(
+            started: now - 2 * 86_400, finished: now - 2 * 86_400, stepsDone: nil, stepsTotal: nil, notes: nil))
+        library.reloadAll()
+        try await DesignFixture.waitUntil { library.recipes.contains { $0.rating == 4 } }
+        let history = try XCTUnwrap(try vault.recipeJournal(recipe: adobo))
+        func journalShot() -> AnyView {
+            AnyView(screen(NavigationStack {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        StarRating(rating: history.rating) { _ in }
+                        JournalSection(recipeID: adobo, journal: history)
+                    }
+                    .padding(16)
+                }
+                .navigationTitle("Classic Chicken Adobo")
+                #if os(iOS)
+                .navigationBarTitleDisplayMode(.inline)
+                #endif
+            }.tint(FondTheme.olive)))
+        }
+        try await shoot("\(device)-journal-light", journalShot(), .light, .large)
+        try await shoot("\(device)-journal-dark", journalShot(), .dark, .large)
+        try await shoot("\(device)-journal-ax", journalShot(), .light, .accessibility2)
+        try await shoot("\(device)-journal-library-light", AnyView(screen(LibraryView())), .light, .large)
+        try await shoot("\(device)-journal-note-sheet",
+                        AnyView(screen(NoteEditorSheet(draft: NoteDraft(noteID: nil, text: "")) { _ in nil })),
+                        .light, .large)
+        try await shoot("\(device)-journal-cook-sheet",
+                        AnyView(screen(CookLogSheet(draft: CookDraft(
+                            logID: nil, newID: newRecordId(), finished: Date(), note: "", started: nil)) { _ in nil })),
+                        .light, .large)
+
         // Cook mode (#182): the plan, a step with its timers, the finish, and
         // the lock screen with timers running.
         library.reloadAll()

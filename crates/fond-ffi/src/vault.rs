@@ -50,6 +50,10 @@ pub struct VaultRecipeSummaryDto {
     pub in_conflict: bool,
     /// The displayed text did not parse; the title falls back to the slug.
     pub parse_error: bool,
+    /// The owner's rating, 1–5.
+    pub rating: Option<u8>,
+    /// When the owner last finished cooking it (Unix seconds).
+    pub last_cooked: Option<i64>,
 }
 
 impl From<ProjectedRecipe> for VaultRecipeSummaryDto {
@@ -68,6 +72,11 @@ impl From<ProjectedRecipe> for VaultRecipeSummaryDto {
             cover_asset_id: r.cover_asset.map(|id| id.to_string()),
             in_conflict: r.in_conflict,
             parse_error: r.parse_error,
+            rating: r.rating,
+            last_cooked: r
+                .last_cooked
+                .as_deref()
+                .and_then(crate::journal::seconds_of),
         }
     }
 }

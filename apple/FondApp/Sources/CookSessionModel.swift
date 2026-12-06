@@ -42,6 +42,16 @@ final class CookSessionModel: ObservableObject {
     /// The iPhone/iPad scene that shows the cook screen.
     @Published private(set) var ownerScene: String?
     private(set) var startedAt: Date?
+    /// When the cook reached its finish (kept if the cook goes back to the
+    /// steps and finishes again).
+    private(set) var finishedAt: Date?
+    /// The furthest step reached, and the step count then (for the log).
+    private(set) var furthestStep = 0
+    private(set) var stepsTotal: Int?
+    /// The ID this cook is logged under, chosen once (#183): logging again,
+    /// after a relock or a retry, writes nothing new.
+    private(set) var logID: String?
+    @Published private(set) var logged = false
     /// Bumped when the plan must be read again; the cook screen loads on it.
     @Published private(set) var loadToken = 0
     /// A newer plan is being read; the one shown stays until it arrives.
@@ -159,12 +169,70 @@ final class CookSessionModel: ObservableObject {
 
     func go(to step: Int) {
         guard phase != .plan, let count = plan?.steps.count, count > 0 else { return }
-        phase = .cooking(step: min(max(0, step), count - 1))
+        let step = min(max(0, step), count - 1)
+        phase = .cooking(step: step)
+        furthestStep = max(furthestStep, step)
     }
 
     func next() {
         guard let step = currentStep, let count = plan?.steps.count else { return }
-        if step + 1 < count { phase = .cooking(step: step + 1) } else { phase = .finished }
+        if step + 1 < count {
+            phase = .cooking(step: step + 1)
+            furthestStep = max(furthestStep, step + 1)
+        } else {
+            reachFinish()
+        }
+    }
+
+    private func reachFinish() {
+        phase = .finished
+        if finishedAt == nil { finishedAt = clock() }
+        if let count = plan?.steps.count { stepsTotal = count }
+        if logID == nil { logID = newRecordId() }
+    }
+
+    /// Everything needed to log this cook, captured when the owner opens
+    /// the log sheet, so a late save never lands on a different cook.
+    struct LogTicket {
+        let recipeID: String
+        let logID: String
+        let input: CookLogInputDto
+        let session: LibrarySession?
+    }
+
+    func logTicket(in library: LibraryModel) -> LogTicket? {
+        guard let recipeID, let logID, let startedAt else { return nil }
+        let finished = finishedAt ?? clock()
+        let total = stepsTotal.map { UInt32(min($0, 9999)) }
+        let done = total.map { min(UInt32(furthestStep + 1), $0) }
+        return LogTicket(
+            recipeID: recipeID, logID: logID,
+            input: CookLogInputDto(
+                started: Self.seconds(startedAt),
+                finished: max(Self.seconds(finished), Self.seconds(startedAt)),
+                stepsDone: done, stepsTotal: total, notes: nil),
+            session: library.currentSession)
+    }
+
+    /// Log the cook a ticket names (once; a repeat writes nothing). `false`
+    /// when its library session has ended. Marks the cook logged only if it is
+    /// still the one in progress.
+    func logCook(_ ticket: LogTicket, note: String?, using library: LibraryModel) async throws -> Bool {
+        guard let session = ticket.session else { return false }
+        var input = ticket.input
+        input.notes = note
+        let result = try await library.journalChange(in: session) {
+            try $0.logCook(id: ticket.logID, recipe: ticket.recipeID, input: input)
+        }
+        guard result != nil else { return false }
+        if logID == ticket.logID { logged = true }
+        return true
+    }
+
+    /// Log this cook now (tests and callers without a sheet).
+    func logCook(note: String?, using library: LibraryModel) async throws -> Bool {
+        guard let ticket = logTicket(in: library) else { return false }
+        return try await logCook(ticket, note: note, using: library)
     }
 
     func back() {
@@ -174,7 +242,7 @@ final class CookSessionModel: ObservableObject {
 
     func finish() {
         guard isActive else { return }
-        phase = .finished
+        reachFinish()
     }
 
     /// Back to planning with the recipe as it is now (after it changed).
@@ -182,6 +250,11 @@ final class CookSessionModel: ObservableObject {
         timers.detachFromSteps()
         revision = nil
         startedAt = nil
+        finishedAt = nil
+        furthestStep = 0
+        stepsTotal = nil
+        logID = nil
+        logged = false
         phase = .plan
         planState = .loading
         planServe = nil
@@ -204,6 +277,11 @@ final class CookSessionModel: ObservableObject {
         presented = false
         ownerScene = nil
         startedAt = nil
+        finishedAt = nil
+        furthestStep = 0
+        stepsTotal = nil
+        logID = nil
+        logged = false
         request += 1
     }
 
