@@ -87,6 +87,8 @@ final class FolderImportModel: ObservableObject {
     @Published var isPicking = false
     /// Same-name recipes the owner chose to import anyway (by path).
     @Published var includedCopies: Set<String> = []
+    /// The folder is the unencrypted copy an earlier fond kept in the app (#185).
+    @Published private(set) var isOlderCopy = false
 
     private unowned let library: LibraryModel
     /// The folder's security scope, held by this model and by any worker
@@ -101,6 +103,8 @@ final class FolderImportModel: ObservableObject {
     private var run = 0
     /// Set by Settings on iPhone: open the picker once its sheet is gone.
     private var pickAfterDismiss = false
+    /// Set by Settings on iPhone: open this folder once its sheet is gone.
+    private var openAfterDismiss: (url: URL, olderCopy: Bool)?
 
     init(library: LibraryModel) {
         self.library = library
@@ -128,6 +132,11 @@ final class FolderImportModel: ObservableObject {
 
     /// Call from the presenting sheet's `onDismiss`.
     func presentPendingPicker() {
+        if let pending = openAfterDismiss {
+            openAfterDismiss = nil
+            open(pending.url, olderCopy: pending.olderCopy)
+            return
+        }
         guard pickAfterDismiss else { return }
         pickAfterDismiss = false
         choose()
@@ -136,9 +145,21 @@ final class FolderImportModel: ObservableObject {
     /// The picker's result.
     func picked(_ result: Result<URL, Error>) {
         guard case .success(let url) = result else { return }
+        open(url)
+    }
+
+    /// Preview a known folder (no picker), such as the older copy.
+    func open(_ url: URL, olderCopy: Bool = false) {
+        guard library.currentSession != nil, !isBusy else { return }
         reset()
+        isOlderCopy = olderCopy
         isPresented = true
         begin(url)
+    }
+
+    /// From a sheet that is dismissing itself: open `url` after it's gone.
+    func openAfterSheetDismiss(_ url: URL, olderCopy: Bool) {
+        openAfterDismiss = (url, olderCopy)
     }
 
     /// Pick another folder from the sheet.
@@ -335,6 +356,7 @@ final class FolderImportModel: ObservableObject {
         folder = nil
         access = nil
         includedCopies = []
+        isOlderCopy = false
         phase = .idle
     }
 
@@ -344,6 +366,7 @@ final class FolderImportModel: ObservableObject {
         isPresented = false
         isPicking = false
         pickAfterDismiss = false
+        openAfterDismiss = nil
     }
 
     // MARK: - Reading

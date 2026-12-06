@@ -36,6 +36,9 @@ struct FondApp: App {
         }
         #if os(macOS)
         .defaultSize(width: 1100, height: 720)
+        // Saved window state can hold a window's title (a recipe's) in
+        // plain text; nothing about open windows is saved (N-02).
+        .restorationBehavior(.disabled)
         #endif
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
@@ -86,6 +89,7 @@ struct FondApp: App {
             .environmentObject(session)
         }
         .defaultSize(width: 980, height: 680)
+        .restorationBehavior(.disabled)
 
         Settings {
             SettingsView()
@@ -109,6 +113,24 @@ struct FondApp: App {
         .task { start() }
     }
 
+    /// Files nothing should keep (N-02): saved window state from builds
+    /// that allowed it, and backup files a quit left in the temporary
+    /// folder before they were saved (ciphertext, but not ours to keep).
+    nonisolated static func removeLeftovers(
+        library: URL = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0],
+        temporary: URL = FileManager.default.temporaryDirectory
+    ) {
+        let fm = FileManager.default
+        if let bundle = Bundle.main.bundleIdentifier {
+            try? fm.removeItem(at: library.appendingPathComponent(
+                "Saved Application State/\(bundle).savedState", isDirectory: true))
+        }
+        let leftovers = (try? fm.contentsOfDirectory(at: temporary, includingPropertiesForKeys: nil)) ?? []
+        for url in leftovers where url.lastPathComponent.hasPrefix("fond-backup-") {
+            try? fm.removeItem(at: url)
+        }
+    }
+
     /// Timer notifications, except in hosted unit tests.
     private static func makeAlerts() -> TimerAlerts {
         let testing = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
@@ -122,6 +144,7 @@ struct FondApp: App {
         // The plaintext synced-folder mode was removed in #180; forget its
         // bookmark. The folder itself is untouched.
         UserDefaults.standard.removeObject(forKey: "recipesFolderBookmark")
+        Self.removeLeftovers()
         vault.onUnlock = { [weak vault, weak library] in
             if let open = vault?.vault { library?.attach(open) }
         }

@@ -50,8 +50,10 @@ relocking closes everything.
   `Vault/set-aside-<timestamp>/` and never deletes it or its key. Onboarding also offers **Restore
   from a Backup**, since a new device recovers a library from an encrypted backup (or sync).
 - The app no longer opens the old plaintext library (the bundled sample folder or a chosen synced
-  folder). Those files stay on disk untouched; the app forgets the old folder bookmark at launch.
-  Recipes from a folder come in through **Import Cooklang Folder** (#179).
+  folder); the app forgets the old folder bookmark at launch. Recipes from a folder come in through
+  **Import Cooklang Folder** (#179). The unencrypted copy an earlier build kept inside the app
+  (`Application Support/fond/`) is offered once per launch for import, and **Settings ▸ Library ▸
+  Delete Older Copy** removes it (`OlderCopy.swift`, #185).
 
 **Development builds.** The key needs the Keychain group entitlement. Unsigned simulator builds
 (`CODE_SIGNING_ALLOWED=NO`) and ad-hoc Mac builds don't carry it, so creating a library there fails
@@ -171,6 +173,17 @@ Settings ▸ **Backup and Export** (`BackupViews.swift`, R-14):
 - Relock never waits on this work: it cancels it, refuses new calls on every handle at once
   (`FondVault.invalidate`), and lets the handles finish closing in the background. A restore stopped by a relock
   removes its staging folder and key.
+
+## No plaintext at rest
+
+Nothing fond writes in its container holds readable authored content (N-02); the inventory, device backups,
+and what's outside the container are in [docs/plaintext-at-rest.md](../docs/plaintext-at-rest.md).
+`PlaintextAtRestTests` runs every journey with a unique marker and scans the container for it, on the
+Simulator and on macOS. On a device or a signed Mac build, exercise the journeys with a marker of your own,
+download the container (Xcode ▸ Devices and Simulators ▸ fond ▸ Download Container…, or
+`~/Library/Containers/com.kafkade.fond` on a Mac), and run
+`apple/scripts/scan-container.py <folder> --marker <marker>`. Window restoration is off on the Mac, so no
+window title (a recipe's) is saved.
 
 ## Editing
 

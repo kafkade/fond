@@ -77,7 +77,7 @@ struct FolderImportView: View {
             .padding()
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         case .finished(let summary):
-            FolderImportResult(summary: summary)
+            FolderImportResult(summary: summary, olderCopy: model.isOlderCopy)
         case .failed(let message):
             ContentUnavailableView {
                 Label("Couldn’t read the folder", systemImage: "exclamationmark.triangle")
@@ -269,6 +269,7 @@ private struct FolderImportProblemRow: View {
 /// What the import did.
 private struct FolderImportResult: View {
     let summary: FolderImportModel.Summary
+    let olderCopy: Bool
 
     var body: some View {
         Form {
@@ -286,7 +287,9 @@ private struct FolderImportResult: View {
                 .padding(.vertical, 6)
                 .accessibilityElement(children: .combine)
             } footer: {
-                Text("The folder wasn’t changed, and its plain-text files stay where they are. Importing it again adds only recipes that aren’t in your library yet.")
+                Text(olderCopy
+                     ? "The older copy is still on this device without encryption. Once everything you want is in your library, delete it in Settings ▸ Library."
+                     : "The folder wasn’t changed, and its plain-text files stay where they are. Importing it again adds only recipes that aren’t in your library yet.")
             }
 
             if !summary.problems.isEmpty {
