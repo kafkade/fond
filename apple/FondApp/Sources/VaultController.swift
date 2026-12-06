@@ -206,7 +206,7 @@ final class VaultController: ObservableObject {
         openAttempts += 1
         defer { openAttempts -= 1 }
         let directory = directory, store = keyStore, opener = opener
-        let result = await Task.detached { () -> Result<FondVault, Error> in
+        let result = await Self.blocking { () -> Result<FondVault, Error> in
             do {
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
                 Self.protect(directory)
@@ -234,7 +234,7 @@ final class VaultController: ObservableObject {
             } catch {
                 return .failure(error)
             }
-        }.value
+        }
         guard started == generation else {
             // Locked while creating: retire the late vault. Only a state this
             // creation still owns is updated; a newer unlock or a switch
@@ -268,7 +268,7 @@ final class VaultController: ObservableObject {
         openAttempts += 1
         defer { openAttempts -= 1 }
         let directory = directory, store = keyStore, opener = opener
-        let result = await Task.detached { () -> Result<FondVault, Error> in
+        let result = await Self.blocking { () -> Result<FondVault, Error> in
             do {
                 var key = try store.readKey(id: keyID, reason: Self.unlockReason)
                 defer { key.wipe() }
@@ -276,7 +276,7 @@ final class VaultController: ObservableObject {
             } catch {
                 return .failure(error)
             }
-        }.value
+        }
 
         guard started == generation else {
             // Locked while unlocking: never expose the late result.
@@ -338,7 +338,7 @@ final class VaultController: ObservableObject {
         vault.invalidate()
         let key = ObjectIdentifier(vault)
         if let entry = draining[key], entry.vault === vault { return entry.closing }
-        let closing = Task.detached { vault.close() }
+        let closing = Task { await Self.blocking { vault.close() } }
         draining[key] = (vault, closing)
         return closing
     }
@@ -435,7 +435,7 @@ final class VaultController: ObservableObject {
             if case .snapshot(let url, _) = source {
                 try Self.checkSpace(for: url, in: directory)
             }
-            let opened = try await Task.detached { () throws -> FondVault in
+            let opened = try await Self.blocking { () throws -> FondVault in
                 // Every new folder's entry is durable before the key exists.
                 try Self.createDurably(stagingURL)
                 Self.protect(directory)
@@ -446,11 +446,11 @@ final class VaultController: ObservableObject {
                 var key = try store.createKey(id: keyID)
                 defer { key.wipe() }
                 return try opener(stagingURL, key)
-            }.value
+            }
             openedVault = opened
             guard started == generation else { throw ReplacementError.cancelled }
             stagedVault = opened
-            let contents = try await Task.detached { () throws -> StagedLibrary.Contents in
+            let contents = try await Self.blocking { () throws -> StagedLibrary.Contents in
                 switch source {
                 case .snapshot(let url, let passphrase):
                     let access = FolderAccess(url)
@@ -463,7 +463,7 @@ final class VaultController: ObservableObject {
                         try opened.importOpenExport(folder: url.path, cancel: cancel)
                     })
                 }
-            }.value
+            }
             // Only this library's own handle must be closed; never wait on
             // anything else (an unlock may be waiting for Face ID).
             if stagedVault === opened { stagedVault = nil }
@@ -526,12 +526,12 @@ final class VaultController: ObservableObject {
         let oldKey = vaultExists ? keyID : nil
         let aside = "set-aside-\(Self.stamp())"
         let dir = directory.path
-        let result = await Task.detached { () -> Result<Void, Error> in
+        let result = await Self.blocking { () -> Result<Void, Error> in
             Result {
                 try beginVaultSwitch(
                     dir: dir, staging: library.name, aside: aside, newKeyId: library.keyID, oldKeyId: oldKey)
             }
-        }.value
+        }
         // Finishes an interrupted switch, or cleans up one that never started.
         evaluate()
         if case .failure(let error) = result, state != .switching {
@@ -607,6 +607,23 @@ final class VaultController: ObservableObject {
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         for created in missing.reversed() {
             try syncDirectory(created.deletingLastPathComponent())
+        }
+    }
+
+    /// Run blocking work (Keychain and Face ID, opening, restoring, closing,
+    /// file moves) on a GCD thread, never on Swift's small cooperative pool:
+    /// an unlock waiting for Face ID must not starve the rest of the app.
+    nonisolated static func blocking<T: Sendable>(_ body: @escaping @Sendable () -> T) async -> T {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async { continuation.resume(returning: body()) }
+        }
+    }
+
+    nonisolated static func blocking<T: Sendable>(_ body: @escaping @Sendable () throws -> T) async throws -> T {
+        try await withCheckedThrowingContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                continuation.resume(with: Result { try body() })
+            }
         }
     }
 
