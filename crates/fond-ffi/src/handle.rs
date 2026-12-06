@@ -21,7 +21,7 @@
 //!   submitting a job, so a slow network never holds the handle.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
@@ -51,6 +51,12 @@ impl HandleDb for Vault {
 }
 
 type Job<T> = Box<dyn FnOnce(&T) + Send>;
+
+const JOB_QUEUED: u8 = 0;
+const JOB_STARTED: u8 = 1;
+const JOB_ABANDONED: u8 = 2;
+/// How often a waiting caller checks whether the handle was invalidated.
+const ABANDON_POLL: Duration = Duration::from_millis(20);
 
 /// What a job sees: the database and the handle's cancel flag.
 pub(crate) struct Ctx<'a, T> {
@@ -154,7 +160,17 @@ impl<T: HandleDb> DbHandle<T> {
         let (result_tx, result_rx) = mpsc::sync_channel::<Result<R, FondError>>(1);
         let cancel = Arc::clone(&self.cancel);
         let poisoned = Arc::clone(&self.poisoned);
+        // Queued → started by the owner thread, or queued → abandoned by a
+        // caller that stopped waiting after `invalidate`; never both.
+        let state = Arc::new(AtomicU8::new(JOB_QUEUED));
+        let job_state = Arc::clone(&state);
         let job: Job<T> = Box::new(move |db| {
+            if job_state
+                .compare_exchange(JOB_QUEUED, JOB_STARTED, Ordering::SeqCst, Ordering::SeqCst)
+                .is_err()
+            {
+                return;
+            }
             let result = if cancel.load(Ordering::SeqCst) {
                 Err(FondError::Cancelled)
             } else if poisoned.load(Ordering::SeqCst) {
@@ -198,7 +214,29 @@ impl<T: HandleDb> DbHandle<T> {
             };
             worker.jobs.send(job).map_err(|_| FondError::Closed)?;
         }
-        result_rx.recv().unwrap_or(Err(FondError::Closed))
+        loop {
+            match result_rx.recv_timeout(ABANDON_POLL) {
+                Ok(result) => return result,
+                Err(mpsc::RecvTimeoutError::Disconnected) => return Err(FondError::Closed),
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    // After `invalidate`, a job still waiting behind a stalled
+                    // one is given up at once (it will never run), so its
+                    // caller, and any lock it holds, are released.
+                    if self.cancel.load(Ordering::SeqCst)
+                        && state
+                            .compare_exchange(
+                                JOB_QUEUED,
+                                JOB_ABANDONED,
+                                Ordering::SeqCst,
+                                Ordering::SeqCst,
+                            )
+                            .is_ok()
+                    {
+                        return Err(FondError::Cancelled);
+                    }
+                }
+            }
+        }
     }
 
     /// Close the handle: cancel in-flight and queued work, wait for the owner
@@ -228,6 +266,20 @@ impl<T: HandleDb> DbHandle<T> {
             thread::sleep(Duration::from_millis(2));
         }
         let _ = thread.join();
+    }
+
+    /// Stop accepting work without waiting for the owner thread: queued and
+    /// later jobs fail with `Cancelled`, and a running statement is
+    /// interrupted. `close` then joins the thread.
+    pub fn invalidate(&self) {
+        self.cancel.store(true, Ordering::SeqCst);
+        let worker = match self.worker.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        if let Some(w) = worker.as_ref() {
+            w.interrupt.interrupt();
+        }
     }
 
     /// Whether the handle is open (not yet closed).
@@ -370,6 +422,87 @@ mod tests {
             Err(FondError::Cancelled | FondError::Closed)
         ));
         assert!(!ran.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn invalidate_stops_work_without_waiting_and_close_still_joins() {
+        let handle = Arc::new(open_memory());
+        let started = Arc::new(Barrier::new(2));
+        let runner = {
+            let handle = Arc::clone(&handle);
+            let started = Arc::clone(&started);
+            thread::spawn(move || {
+                handle.run(move |ctx| {
+                    started.wait();
+                    while !ctx.is_cancelled() {
+                        thread::sleep(Duration::from_millis(1));
+                    }
+                    Err::<(), _>(FondError::Cancelled)
+                })
+            })
+        };
+        started.wait();
+        handle.invalidate();
+        assert!(matches!(runner.join().unwrap(), Err(FondError::Cancelled)));
+        let ran = Arc::new(AtomicBool::new(false));
+        let flag = Arc::clone(&ran);
+        assert!(matches!(
+            handle.run(move |_| {
+                flag.store(true, Ordering::SeqCst);
+                Ok(())
+            }),
+            Err(FondError::Cancelled)
+        ));
+        assert!(!ran.load(Ordering::SeqCst));
+        handle.close();
+        assert!(!handle.is_open());
+    }
+
+    #[test]
+    fn invalidate_releases_a_caller_queued_behind_a_stalled_job() {
+        let handle = Arc::new(open_memory());
+        let started = Arc::new(Barrier::new(2));
+        let release = Arc::new(AtomicBool::new(false));
+        let stalled = {
+            let (handle, started, release) = (
+                Arc::clone(&handle),
+                Arc::clone(&started),
+                Arc::clone(&release),
+            );
+            // Ignores cancellation, like a write stuck in a file provider.
+            thread::spawn(move || {
+                handle.run(move |_| {
+                    started.wait();
+                    while !release.load(Ordering::SeqCst) {
+                        thread::sleep(Duration::from_millis(1));
+                    }
+                    Ok(())
+                })
+            })
+        };
+        started.wait();
+        let ran = Arc::new(AtomicBool::new(false));
+        let queued = {
+            let (handle, ran) = (Arc::clone(&handle), Arc::clone(&ran));
+            thread::spawn(move || {
+                handle.run(move |_| {
+                    ran.store(true, Ordering::SeqCst);
+                    Ok(())
+                })
+            })
+        };
+        thread::sleep(Duration::from_millis(30));
+        let at = Instant::now();
+        handle.invalidate();
+        assert!(matches!(queued.join().unwrap(), Err(FondError::Cancelled)));
+        assert!(
+            at.elapsed() < Duration::from_secs(1),
+            "released without waiting"
+        );
+        release.store(true, Ordering::SeqCst);
+        let _ = stalled.join().unwrap();
+        handle.close();
+        assert!(!ran.load(Ordering::SeqCst), "an abandoned job never runs");
     }
 
     #[test]

@@ -70,6 +70,16 @@ impl<'v> Batch<'v> {
     /// Start a mutation. The vault's first mutation also creates the owner
     /// user, in the same transaction.
     pub fn begin(vault: &'v Vault) -> Result<Self, StoreError> {
+        Self::begin_with(vault, None)
+    }
+
+    /// [`Batch::begin`], adopting `owner` (with its name) as the vault's user
+    /// when the vault has none yet (importing an open export keeps its IDs).
+    pub(crate) fn begin_as(vault: &'v Vault, owner: Uuid, name: &str) -> Result<Self, StoreError> {
+        Self::begin_with(vault, Some((owner, name)))
+    }
+
+    fn begin_with(vault: &'v Vault, adopt: Option<(Uuid, &str)>) -> Result<Self, StoreError> {
         let tx = vault.conn().unchecked_transaction()?;
         let hlc = hlc::load(&tx)?;
         let now_ms = vault.now_ms();
@@ -80,9 +90,10 @@ impl<'v> Batch<'v> {
                 |r| r.get(0),
             )
             .optional()?;
-        let owner = match existing.as_deref().and_then(super::ids::parse_uuid) {
-            Some(owner) => owner,
-            None => Uuid::now_v7(),
+        let owner = match (existing.as_deref().and_then(super::ids::parse_uuid), adopt) {
+            (Some(owner), _) => owner,
+            (None, Some((owner, _))) => owner,
+            (None, None) => Uuid::now_v7(),
         };
         let mut batch = Self {
             tx,
@@ -94,19 +105,19 @@ impl<'v> Batch<'v> {
             owner,
         };
         if existing.is_none() {
-            batch.create_owner()?;
+            batch.create_owner(adopt.map_or(DEFAULT_OWNER_NAME, |(_, name)| name))?;
         }
         Ok(batch)
     }
 
-    fn create_owner(&mut self) -> Result<(), StoreError> {
+    fn create_owner(&mut self, name: &str) -> Result<(), StoreError> {
         let owner = self.owner;
         let now = self.now_text();
         self.put(
             EntityKind::User,
             owner,
             [
-                ("name".to_string(), Json::str(DEFAULT_OWNER_NAME)),
+                ("name".to_string(), Json::str(name)),
                 ("deleted".to_string(), Json::Bool(false)),
             ]
             .into(),
@@ -115,7 +126,7 @@ impl<'v> Batch<'v> {
         self.tx.execute(
             "INSERT INTO users (id, name, deleted, created_at, updated_at) \
              VALUES (?1, ?2, 0, ?3, ?3)",
-            params![uuid_text(owner), DEFAULT_OWNER_NAME, now],
+            params![uuid_text(owner), name, now],
         )?;
         self.tx.execute(
             "INSERT INTO vault_meta (key, value) VALUES ('owner_user', ?1)",
@@ -162,7 +173,17 @@ impl<'v> Batch<'v> {
         op: &str,
         extra: BTreeMap<String, Json>,
     ) -> Result<Uuid, StoreError> {
-        let id = Uuid::now_v7();
+        self.push_with(Uuid::now_v7(), kind, eid, op, extra)
+    }
+
+    fn push_with(
+        &mut self,
+        id: Uuid,
+        kind: EntityKind,
+        eid: Uuid,
+        op: &str,
+        extra: BTreeMap<String, Json>,
+    ) -> Result<Uuid, StoreError> {
         let hlc = self.next_hlc()?;
         let mut body = extra;
         body.insert("entity".into(), Json::str(kind.as_str()));
@@ -223,6 +244,22 @@ impl<'v> Batch<'v> {
         extra.insert("text".into(), Json::str(text));
         let id = self.push(EntityKind::Recipe, recipe, "rev", extra)?;
         Ok((id, self.hlc))
+    }
+
+    /// Record a recipe revision under a given ID (importing an open export
+    /// keeps its revision IDs in a new library lineage).
+    pub(crate) fn rev_with_id(
+        &mut self,
+        id: Uuid,
+        recipe: Uuid,
+        parents: &[Uuid],
+        text: &str,
+    ) -> Result<Hlc, StoreError> {
+        let mut extra = BTreeMap::new();
+        extra.insert("parents".into(), sorted_ids(parents));
+        extra.insert("text".into(), Json::str(text));
+        self.push_with(id, EntityKind::Recipe, recipe, "rev", extra)?;
+        Ok(self.hlc)
     }
 
     /// Record a recipe delete covering `covers`.

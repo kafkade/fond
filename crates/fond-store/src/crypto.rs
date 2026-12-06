@@ -448,6 +448,18 @@ pub fn peek_blob_key_mode(bytes: &[u8]) -> Result<KeyMode, CryptoError> {
     }
 }
 
+/// The Argon2id costs (m KiB, t, p) a passphrase blob asks for, read before
+/// any derivation so a caller can refuse excessive ones. `None` for a
+/// keychain blob or a truncated header.
+pub fn peek_blob_kdf_costs(bytes: &[u8]) -> Option<(u32, u32, u32)> {
+    if bytes.first() != Some(&MODE_PASSPHRASE) || bytes.len() < 1 + SALT_LEN + 12 {
+        return None;
+    }
+    let at = |i: usize| u32::from_le_bytes([bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3]]);
+    let base = 1 + SALT_LEN;
+    Some((at(base), at(base + 4), at(base + 8)))
+}
+
 /// Argon2id parameters recovered from a passphrase envelope header.
 struct KdfHeader {
     salt: [u8; SALT_LEN],

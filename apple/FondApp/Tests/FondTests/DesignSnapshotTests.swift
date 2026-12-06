@@ -250,6 +250,36 @@ final class DesignSnapshotTests: XCTestCase {
         try await shoot("\(device)-lock-timers-dark", lock, .dark, .large)
         cook.end()
 
+        // Backup and export (#184): the Settings section, the backup form, a
+        // restore's summary, and onboarding's way back in.
+        func backupShot(_ view: some View) -> AnyView {
+            AnyView(screen(view.environmentObject(VaultController(directory: dir))))
+        }
+        try await shoot("\(device)-backup-settings-light", backupShot(NavigationStack {
+            Form { BackupSection() }.formStyle(.grouped).navigationTitle("Settings")
+        }.tint(FondTheme.olive)), .light, .large)
+        try await shoot("\(device)-backup-form-light",
+                        backupShot(BackUpSheet(previewPassphrase: "salt pepper thyme")), .light, .large)
+        try await shoot("\(device)-backup-form-dark",
+                        backupShot(BackUpSheet(previewPassphrase: "salt pepper thyme")), .dark, .large)
+        let staged = VaultController.StagedLibrary(
+            name: "staging", keyID: "preview",
+            contents: .snapshot(SnapshotSummaryDto(
+                recipes: 128, revisions: 214, photos: 96, photoBytes: 180_000_000, notes: 41, cooks: 77,
+                created: Int64(Date().timeIntervalSince1970) - 3 * 86_400)))
+        let backupFile = URL(fileURLWithPath: "/tmp/fond-backup-2026-12-02.fondbackup")
+        try await shoot("\(device)-restore-summary-light", backupShot(ReplaceLibrarySheet(
+            source: .snapshot(backupFile), fresh: false, previewing: staged)), .light, .large)
+        try await shoot("\(device)-restore-summary-dark", backupShot(ReplaceLibrarySheet(
+            source: .snapshot(backupFile), fresh: false, previewing: staged)), .dark, .large)
+        try await shoot("\(device)-restore-passphrase-ax", backupShot(ReplaceLibrarySheet(
+            source: .snapshot(backupFile), fresh: true)), .light, .accessibility2)
+        let onboardingDir = dir.appendingPathComponent("onboarding", isDirectory: true)
+        let onboarding = VaultController(directory: onboardingDir)
+        onboarding.evaluate()
+        try await shoot("\(device)-onboarding-light", AnyView(VaultGate { EmptyView() }
+            .environmentObject(onboarding).environmentObject(session).tint(FondTheme.olive)), .light, .large)
+
         // A fresh, empty library with its two ways in.
         let emptyDir = dir.appendingPathComponent("empty", isDirectory: true)
         try FileManager.default.createDirectory(at: emptyDir, withIntermediateDirectories: true)

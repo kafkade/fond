@@ -1355,13 +1355,16 @@ dependencies = [
 name = "fond-ffi"
 version = "1.0.0"
 dependencies = [
+ "blake3",
  "chrono",
  "fond-core",
  "fond-domain",
  "fond-import",
  "fond-store",
  "fond-timeline",
+ "libc",
  "rusqlite",
+ "serde_json",
  "tempfile",
  "thiserror 2.0.21",
  "uniffi",
@@ -1405,6 +1408,7 @@ name = "fond-store"
 version = "1.0.0"
 dependencies = [
  "argon2",
+ "base64 0.22.1",
  "blake3",
  "chacha20poly1305",
  "chrono",
@@ -1418,6 +1422,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
+ "unicode-normalization",
  "uuid",
  "zeroize",
 ]
@@ -4394,6 +4399,15 @@ name = "unicode-ident"
 version = "1.0.24"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e6e4313cd5fcd3dad5cafa179702e2b244f760991f45397d14d4ebf38247da75"
+
+[[package]]
+name = "unicode-normalization"
+version = "0.1.26"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "75cd3fb03d5288b3ba9a1ee103ac7e9cbb59f0b03d64f8ddfcc04dd42758a85d"
+dependencies = [
+ "tinyvec",
+]
 
 [[package]]
 name = "unicode-segmentation"

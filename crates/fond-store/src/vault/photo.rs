@@ -67,6 +67,24 @@ pub(crate) fn check_photo_size(bytes: &[u8]) -> Result<(), StoreError> {
 
 /// Store a new asset version and return its ID and the op's local reference
 /// `{"id","len"}` (sealing completes it with `cek` and `hash`, #187).
+/// An image version whose bytes aren't on this device yet (a download
+/// pending): its length and hash are known, its bytes absent.
+pub(crate) fn insert_pending_asset(
+    batch: &mut Batch<'_>,
+    len: u64,
+    plain_hash: &str,
+) -> Result<(Uuid, Json), StoreError> {
+    let asset = Uuid::now_v7();
+    let id = uuid_text(asset);
+    batch.tx.execute(
+        "INSERT INTO photo_assets (id, len, plain_hash, created_at) VALUES (?1, ?2, ?3, ?4)",
+        params![id, len as i64, plain_hash, batch.now_text()],
+    )?;
+    batch.note_asset();
+    let reference = Json::obj([("id", Json::str(id)), ("len", Json::Int(len))]);
+    Ok((asset, reference))
+}
+
 pub(crate) fn insert_asset(
     batch: &mut Batch<'_>,
     bytes: &[u8],

@@ -57,7 +57,8 @@ can arrive before its target; local writes still check that a referenced recipe,
 - The single user is created by the vault's **first mutation** (`put {name: "Me"}`) and recorded as
   `vault_meta.owner_user`. Opening a vault writes nothing, so an untouched vault is not populated
   (`Vault::is_populated` checks every authored entity table, tombstones included) and can still join a library
-  (ADR-025 §7.3). Binding the owner to a joined or restored library's user is #186 / #184.
+  (ADR-025 §7.3). A restored snapshot or an imported export adopts its source library's owner (#184, below); binding to a joined
+  library's user is #186.
 
 ## Sync choice
 
@@ -65,6 +66,30 @@ can arrive before its target; local writes still check that a referenced recipe,
 absent until then. It is not an op, not authored data (`is_populated` ignores it), and not included in snapshots.
 Enrollment (#186) starts only when it is `1`, so nothing is uploaded before the owner opts in on that device
 (ADR-025 §7.3, R-18).
+
+## Library lineage
+
+Two more `vault_meta` keys record where a library came from (#184). Like the sync choice, they are device-local, not
+ops, and not in snapshots:
+
+- `lineage`: absent for a library created on this device; `restored-snapshot` after an [encrypted
+  snapshot](snapshot-format-v1.md) was restored into it; `imported-export` after an [open export](export-format-v1.md)
+  was imported into it. `restored_from` holds the snapshot's creation time.
+- A restored or imported library starts with `sync_opt_in = 0`: it is disconnected from sync until the owner turns
+  sync on (R-14, ADR-024 D-12), and the onboarding sync choice isn't shown.
+
+Contract for sync (#186, #187):
+
+- **Restored snapshot.** The snapshot carries the `outbox` and `ops` rows (`txn`, `created_ms`, `op_count`,
+  `draft_len` and the drafts) so batch membership survives, but never sealed payloads, asset keys, publish progress,
+  or resume state. Restored batches are **never replayed**: when sync is enabled the library is seeded once from
+  authored state, as for any library whose outbox predates sync. `hlc_state` is set to the highest HLC among the
+  restored ops.
+- **Imported export.** The import writes new changes (new op IDs, the same entity and revision IDs). It is a **new
+  lineage**: sync must never join it to the library it was exported from as if it were that library.
+
+Both are written only into a fresh library (no authored rows, no ops, no owner, HLC zero), checked inside the
+transaction that writes them; anything else is refused before a row is written.
 
 ## Recipes
 
@@ -180,5 +205,6 @@ HLC, and the projection change, or nothing.
 ## Not in v1
 
 Sealing, streams, upload (#187); remote apply, field-level LWW and conflict rows, quarantine (#195); enrollment
-(#186); snapshots, open export, and the ID manifest (#184); app UI (#178–#183) and Cooklang folder import (#179). The CLI's
+(#186). Snapshots, open export, and the ID manifest (#184) have their own specs: [snapshot format](snapshot-format-v1.md)
+and [export format](export-format-v1.md). The CLI's
 `fond reindex` and `fond.db` are unchanged.
