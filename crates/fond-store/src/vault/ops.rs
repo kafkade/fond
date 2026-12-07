@@ -294,6 +294,7 @@ impl<'v> Batch<'v> {
             params![self.now_ms as i64, self.ops.len() as i64, draft_len as i64],
         )?;
         let txn = self.tx.last_insert_rowid();
+        super::sync::capture_frontier(&self.tx, txn)?;
         {
             let mut stmt = self.tx.prepare(
                 "INSERT INTO ops (id, txn, idx, entity, eid, op, hlc_w, hlc_c, draft) \

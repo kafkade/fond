@@ -14,7 +14,8 @@ struct DeviceOwnerAuthenticator: OwnerAuthenticator {
     }
 }
 
-/// Drives sync enrollment (#186, ADR-025 §7) for the unlocked library.
+/// Drives sync enrollment (#186, ADR-025 §7) and uploads (#187) for the
+/// unlocked library.
 ///
 /// The Rust engine decides everything and commits to the vault before it
 /// asks for anything; this class performs the one action it asks for
@@ -309,6 +310,20 @@ final class SyncController: ObservableObject {
                 }
             }
             return result.map { .keyWritten(result: $0) }
+        case .save(let account, let records):
+            guard gate.isCurrent(ticket) else { return nil }
+            switch await cloud.save(records, expectedAccount: account) {
+            case .outcomes(let outcomes): return .saved(outcomes: outcomes)
+            case .accountChanged: return .accountChanged
+            }
+        case .replace(let account, let record, let current):
+            guard gate.isCurrent(ticket) else { return nil }
+            switch await cloud.replace(record, current: current, expectedAccount: account) {
+            case .replaced: return .replaced(outcome: .replaced)
+            case .conflict(let held): return .replaced(outcome: .conflict(current: held))
+            case .failed: return .replaced(outcome: .failed)
+            case .accountChanged: return .accountChanged
+            }
         case .none, .showKit, .askForKit:
             return nil
         }

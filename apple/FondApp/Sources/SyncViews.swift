@@ -45,7 +45,7 @@ enum SyncCopy {
         case .creating:
             return ("Creating your synced library", "Save your recovery kit to continue.")
         case .seeding:
-            return ("Library created", "Uploading your library to iCloud arrives with an update. Your recovery kit is the way back in.")
+            return ("Uploading your library", "fond is uploading your encrypted library to iCloud. Your recovery kit is the way back in.")
         case .awaitingSeed:
             return ("Waiting for your other device", "Another device is still uploading your library. This device joins once it’s done.")
         case .awaitingKey:
@@ -75,6 +75,8 @@ enum SyncCopy {
                 return ("Paused: update fond", "Your library was synced by a newer version of fond.")
             case .keyConflict:
                 return ("Paused: a different sync key", "iCloud Keychain holds a key for another library. Nothing was overwritten.")
+            case .diverged:
+                return ("Paused: iCloud doesn’t match this device", "iCloud holds something else where this device’s changes belong. Nothing was overwritten.")
             }
         case .active:
             return ("On", nil)
@@ -153,7 +155,7 @@ struct SyncSettingsSection: View {
         if sync.kitPrompt?.confirmation != nil {
             Button("Show Recovery Kit…") { sync.presentingKit = true }
         }
-        if step?.hasEnrollment == true, [.seeding, .joining, .awaitingSeed].contains(sync.state) {
+        if step?.hasEnrollment == true, [.seeding, .joining, .awaitingSeed, .active].contains(sync.state) {
             Button("Show Recovery Kit…") { Task { await sync.showKitAgain() } }
         }
         if step?.canStopCreating == true {
@@ -169,7 +171,7 @@ struct SyncSettingsSection: View {
 
     private func forgettable(_ state: SyncStateDto) -> Bool {
         switch state {
-        case .libraryMissing, .refused, .wrongKey, .paused(.headerChanged), .paused(.keyConflict): true
+        case .libraryMissing, .refused, .wrongKey, .paused(.headerChanged), .paused(.keyConflict), .paused(.diverged): true
         default: false
         }
     }

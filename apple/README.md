@@ -188,12 +188,15 @@ for the kit. Replies are bound to the unlock, the engine's epoch, and the action
 - **Recovery kit**: shown once when this device creates the library (Print, no Copy), confirmed with **I Saved It**
   before anything reaches iCloud; **Show Recovery Kit…** shows it again after Face ID, Touch ID, or the passcode.
   **Enter Recovery Kit…** checks a typed kit against `h` before storing it.
-- **States**: a new library stops after `h` is created and the key published (uploading the seed is #187); a device
-  joining stops after the key is verified (replay is #195). Missing, changed, or foreign libraries pause and never
+- **States**: a new library uploads its seed, makes `h` ready, and becomes active; later changes upload on each
+  sync session (#187). A device joining stops after the key is verified (replay is #195). Missing, changed, or foreign libraries pause and never
   create a new one; **Forget This Library** and **Stop Creating / Abandon Library Creation** are the explicit ways
   out.
-- **CloudKit** sits behind `SyncCloud.swift`. This build has no iCloud entitlement (#218), so it uses
-  `UnavailableCloud` and turning sync on says it isn't available yet; tests use an in-memory cloud and Keychain.
+- **CloudKit** sits behind `SyncCloud.swift`: account, `h` fetch/create, create-only `save` of opaque records,
+  and conditional `replace` (for `h` and stream heads). Swift only ever handles a record's type, opaque name, and
+  ciphertext; `FondVault.syncReceive` takes fetched records into the inbox. This build has no iCloud entitlement
+  (#218), so it uses `UnavailableCloud` and turning sync on says it isn't available yet; tests use an in-memory
+  cloud and Keychain.
 - **How Sync Protects Your Library** (Settings and onboarding) states the threat model;
   [docs/sync-threat-model.md](../docs/sync-threat-model.md).
 
@@ -233,7 +236,7 @@ versions, both). Each window has its own editor and compare sheets; ⌘N acts on
   **Recently Deleted** (sidebar on Mac and iPad, the tag menu on iPhone, Settings ▸ Library), where Restore
   brings it back with the photos still on the device (a recipe too large to restore with its photos at once
   can be restored in two steps). Removed photos' bytes are cleared at least 30 days after removal, once sync
-  no longer needs them; until sync ships (#187), nothing is cleared (see vault-format-v1).
+  no longer needs them: nothing is cleared until sync has uploaded it (see vault-format-v1).
 
 ## Layout
 

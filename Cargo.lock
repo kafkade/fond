@@ -1416,6 +1416,7 @@ dependencies = [
  "cooklang",
  "directories",
  "fond-domain",
+ "fond-sync",
  "libc",
  "refinery",
  "rusqlite",
