@@ -67,6 +67,16 @@ absent until then. It is not an op, not authored data (`is_populated` ignores it
 Enrollment (#186) starts only when it is `1`, so nothing is uploaded before the owner opts in on that device
 (ADR-025 §7.3, R-18).
 
+`vault_meta.sync_enrollment` holds this device's enrollment (#186, `fond-sync::enrollment::Persisted`, JSON): the
+pinned library (account hash, library ID, generation, genesis stream, the exact `h` record accepted, so a key can be
+checked against it offline, and its state) and any
+create or join intent (§7.2). A create intent holds the library's root key until it is published to iCloud Keychain;
+it lives only here, inside the encrypted vault. The engine writes it and the opt-in in one transaction before it
+returns any CloudKit or Keychain action. Like the opt-in, it is device-local, never an op, and never in snapshots or
+exports, so a restored or imported library has no enrollment (ADR-025 §7.4). The account hash is
+`BLAKE3-derive_key("fond.sync.v1 2026-12-06 device account pin", container_id ‖ 0x00 ‖ user_record_name)` and never
+leaves the device.
+
 ## Library lineage
 
 Two more `vault_meta` keys record where a library came from (#184). Like the sync choice, they are device-local, not

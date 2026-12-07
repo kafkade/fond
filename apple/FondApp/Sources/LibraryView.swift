@@ -177,6 +177,7 @@ struct LibrarySidebar: View {
     var showingDeleted: Binding<Bool> = .constant(false)
     #if os(iOS)
     @EnvironmentObject private var vault: VaultController
+    @EnvironmentObject private var sync: SyncController
     @State private var showingSettings = false
     #endif
 
@@ -229,6 +230,7 @@ struct LibrarySidebar: View {
             SettingsView()
                 .environmentObject(vault)
                 .environmentObject(library)
+                .environmentObject(sync)
         }
         #endif
     }
@@ -244,6 +246,7 @@ struct RecipeList: View {
     var compact = false
     #if os(iOS)
     @EnvironmentObject private var vault: VaultController
+    @EnvironmentObject private var sync: SyncController
     @State private var showingSettings = false
     #endif
 
@@ -322,6 +325,7 @@ struct RecipeList: View {
             SettingsView()
                 .environmentObject(vault)
                 .environmentObject(library)
+                .environmentObject(sync)
         }
         #endif
     }

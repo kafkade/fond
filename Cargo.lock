@@ -1361,6 +1361,7 @@ dependencies = [
  "fond-domain",
  "fond-import",
  "fond-store",
+ "fond-sync",
  "fond-timeline",
  "libc",
  "rusqlite",
@@ -1423,6 +1424,18 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "unicode-normalization",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
+name = "fond-sync"
+version = "1.0.0"
+dependencies = [
+ "blake3",
+ "chacha20poly1305",
+ "serde_json",
+ "thiserror 2.0.21",
  "uuid",
  "zeroize",
 ]

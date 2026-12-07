@@ -13,7 +13,7 @@ env:
   # non-gating `devtool` job.
   ACTIVE_PACKAGES: >-
     -p fond-core -p fond-domain -p fond-import -p fond-scrape -p fond-store
-    -p fond-timeline -p fond-ffi
+    -p fond-sync -p fond-timeline -p fond-ffi
 
 jobs:
   validate:

@@ -5,6 +5,7 @@ import SwiftUI
 struct SettingsView: View {
     @EnvironmentObject private var vault: VaultController
     @EnvironmentObject private var library: LibraryModel
+    @EnvironmentObject private var sync: SyncController
     @Environment(\.dismiss) private var dismiss
     @AppStorage(PhotoLocation.policyKey) private var locationPolicy = PhotoLocation.Policy.ask.rawValue
     @State private var policyNotice: String?
@@ -28,7 +29,7 @@ struct SettingsView: View {
                 BackupSection()
                 photosSection
                 securitySection
-                iCloudSyncSection
+                SyncSettingsSection(sync: sync)
                 if let notice = vault.notice {
                     Section {
                         Label(notice, systemImage: "exclamationmark.triangle")
@@ -133,22 +134,6 @@ struct SettingsView: View {
             Text("Security")
         } footer: {
             Text("Your library is encrypted on this device and unlocks with Face ID, Touch ID, or your device passcode. fond locks itself when it leaves the screen (iPhone) or when your Mac locks or sleeps; ⌘L locks it right away.")
-        }
-    }
-
-    private var iCloudSyncSection: some View {
-        Section {
-            Toggle(
-                "Sync When Available",
-                isOn: Binding(
-                    get: { vault.syncOptIn == true },
-                    set: { vault.setSyncOptIn($0) }
-                )
-            )
-        } header: {
-            Text("iCloud Sync")
-        } footer: {
-            Text(SyncCopy.explanation)
         }
     }
 }

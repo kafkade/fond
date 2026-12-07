@@ -126,6 +126,8 @@ private struct Point: View {
 /// Onboarding's sync step (OD-4): optional, and recorded only on this device.
 struct SyncChoiceView: View {
     @EnvironmentObject private var vault: VaultController
+    @EnvironmentObject private var sync: SyncController
+    @State private var showingProtection = false
 
     var body: some View {
         GateLayout {
@@ -138,19 +140,28 @@ struct SyncChoiceView: View {
             Text(SyncCopy.explanation)
                 .frame(maxWidth: 440)
                 .multilineTextAlignment(.center)
+            VStack(spacing: 4) {
+                Text(SyncCopy.protectionSummary)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                Button("How Sync Protects Your Library") { showingProtection = true }
+                    .font(.footnote)
+            }
+            .frame(maxWidth: 440)
             if let notice = vault.notice {
                 NoticeText(notice)
             }
             VStack(spacing: 10) {
                 Button {
-                    vault.setSyncOptIn(true)
+                    Task { await sync.turnOn() }
                 } label: {
                     Text("Sync When Available").frame(minWidth: 220)
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
                 Button("Keep This Device Only") {
-                    vault.setSyncOptIn(false)
+                    Task { await sync.turnOff() }
                 }
                 .controlSize(.large)
             }
@@ -158,15 +169,21 @@ struct SyncChoiceView: View {
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }
+        .sheet(isPresented: $showingProtection) {
+            NavigationStack {
+                SyncProtectionView()
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { showingProtection = false }
+                        }
+                    }
+            }
+            .tint(FondTheme.olive)
+            #if os(macOS)
+            .frame(minWidth: 480, minHeight: 520)
+            #endif
+        }
     }
-}
-
-enum SyncCopy {
-    static let explanation = """
-        Sync keeps your library the same on your iPhone and Mac, end-to-end encrypted through your \
-        own iCloud. It isn’t in this version of fond yet: if you choose it, sync starts after an \
-        update adds it. fond works fully without it.
-        """
 }
 
 // MARK: - Lock

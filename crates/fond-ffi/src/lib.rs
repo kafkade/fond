@@ -23,6 +23,7 @@ mod folder;
 mod handle;
 mod journal;
 mod switch;
+mod sync;
 mod vault;
 
 pub use backup::*;
@@ -34,6 +35,7 @@ pub use error::FondError;
 pub use folder::*;
 pub use journal::*;
 pub use switch::*;
+pub use sync::*;
 pub use vault::*;
 
 /// Report the SQLite library linked into this binary.

@@ -2854,3 +2854,61 @@ fn an_edited_export_file_comes_back_as_a_new_version_and_a_changed_overlay_is_re
             .is_err()
     );
 }
+
+// ── Sync enrollment state (#186) ─────────────────────────────────────
+
+#[test]
+fn enrollment_state_is_device_local_and_never_leaves_in_a_backup_or_export() {
+    let (v, _, _) = library_with_history();
+    let secret = "{\"create\":{\"payload\":\"5ec2e75ec2e75ec2e7\"},\"v\":1}";
+    let changes = v.outbox().unwrap().len();
+    v.commit_sync_enrollment(Some(secret), Some(true)).unwrap();
+    assert_eq!(
+        v.sync_enrollment().unwrap().as_deref().map(String::as_str),
+        Some(secret)
+    );
+    assert_eq!(v.sync_opt_in().unwrap(), Some(true));
+    assert_eq!(v.outbox().unwrap().len(), changes, "not an op");
+
+    // A backup restored on another device carries no enrollment and sync is off.
+    let restored = vault();
+    restored
+        .restore_snapshot(&mut snapshot_of(&v).as_slice(), PASS, &|| false)
+        .unwrap();
+    assert_eq!(restored.sync_enrollment().unwrap(), None);
+    assert_eq!(restored.sync_opt_in().unwrap(), Some(false));
+
+    // Nor does an open export, in any file.
+    let dir = tempfile::tempdir().unwrap();
+    let report = v.write_open_export(dir.path(), &|| false).unwrap();
+    for entry in walk(&report.folder) {
+        let bytes = std::fs::read(&entry).unwrap();
+        assert!(
+            !bytes.windows(18).any(|w| w == b"5ec2e75ec2e75ec2e7"),
+            "{entry:?}"
+        );
+    }
+    let imported = vault();
+    imported
+        .import_open_export(&mut DirFiles(report.folder), &|| false)
+        .unwrap();
+    assert_eq!(imported.sync_enrollment().unwrap(), None);
+
+    // Clearing it removes the key; the choice can change in the same commit.
+    v.commit_sync_enrollment(None, Some(false)).unwrap();
+    assert_eq!(v.sync_enrollment().unwrap(), None);
+    assert_eq!(v.sync_opt_in().unwrap(), Some(false));
+}
+
+fn walk(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut out = Vec::new();
+    for e in std::fs::read_dir(dir).unwrap() {
+        let p = e.unwrap().path();
+        if p.is_dir() {
+            out.extend(walk(&p));
+        } else {
+            out.push(p);
+        }
+    }
+    out
+}
