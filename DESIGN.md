@@ -266,6 +266,20 @@ Native controls carry their platform shape and states, tinted olive. The compone
 - **Away from cook mode:** the lock screen lists every timer (running, paused, or rung) under Unlock, with the label the owner typed or "Timer 2", never recipe text. On iPhone a **Return to Cooking** bar on Liquid Glass (olive flame, the next timer in tabular digits) sits under the library.
 - No orange, green, or red: state shows through olive, secondary text, and symbols.
 
+### Recovery kit
+
+- **Kit sheet:** a native grouped sheet titled "Recovery Kit". The code's 18 groups sit in a three-column grid in
+  `.title3` monospaced (the one place besides raw Cooklang where a monospaced face is used, because every character
+  must be read exactly), under a secondary `FK1` label, followed by Library, Version, and Created rows and **Print…**.
+  A new library's kit has **Not Now** and **I Saved It** (which asks once more); a kit shown again has **Done**. No
+  Copy: the kit never goes to the clipboard.
+- **Entering the kit:** one monospaced multi-line field (no autocorrection, capitals), a secondary footer with the
+  problem when there is one, Cancel and Continue.
+- **Sync status:** in Settings ▸ iCloud Sync a `LabeledContent` Status row with a secondary footnote explaining the
+  state in plain words, then only the actions that apply (Check Again, Enter Recovery Kit…, Show Recovery Kit…,
+  Stop Creating Library, destructive Abandon Library Creation… and Forget This Library…), and a link to **How Sync
+  Protects Your Library**. Olive only; no badges or colored states.
+
 ### Notes and cooks
 
 - **Rating:** five SF stars under the meta line, filled olive for the score and tertiary outlines for the rest, each a 44pt target on iPhone (28pt on Mac). Tapping the current score clears it. VoiceOver hears one adjustable "Rating, 4 of 5 stars" with a Clear Rating action.

@@ -15,6 +15,7 @@ import UIKit
 struct FondApp: App {
     @StateObject private var vault = VaultController()
     @StateObject private var library = LibraryModel()
+    @StateObject private var sync = SyncController()
     @StateObject private var session = CookSessionModel(alerts: FondApp.makeAlerts())
     #if os(macOS)
     @StateObject private var relock = MacRelockTriggers()
@@ -45,6 +46,8 @@ struct FondApp: App {
                 // Notification settings changed in Settings, then timers that
                 // ran out while fond was away, locked or not.
                 session.alerts.refresh { [weak session] in session?.timers.reconcile() }
+                // A sync key may have arrived through iCloud Keychain.
+                if vault.state == .unlocked { Task { await sync.checkAgain() } }
             }
             #if os(iOS)
             // Relock as soon as the app leaves the screen. Each scene covers
@@ -87,6 +90,7 @@ struct FondApp: App {
             .environmentObject(vault)
             .environmentObject(library)
             .environmentObject(session)
+            .environmentObject(sync)
         }
         .defaultSize(width: 980, height: 680)
         .restorationBehavior(.disabled)
@@ -95,6 +99,8 @@ struct FondApp: App {
             SettingsView()
                 .environmentObject(vault)
                 .environmentObject(library)
+                .environmentObject(sync)
+                .modifier(SyncPrompts(sync: sync))
                 .frame(minWidth: 460, minHeight: 360)
         }
         #endif
@@ -107,6 +113,8 @@ struct FondApp: App {
         .environmentObject(vault)
         .environmentObject(library)
         .environmentObject(session)
+        .environmentObject(sync)
+        .modifier(SyncPrompts(sync: sync))
         #if os(iOS)
         .modifier(PrivacyCovered())
         #endif
@@ -145,11 +153,16 @@ struct FondApp: App {
         // bookmark. The folder itself is untouched.
         UserDefaults.standard.removeObject(forKey: "recipesFolderBookmark")
         Self.removeLeftovers()
-        vault.onUnlock = { [weak vault, weak library] in
-            if let open = vault?.vault { library?.attach(open) }
+        vault.onUnlock = { [weak vault, weak library, weak sync] in
+            if let open = vault?.vault {
+                library?.attach(open)
+                sync?.attach(open)
+            }
         }
+        sync.onOptInChanged = { [weak vault] in vault?.reloadSyncOptIn() }
         // Runs before the vault closes, so the library's session ends first.
-        vault.onLock = { [weak library, weak session] in
+        vault.onLock = { [weak library, weak session, weak sync] in
+            sync?.detach()
             library?.detach()
             session?.dropPlanForLock()
         }

@@ -174,6 +174,29 @@ Settings ▸ **Backup and Export** (`BackupViews.swift`, R-14):
   (`FondVault.invalidate`), and lets the handles finish closing in the background. A restore stopped by a relock
   removes its staging folder and key.
 
+## iCloud sync enrollment
+
+Turning on **Sync with iCloud** (onboarding or Settings ▸ iCloud Sync) starts enrollment (#186, ADR-025 §7). The
+Rust engine (`fond-sync`, driven by `SyncController.swift` through `FondVault.sync_step`) decides every step and
+commits it in the vault before asking the app for one action: check the iCloud account, read the library header `h`
+and the sync key, show the recovery kit, create `h` (create-only), add the key to iCloud Keychain (add-only), or ask
+for the kit. Replies are bound to the unlock, the engine's epoch, and the action, so a late result changes nothing.
+
+- **Sync key** (`SyncKey.swift`): one synchronizable Keychain item (`com.kafkade.fond.sync-key`, `library`,
+  `AfterFirstUnlock`, data-protection keychain) holding the 52-byte payload. It is separate from the device-only,
+  Face ID–protected database key and never derives it.
+- **Recovery kit**: shown once when this device creates the library (Print, no Copy), confirmed with **I Saved It**
+  before anything reaches iCloud; **Show Recovery Kit…** shows it again after Face ID, Touch ID, or the passcode.
+  **Enter Recovery Kit…** checks a typed kit against `h` before storing it.
+- **States**: a new library stops after `h` is created and the key published (uploading the seed is #187); a device
+  joining stops after the key is verified (replay is #195). Missing, changed, or foreign libraries pause and never
+  create a new one; **Forget This Library** and **Stop Creating / Abandon Library Creation** are the explicit ways
+  out.
+- **CloudKit** sits behind `SyncCloud.swift`. This build has no iCloud entitlement (#218), so it uses
+  `UnavailableCloud` and turning sync on says it isn't available yet; tests use an in-memory cloud and Keychain.
+- **How Sync Protects Your Library** (Settings and onboarding) states the threat model;
+  [docs/sync-threat-model.md](../docs/sync-threat-model.md).
+
 ## No plaintext at rest
 
 Nothing fond writes in its container holds readable authored content (N-02); the inventory, device backups,

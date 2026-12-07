@@ -75,6 +75,10 @@ const MIGRATION_TABLE: &str = "vault_schema_history";
 const FORMAT: &str = "fond-vault";
 /// `vault_meta` key of the device-local sync choice.
 const SYNC_OPT_IN: &str = "sync_opt_in";
+/// `vault_meta` key of the device-local enrollment state (#186): the pinned
+/// library and any create or join intent, which can hold the library root
+/// before it reaches the Keychain. Never an op; never in snapshots or exports.
+const SYNC_ENROLLMENT: &str = "sync_enrollment";
 /// The newest vault format this build reads and writes.
 pub const FORMAT_VERSION: u32 = 1;
 
@@ -187,6 +191,38 @@ impl Vault {
             Some("0") => Some(false),
             _ => None,
         })
+    }
+
+    /// The stored enrollment state (`None` when there is none).
+    pub fn sync_enrollment(&self) -> Result<Option<zeroize::Zeroizing<String>>, StoreError> {
+        Ok(meta_get(&self.conn, SYNC_ENROLLMENT)?.map(zeroize::Zeroizing::new))
+    }
+
+    /// Replace the enrollment state (`None` removes it) and, when given, the
+    /// sync choice, in one transaction.
+    pub fn commit_sync_enrollment(
+        &self,
+        state: Option<&str>,
+        opt_in: Option<bool>,
+    ) -> Result<(), StoreError> {
+        let tx = self.conn.unchecked_transaction()?;
+        match state {
+            Some(text) => tx.execute(
+                "INSERT INTO vault_meta (key, value) VALUES (?1, ?2) \
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                [SYNC_ENROLLMENT, text],
+            )?,
+            None => tx.execute("DELETE FROM vault_meta WHERE key = ?1", [SYNC_ENROLLMENT])?,
+        };
+        if let Some(enabled) = opt_in {
+            tx.execute(
+                "INSERT INTO vault_meta (key, value) VALUES (?1, ?2) \
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                [SYNC_OPT_IN, if enabled { "1" } else { "0" }],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
     }
 
     /// Record the owner's sync choice on this device.

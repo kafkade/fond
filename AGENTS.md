@@ -20,7 +20,7 @@ Every code contribution, architecture decision, and feature design must uphold t
 
 ## Architecture
 
-Cargo workspace with 10 crates:
+Cargo workspace with 11 crates:
 
 - `fond/` — CLI binary (clap v4, TUI). Unreleased developer tool.
 - `fond-core/` — Shared domain logic: quantities, scaling, substitution, ingredient classes.
@@ -28,6 +28,7 @@ Cargo workspace with 10 crates:
 - `fond-store/` — The app's encrypted vault (`vault` module), plus SQLite persistence (rusqlite), migrations (refinery), FTS5, overlay, backup, crypto for the CLI home.
 - `fond-import/` — Import pipeline: Paprika, schema.org, OCR text drafts, share bundles, review queue.
 - `fond-scrape/` — HTTP fetching and JSON-LD extraction for user-initiated URL import.
+- `fond-sync/` — Sync protocol v1 (ADR-025): root key, recovery kit, record envelope, library header, and the enrollment state machine (sans-I/O; the app performs CloudKit and Keychain calls).
 - `fond-timeline/` — Cooking timeline: DAG model, backward scheduling, active/passive time.
 - `fond-ffi/` — UniFFI bridge used by the SwiftUI app in `apple/`.
 - `fond-web/` — Axum + HTMX web UI (`fond serve`). **Dormant.**
@@ -35,7 +36,7 @@ Cargo workspace with 10 crates:
 
 Later additions (not yet scaffolded):
 
-- A sync crate for the envelope, sealing, and merge (ADR-024 D-07/D-08). The vault already writes op drafts and the outbox (`docs/vault-format-v1.md`).
+- Sealing and upload of op batches, remote apply, and merge (#187, #195; ADR-024 D-07/D-08) build on `fond-sync`. The vault already writes op drafts and the outbox (`docs/vault-format-v1.md`).
 
 ### Storage Model
 

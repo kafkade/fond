@@ -368,6 +368,12 @@ final class VaultController: ObservableObject {
 
     // MARK: - Sync choice
 
+    /// Re-read the sync choice after enrollment changed it.
+    func reloadSyncOptIn() {
+        guard let vault else { return }
+        syncOptIn = try? vault.syncOptIn()
+    }
+
     /// Record the owner's sync choice on this device. Sync itself arrives with
     /// #186; it starts only after this is `true`.
     func setSyncOptIn(_ enabled: Bool) {
