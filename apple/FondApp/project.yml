@@ -17,7 +17,9 @@ packages:
 # for signed builds. The team ID, iCloud container, and CloudKit entitlements
 # arrive with #218. Unsigned builds (CODE_SIGNING_ALLOWED=NO, as in CI for
 # iOS) ignore the entitlements; ad-hoc macOS builds pass
-# FOND_MACOS_ENTITLEMENTS=Fond-macOS-AdHoc.entitlements.
+# FOND_MACOS_ENTITLEMENTS=Fond-macOS-AdHoc.entitlements. The app uses the
+# CloudKit adapter only when SWIFT_ACTIVE_COMPILATION_CONDITIONS contains
+# FOND_CLOUDKIT, which #218 adds together with the iCloud entitlement.
 
 settings:
   base:

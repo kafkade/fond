@@ -26,6 +26,23 @@ pub fn tick(last: Hlc, now_ms: u64) -> Option<Hlc> {
     }
 }
 
+/// Advance on receiving a remote write (§6.5): `w' = max(w, now, remote.w)`;
+/// the counter follows the standard HLC receive rule. A saturated counter
+/// stays at its maximum; the next local write waits for the clock.
+pub fn receive(local: Hlc, now_ms: u64, remote: Hlc) -> Hlc {
+    let w = local.w.max(now_ms).max(remote.w);
+    let c = if w == local.w && w == remote.w {
+        local.c.max(remote.c).saturating_add(1)
+    } else if w == local.w {
+        local.c.saturating_add(1)
+    } else if w == remote.w {
+        remote.c.saturating_add(1)
+    } else {
+        0
+    };
+    Hlc { w, c }
+}
+
 pub(crate) fn load(conn: &Connection) -> Result<Hlc, StoreError> {
     let (w, c): (i64, i64) =
         conn.query_row("SELECT w, c FROM hlc_state WHERE id = 1", [], |r| {
