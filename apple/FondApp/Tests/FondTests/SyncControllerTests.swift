@@ -4,10 +4,25 @@ import Security
 import XCTest
 @testable import Fond
 
-/// An in-memory CloudKit `h` for one iCloud account, enforcing create-only.
+/// An in-memory CloudKit zone for one iCloud account, with CloudKit's
+/// semantics: create-only `h`, `E`, and `A`; conditional replaces of `h` and
+/// `D`; a change feed with tokens and pages. Knobs model eventual
+/// consistency (`lag()` / `catchUp()`), duplicate deliveries, expired tokens,
+/// failed fetches, and failed or over-quota saves.
 final class MemoryCloud: SyncCloud, @unchecked Sendable {
     private let lock = NSLock()
     private var header: Data?
+    private var records: [String: SyncRecordDto] = [:]
+    private var holding = true
+    /// Every change, in order: (sequence, record name).
+    private var log: [(seq: Int, name: String)] = []
+    private var visibleThrough: Int?
+    private var failSaves = 0
+    private var failFetches = 0
+    private var expireOnce = false
+    private var duplicates = false
+    private var page = 1000
+    private(set) var savesAttempted = 0
     private var user = "_owner"
     private(set) var creates = 0
     /// Switch account while the next create is in flight.
@@ -17,8 +32,33 @@ final class MemoryCloud: SyncCloud, @unchecked Sendable {
     var accountDelay: Duration?
 
     var storedHeader: Data? { lock.withLock { header } }
+    var storedRecords: [SyncRecordDto] { lock.withLock { Array(records.values) } }
+
+    /// While true, the `ready` replace of `h` fails, so `h` stays seeding:
+    /// the creating device has uploaded its seed and will retry, and other
+    /// devices keep waiting for the seed.
+    var holdReady: Bool {
+        get { lock.withLock { holding } }
+        set { lock.withLock { holding = newValue } }
+    }
 
     func setUser(_ name: String) { lock.withLock { user = name } }
+
+    /// New changes stay invisible to the feed until `catchUp()`.
+    func lag() { lock.withLock { visibleThrough = log.last?.seq ?? 0 } }
+    func catchUp() { lock.withLock { visibleThrough = nil } }
+    /// The next `n` saves fail (network, or over quota).
+    func failNextSaves(_ n: Int) { lock.withLock { failSaves = n } }
+    func failNextFetches(_ n: Int) { lock.withLock { failFetches = n } }
+    /// The next fetch with a token reports it expired.
+    func expireTokenOnce() { lock.withLock { expireOnce = true } }
+    /// Each page also delivers again the last change of the page before.
+    func deliverDuplicates(_ on: Bool) { lock.withLock { duplicates = on } }
+    func pageSize(_ n: Int) { lock.withLock { page = n } }
+
+    private func logChange(_ name: String) {
+        log.append((seq: (log.last?.seq ?? 0) + 1, name: name))
+    }
 
     private func current() -> String {
         lock.withLock { syncAccountHash(containerId: syncContainerID, userRecordName: user) }
@@ -42,8 +82,94 @@ final class MemoryCloud: SyncCloud, @unchecked Sendable {
             if header != nil { return .alreadyExists }
             header = bytes
             creates += 1
+            logChange("h")
             return .created
         }
+    }
+
+    func save(_ records: [SyncRecordDto], expectedAccount: String) async -> CloudSave {
+        guard current() == expectedAccount else { return .accountChanged }
+        return lock.withLock {
+            savesAttempted += 1
+            if failSaves > 0 {
+                failSaves -= 1
+                return .outcomes(records.map { _ in .failed })
+            }
+            return .outcomes(records.map { r in
+                if let held = self.records[r.name] { return .exists(bytes: held.bytes) }
+                self.records[r.name] = r
+                logChange(r.name)
+                return .saved
+            })
+        }
+    }
+
+    func fetchChanges(since token: Data?, expectedAccount: String) async -> CloudChanges {
+        guard current() == expectedAccount else { return .accountChanged }
+        return lock.withLock {
+            if failFetches > 0 {
+                failFetches -= 1
+                return .failed
+            }
+            if token != nil, expireOnce {
+                expireOnce = false
+                return .tokenExpired
+            }
+            let after = token.flatMap { Int(String(decoding: $0, as: UTF8.self)) } ?? 0
+            let limit = visibleThrough ?? Int.max
+            let visible = log.filter { $0.seq > after && $0.seq <= limit }
+            let pageItems = visible.prefix(page)
+            let last = pageItems.last?.seq ?? after
+            let again = duplicates ? log.filter { $0.seq == after } : []
+            let changed = (again + pageItems).compactMap { entry -> SyncRecordDto? in
+                if entry.name == "h" { return header.map { SyncRecordDto(recordType: .header, name: "h", bytes: $0) } }
+                guard let r = records[entry.name], r.recordType != .asset else { return nil }
+                return r
+            }
+            return .changes(
+                records: changed, deleted: [], token: Data(String(last).utf8), more: visible.count > pageItems.count)
+        }
+    }
+
+    func fetchAssets(_ names: [String], expectedAccount: String) async -> CloudAssets {
+        guard current() == expectedAccount else { return .accountChanged }
+        return lock.withLock {
+            if failFetches > 0 {
+                failFetches -= 1
+                return .failed
+            }
+            let limit = visibleThrough ?? Int.max
+            return .records(names.map { name in
+                guard let seq = log.last(where: { $0.name == name })?.seq, seq <= limit else { return nil }
+                return records[name]?.bytes
+            })
+        }
+    }
+
+    func replace(_ record: SyncRecordDto, current expected: Data?, expectedAccount: String) async -> CloudReplace {
+        if record.recordType == .header, holdReady { return .failed }
+        guard current() == expectedAccount else { return .accountChanged }
+        return lock.withLock {
+            let held = record.recordType == .header ? header : records[record.name]?.bytes
+            guard held == expected else { return .conflict(held) }
+            if record.recordType == .header { header = record.bytes } else { records[record.name] = record }
+            logChange(record.name)
+            return .replaced
+        }
+    }
+}
+
+/// Account changes on demand (sign-out, switch).
+final class FakeAccountEvents: SyncAccountEvents, @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuations: [AsyncStream<Void>.Continuation] = []
+
+    func changes() -> AsyncStream<Void> {
+        AsyncStream { continuation in lock.withLock { continuations.append(continuation) } }
+    }
+
+    func send() {
+        for c in lock.withLock({ continuations }) { c.yield() }
     }
 }
 
@@ -90,6 +216,10 @@ final class SyncControllerTests: XCTestCase {
         dirs.append(dir)
         return try FondVault.open(dataDir: dir.path, key: Data(repeating: 4, count: vaultKeyLength))
     }
+
+    /// Where a creating device stops while `MemoryCloud.holdReady` keeps `h`
+    /// seeding: its seed is uploaded and the `ready` replace will be retried.
+    static let seeded = SyncStateDto.unavailable(reason: .temporarilyUnavailable)
 
     private func eventually(_ what: String, _ condition: () -> Bool) async throws {
         let deadline = Date().addingTimeInterval(10)
@@ -157,7 +287,7 @@ final class SyncControllerTests: XCTestCase {
         XCTAssertNil(keychain.stored)
 
         await a.confirmKit(prompt)
-        try await eventually("seeding") { a.state == .seeding }
+        try await eventually("seeding") { a.state == Self.seeded }
         XCTAssertEqual(cloud.creates, 1)
         XCTAssertNotNil(keychain.stored)
         XCTAssertNil(a.kitPrompt, "the kit leaves the screen once saved")
@@ -180,7 +310,7 @@ final class SyncControllerTests: XCTestCase {
         try await eventually("kit") { a.kitPrompt != nil }
         let code = try XCTUnwrap(a.kitPrompt).kit.code
         await a.confirmKit(try XCTUnwrap(a.kitPrompt))
-        try await eventually("seeding") { a.state == .seeding }
+        try await eventually("seeding") { a.state == Self.seeded }
 
         // This device's iCloud Keychain hasn't received the key yet.
         let keychainB = MemoryKeychain()
@@ -236,7 +366,7 @@ final class SyncControllerTests: XCTestCase {
         try await eventually("kit") { a.kitPrompt != nil }
         let code = try XCTUnwrap(a.kitPrompt).kit.code
         await a.confirmKit(try XCTUnwrap(a.kitPrompt))
-        try await eventually("seeding") { a.state == .seeding }
+        try await eventually("seeding") { a.state == Self.seeded }
 
         await a.showKitAgain()
         XCTAssertNil(a.kitPrompt)
@@ -245,7 +375,7 @@ final class SyncControllerTests: XCTestCase {
         auth.allow = true
         let b = SyncController(cloud: cloud, keys: keychain, authenticator: auth)
         b.attach(vault)
-        try await eventually("seeding again") { b.state == .seeding }
+        try await eventually("seeding again") { b.state == Self.seeded }
         await b.showKitAgain()
         XCTAssertEqual(b.kitPrompt?.kit.code, code)
         XCTAssertNil(b.kitPrompt?.confirmation, "shown again, nothing to confirm")
@@ -272,7 +402,7 @@ final class SyncControllerTests: XCTestCase {
         try await eventually("kit") { a.kitPrompt != nil }
         let code = try XCTUnwrap(a.kitPrompt).kit.code
         await a.confirmKit(try XCTUnwrap(a.kitPrompt))
-        try await eventually("seeding") { a.state == .seeding }
+        try await eventually("seeding") { a.state == Self.seeded }
 
         let keychainB = MemoryKeychain()
         let (b, bVault) = try device(cloud: cloud, keys: keychainB)
@@ -299,7 +429,7 @@ final class SyncControllerTests: XCTestCase {
         try await eventually("kit") { a.kitPrompt != nil }
         let code = try XCTUnwrap(a.kitPrompt).kit.code
         await a.confirmKit(try XCTUnwrap(a.kitPrompt))
-        try await eventually("seeding") { a.state == .seeding }
+        try await eventually("seeding") { a.state == Self.seeded }
 
         let keychainB = MemoryKeychain()
         let (b, _) = try device(cloud: cloud, keys: keychainB)
@@ -328,7 +458,7 @@ final class SyncControllerTests: XCTestCase {
         try await eventually("kit") { a.kitPrompt != nil }
         cloud.accountDelay = nil
         await a.confirmKit(try XCTUnwrap(a.kitPrompt))
-        try await eventually("seeding") { a.state == .seeding }
+        try await eventually("seeding") { a.state == Self.seeded }
         XCTAssertEqual(cloud.creates, 1)
     }
 
@@ -339,7 +469,7 @@ final class SyncControllerTests: XCTestCase {
         await a.turnOn()
         try await eventually("kit") { a.kitPrompt != nil }
         await a.confirmKit(try XCTUnwrap(a.kitPrompt))
-        try await eventually("seeding") { a.state == .seeding }
+        try await eventually("seeding") { a.state == Self.seeded }
         slow.readDelay = 0.3
         let showing = Task { await a.showKitAgain() }
         try await Task.sleep(for: .milliseconds(100))
@@ -347,6 +477,33 @@ final class SyncControllerTests: XCTestCase {
         await showing.value
         XCTAssertNil(a.kitPrompt, "a kit read before Off is never shown")
         XCTAssertFalse(a.presentingKit)
+    }
+
+    func testASeededLibraryBecomesActiveAndUploadsOnlyCiphertext() async throws {
+        let marker = "FOND-SWIFT-SYNC-MARKER-51b0"
+        let cloud = MemoryCloud(), keychain = MemoryKeychain()
+        cloud.holdReady = false
+        let (a, vault) = try device(cloud: cloud, keys: keychain)
+        let recipe = try vault.createRecipe(text: "Whisk \(marker).\n", slug: nil)
+        _ = try vault.attachPhoto(recipeId: recipe, bytes: Data(marker.utf8) + Data(repeating: 7, count: 2048))
+        await a.turnOn()
+        try await eventually("kit") { a.presentingKit }
+        await a.confirmKit(try XCTUnwrap(a.kitPrompt))
+        try await eventually("active") { a.state == .active }
+
+        let records = cloud.storedRecords
+        for type in [SyncRecordTypeDto.asset, .batch, .head] {
+            XCTAssertTrue(records.contains { $0.recordType == type }, "\(type)")
+        }
+        let needle = Data(marker.utf8)
+        for blob in records.map(\.bytes) + [try XCTUnwrap(cloud.storedHeader)] {
+            XCTAssertNil(blob.range(of: needle), "no plaintext leaves the device")
+            XCTAssertNil(blob.range(of: Data(recipe.utf8)))
+        }
+        for r in records {
+            XCTAssertEqual(r.name.count, 26, "opaque keyed-PRF names")
+            XCTAssertFalse(r.name.contains(recipe))
+        }
     }
 
     func testOnAndOffInQuickSuccessionEndOnTheLastChoice() async throws {

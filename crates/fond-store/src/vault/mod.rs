@@ -19,6 +19,7 @@ mod export;
 mod hlc;
 mod ids;
 mod jcs;
+mod join;
 mod journal;
 mod ops;
 mod photo;
@@ -26,6 +27,7 @@ mod projection;
 mod recipe;
 mod schema;
 mod snapshot;
+mod sync;
 
 use std::path::Path;
 use std::sync::Arc;
@@ -205,24 +207,31 @@ impl Vault {
         state: Option<&str>,
         opt_in: Option<bool>,
     ) -> Result<(), StoreError> {
-        let tx = self.conn.unchecked_transaction()?;
-        match state {
-            Some(text) => tx.execute(
-                "INSERT INTO vault_meta (key, value) VALUES (?1, ?2) \
-                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                [SYNC_ENROLLMENT, text],
-            )?,
-            None => tx.execute("DELETE FROM vault_meta WHERE key = ?1", [SYNC_ENROLLMENT])?,
-        };
-        if let Some(enabled) = opt_in {
-            tx.execute(
-                "INSERT INTO vault_meta (key, value) VALUES (?1, ?2) \
-                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                [SYNC_OPT_IN, if enabled { "1" } else { "0" }],
-            )?;
-        }
-        tx.commit()?;
-        Ok(())
+        // Enrollment authorizes CloudKit and Keychain writes: durable commits.
+        self.durably(|conn| {
+            let tx = conn.unchecked_transaction()?;
+            match state {
+                Some(text) => tx.execute(
+                    "INSERT INTO vault_meta (key, value) VALUES (?1, ?2) \
+                     ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    [SYNC_ENROLLMENT, text],
+                )?,
+                None => {
+                    // Forgetting the library drops its upload and inbox state too.
+                    sync::clear_sync_tables(&tx)?;
+                    tx.execute("DELETE FROM vault_meta WHERE key = ?1", [SYNC_ENROLLMENT])?
+                }
+            };
+            if let Some(enabled) = opt_in {
+                tx.execute(
+                    "INSERT INTO vault_meta (key, value) VALUES (?1, ?2) \
+                     ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    [SYNC_OPT_IN, if enabled { "1" } else { "0" }],
+                )?;
+            }
+            tx.commit()?;
+            Ok(())
+        })
     }
 
     /// Record the owner's sync choice on this device.
@@ -423,5 +432,7 @@ pub(crate) fn time_text(ms: u64) -> String {
         .to_string()
 }
 
+#[cfg(test)]
+mod sync_tests;
 #[cfg(test)]
 mod tests;

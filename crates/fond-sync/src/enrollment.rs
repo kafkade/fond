@@ -25,8 +25,9 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use crate::envelope::{OpenError, Stage};
-use crate::header::{self, Header};
+use crate::batch::{Record, ReplaceOutcome, SaveOutcome};
+use crate::envelope::{Kind, OpenError, Stage};
+use crate::header::{self, Header, Seed};
 use crate::keys::{PAYLOAD_LEN, RootKey, random_uuid};
 use crate::kit::{KitError, decode_kit, encode_kit};
 use crate::{RandomUnavailable, hex, json, unhex};
@@ -73,6 +74,9 @@ pub struct CreateIntent {
     pub kit_confirmed: bool,
     pub create_sent: bool,
     pub key_published: bool,
+    /// The exact sealed `ready` header, stored before the conditional save
+    /// that replaces `seeding` with it (§7.2), and reused by every retry.
+    pub ready: Option<Vec<u8>>,
 }
 
 impl std::fmt::Debug for CreateIntent {
@@ -82,6 +86,7 @@ impl std::fmt::Debug for CreateIntent {
             .field("kit_confirmed", &self.kit_confirmed)
             .field("create_sent", &self.create_sent)
             .field("key_published", &self.key_published)
+            .field("ready", &self.ready.is_some())
             .finish_non_exhaustive()
     }
 }
@@ -99,11 +104,21 @@ pub struct Persisted {
     pub pin: Option<Pin>,
     pub create: Option<CreateIntent>,
     pub join: Option<JoinIntent>,
+    /// This device's writer stream, once it is an active member of the
+    /// pinned library (its seed or join completed).
+    pub active: Option<Uuid>,
 }
 
 impl Persisted {
     pub fn is_empty(&self) -> bool {
-        self.pin.is_none() && self.create.is_none() && self.join.is_none()
+        self.pin.is_none() && self.create.is_none() && self.join.is_none() && self.active.is_none()
+    }
+
+    /// The stream this device writes, while it has one.
+    pub fn own_stream(&self) -> Option<Uuid> {
+        self.active
+            .or_else(|| self.join.as_ref().map(|j| j.stream))
+            .or_else(|| self.create.as_ref().map(|c| c.genesis))
     }
 
     fn account(&self) -> Option<[u8; 32]> {
@@ -134,12 +149,18 @@ impl Persisted {
                 "seeding": hex(&c.seeding), "kit_confirmed": c.kit_confirmed,
                 "create_sent": c.create_sent, "key_published": c.key_published,
             });
+            if let Some(ready) = &c.ready {
+                v["create"]["ready"] = json!(hex(ready));
+            }
         }
         if let Some(j) = &self.join {
             v["join"] = json!({
                 "library": j.library_id.to_string(), "header": hex(&j.header_hash),
                 "stream": j.stream.to_string(),
             });
+        }
+        if let Some(active) = &self.active {
+            v["active"] = json!(active.to_string());
         }
         // The root goes in last, into one zeroized buffer sized up front, so
         // no unwiped copy of it is left behind.
@@ -208,6 +229,10 @@ impl Persisted {
                     kit_confirmed: c["kit_confirmed"].as_bool()?,
                     create_sent: c["create_sent"].as_bool()?,
                     key_published: c["key_published"].as_bool()?,
+                    ready: match c.get("ready") {
+                        None => None,
+                        Some(r) => Some(unhex(r.as_str()?)?),
+                    },
                 })
             }
         };
@@ -219,19 +244,204 @@ impl Persisted {
                 stream: json::uuid(&j["stream"])?,
             }),
         };
-        Some(Self { pin, create, join })
+        let active = match v.get("active") {
+            None => None,
+            Some(a) => Some(json::uuid(a)?),
+        };
+        Some(Self {
+            pin,
+            create,
+            join,
+            active,
+        })
     }
 }
 
 const PAYLOAD_SLOT: &str = "@@payload@@";
 
+/// Which uploads a session covers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Phase {
+    /// The creating device's seed: the seed batches and the head at the seed.
+    Seeding,
+    /// Local changes committed up to the session's mark.
+    Active,
+}
+
+/// The next upload of a session, already sealed and persisted.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Work {
+    /// Create-only saves that don't depend on each other: either asset
+    /// records, or batches whose assets are all confirmed (§9).
+    Save(Vec<Record>),
+    /// A conditional replace of this stream's head `D`, after every batch it
+    /// covers is confirmed. `current` is the head iCloud is known to hold.
+    Head {
+        record: Record,
+        current: Option<Vec<u8>>,
+    },
+    /// Everything up to the session's mark is in iCloud. For the seed, the
+    /// commitment the `ready` header carries.
+    Done { seed: Option<Seed> },
+    /// This device's upload history is missing or inconsistent: stop; a
+    /// stream is never restarted.
+    Diverged,
+}
+
+/// How recorded upload results leave the session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Progress {
+    /// Continue with the next upload.
+    Continue,
+    /// Something wasn't saved; try again in a later session.
+    Failed,
+    /// iCloud holds a different record where this device's own is expected
+    /// (a fork or a removed head): stop, never overwrite.
+    Diverged,
+}
+
+/// A page of the zone's change feed (ADR-025 §4 "Discovery").
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FetchResult {
+    Changes {
+        /// Changed `E`, `D` (and possibly `H`, `A`) records, opaque.
+        records: Vec<Record>,
+        /// Names of records the feed reports deleted.
+        deleted: Vec<String>,
+        /// The change token to resume from.
+        token: Vec<u8>,
+        /// More changes are waiting.
+        more: bool,
+    },
+    /// The change token is no longer valid: re-enumerate from the start.
+    TokenExpired,
+    /// Couldn't fetch (network, throttling): try again later.
+    Failed,
+}
+
+/// What a clean join needs next.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum JoinWork {
+    /// The genesis chain isn't complete up to the seed: wait for iCloud.
+    Waiting,
+    /// Download these asset records (by name).
+    Assets(Vec<String>),
+    /// Everything the join applies is here and verified.
+    Ready,
+    /// The genesis chain doesn't match the seed commitment, or is invalid.
+    Diverged,
+    /// Written by a newer fond.
+    Unsupported,
+}
+
+/// How a join's apply ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JoinOutcome {
+    /// Applied and committed with the enrollment state.
+    Joined,
+    /// The vault has authored rows of its own: nothing applied.
+    Populated,
+    Waiting,
+    Diverged,
+    Unsupported,
+}
+
+/// What staging downloaded images found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AssetsTaken {
+    /// Every required image asked for is staged.
+    Complete,
+    /// A required image is missing or isn't the one referenced: wait.
+    Incomplete,
+    /// An image was sealed by a newer fond (R-17).
+    Unsupported,
+}
+
+/// How a page of changes left the session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TakeOutcome {
+    Continue,
+    /// An authenticated record of the stream being joined is invalid or forked.
+    Diverged,
+    /// A record was written by a newer fond (R-17).
+    Unsupported,
+}
+
 /// The vault, as the engine sees it. `commit` writes the enrollment state
-/// and, when given, the owner's opt-in, in one transaction.
+/// and, when given, the owner's opt-in, in one transaction. Upload state is
+/// committed before an upload action is returned, so a retry always sends
+/// the same bytes.
 pub trait Store {
     fn opted_in(&self) -> Result<bool, StoreFailure>;
     fn populated(&self) -> Result<bool, StoreFailure>;
     fn load(&self) -> Result<Persisted, StoreFailure>;
     fn commit(&mut self, state: &Persisted, opt_in: Option<bool>) -> Result<(), StoreFailure>;
+    /// Prepare (the seed, when seeding), seal, and return the next upload of
+    /// `stream`. `mark` is `None` at a session's start; the store sets it so
+    /// that later work waits for the next session.
+    fn next_upload(
+        &mut self,
+        key: &RootKey,
+        stream: Uuid,
+        phase: Phase,
+        mark: &mut Option<i64>,
+    ) -> Result<Work, StoreFailure>;
+    /// Record the outcomes of a [`Work::Save`], in the order issued.
+    fn record_saves(
+        &mut self,
+        stream: Uuid,
+        records: &[Record],
+        outcomes: &[SaveOutcome],
+    ) -> Result<Progress, StoreFailure>;
+    /// Record the outcome of the [`Work::Head`] that issued `issued`.
+    fn record_head(
+        &mut self,
+        key: &RootKey,
+        stream: Uuid,
+        issued: &Record,
+        outcome: &ReplaceOutcome,
+    ) -> Result<Progress, StoreFailure>;
+    /// The seed is complete: commit `state` (the `ready` pin, no create
+    /// intent, `active` set) and mark every change the seed carried as
+    /// published, in one transaction.
+    fn finish_seed(&mut self, state: &Persisted, stream: Uuid) -> Result<(), StoreFailure>;
+    /// The persisted change-feed token (`None`: enumerate from the start).
+    fn zone_token(&self) -> Result<Option<Vec<u8>>, StoreFailure>;
+    fn clear_zone_token(&mut self) -> Result<(), StoreFailure>;
+    /// Take a page of changes into the inbox and save `token`, in one
+    /// transaction. `watch` is the stream being joined.
+    fn take_changes(
+        &mut self,
+        key: &RootKey,
+        own: Option<Uuid>,
+        watch: Uuid,
+        records: &[Record],
+        token: &[u8],
+    ) -> Result<TakeOutcome, StoreFailure>;
+    /// What a clean join of `genesis` up to `seed` needs next.
+    fn join_next(
+        &mut self,
+        key: &RootKey,
+        genesis: Uuid,
+        seed: &Seed,
+    ) -> Result<JoinWork, StoreFailure>;
+    /// Stage downloaded asset records (`None`: missing), in the order asked.
+    fn take_assets(
+        &mut self,
+        key: &RootKey,
+        names: &[String],
+        records: &[Option<Vec<u8>>],
+    ) -> Result<AssetsTaken, StoreFailure>;
+    /// Apply the verified genesis batches into this clean vault and commit
+    /// `state` (join intent cleared, `active` set), in one transaction.
+    fn finish_join(
+        &mut self,
+        key: &RootKey,
+        state: &Persisted,
+        stream: Uuid,
+        genesis: Uuid,
+        seed: &Seed,
+    ) -> Result<JoinOutcome, StoreFailure>;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -333,6 +543,16 @@ pub enum Reply {
     Created(CreateOutcome),
     Refetched(Fetch),
     KeyWritten(KeyWrite),
+    /// Outcomes of a `Save`, in the order issued (a shorter list means the
+    /// rest weren't attempted).
+    Saved(Vec<SaveOutcome>),
+    /// A page of the zone's change feed.
+    Fetched(FetchResult),
+    /// Asset records in the order asked (`None`: not there); `None` overall:
+    /// the fetch failed.
+    AssetsFetched(Option<Vec<Option<Vec<u8>>>>),
+    /// The outcome of a `Replace`.
+    Replaced(ReplaceOutcome),
     /// The account changed while the action ran; nothing was read or written.
     AccountChanged,
 }
@@ -396,6 +616,30 @@ pub enum Action {
     },
     /// Ask the owner for the kit.
     AskForKit,
+    /// Create-only saves of these records, under `account`. They don't
+    /// depend on each other; each is reported.
+    Save {
+        account: [u8; 32],
+        records: Vec<Record>,
+    },
+    /// Replace `record` (by type and name) only if iCloud holds exactly
+    /// `current` (`None`: no record), under `account`.
+    Replace {
+        account: [u8; 32],
+        record: Record,
+        current: Option<Vec<u8>>,
+    },
+    /// Fetch the zone's changes since `token` (`None`: from the start),
+    /// under `account`.
+    FetchChanges {
+        account: [u8; 32],
+        token: Option<Vec<u8>>,
+    },
+    /// Fetch these asset records by name, under `account`.
+    FetchAssets {
+        account: [u8; 32],
+        names: Vec<String>,
+    },
 }
 
 impl std::fmt::Debug for Action {
@@ -409,6 +653,10 @@ impl std::fmt::Debug for Action {
             Action::RefetchHeader { .. } => "RefetchHeader",
             Action::WriteKey { .. } => "WriteKey",
             Action::AskForKit => "AskForKit",
+            Action::Save { .. } => "Save",
+            Action::Replace { .. } => "Replace",
+            Action::FetchChanges { .. } => "FetchChanges",
+            Action::FetchAssets { .. } => "FetchAssets",
         })
     }
 }
@@ -437,6 +685,10 @@ pub enum PauseReason {
     UpdateRequired,
     /// A different key is in the Keychain; nothing was overwritten.
     KeyConflict,
+    /// iCloud holds a different record where this device's own upload
+    /// belongs, or this device's upload history is missing; nothing was
+    /// overwritten.
+    Diverged,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -457,13 +709,13 @@ pub enum State {
     Probing,
     /// Making a new library (the kit is shown, then `h` is created).
     Creating,
-    /// This device created the library; uploading the seed arrives with an update (#187).
+    /// This device created the library and is uploading its seed.
     Seeding,
     /// Another device is still seeding the library.
     AwaitingSeed,
     /// The library exists; waiting for the key from iCloud Keychain or the kit.
     AwaitingKey(Option<KitError>),
-    /// The key is verified; replaying the library arrives with an update (#195).
+    /// The key is verified; downloading and checking the library.
     Joining,
     /// This device has its own library and the iCloud one exists.
     Refused,
@@ -498,7 +750,29 @@ pub struct Engine {
     candidate: Option<RootKey>,
     /// After a key write: what to do on success.
     after_key: AfterKey,
+    /// The library key, verified against `h` and the pin in this epoch.
+    key: Option<RootKey>,
+    /// The upload session in progress.
+    session: Option<Session>,
+    /// The join in progress.
+    join: Option<JoinSession>,
     clock: Box<dyn Fn() -> u64 + Send>,
+}
+
+#[derive(Debug, Clone)]
+struct JoinSession {
+    genesis: Uuid,
+    seed: Seed,
+    stream: Uuid,
+    /// The change token already expired once in this session.
+    token_reset: bool,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Session {
+    stream: Uuid,
+    phase: Phase,
+    mark: Option<i64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -517,12 +791,21 @@ impl Engine {
             account: None,
             candidate: None,
             after_key: AfterKey::Publish,
+            key: None,
+            session: None,
+            join: None,
             clock,
         }
     }
 
     pub fn state(&self) -> State {
         self.state
+    }
+
+    /// The library key verified against `h` and the pin in this epoch, with
+    /// the account it was verified under.
+    pub fn verified_key(&self) -> Option<(&RootKey, [u8; 32])> {
+        Some((self.key.as_ref()?, self.account?))
     }
 
     fn step_out(&mut self, state: State, action: Action) -> Step {
@@ -554,6 +837,9 @@ impl Engine {
         self.epoch += 1;
         self.outstanding = Action::None;
         self.candidate = None;
+        self.key = None;
+        self.session = None;
+        self.join = None;
     }
 
     /// Feed one event. Commits before returning an action; on a store failure
@@ -566,6 +852,8 @@ impl Engine {
             // write (a create or key write is reconciled, not replayed).
             self.outstanding = Action::None;
             self.candidate = None;
+            self.session = None;
+            self.join = None;
         }
         result
     }
@@ -594,6 +882,10 @@ impl Engine {
                     return Ok(self.unchanged());
                 }
                 self.candidate = None;
+                // Nothing is authorized until the fresh probe verifies again.
+                self.key = None;
+                self.session = None;
+                self.join = None;
                 match self.account {
                     Some(account) => Ok(self.step_out(State::Probing, Action::Probe { account })),
                     None => Ok(self.step_out(State::CheckingAccount, Action::CheckAccount)),
@@ -715,12 +1007,26 @@ impl Engine {
             (Action::WriteKey { payload, .. }, Reply::KeyWritten(result)) => {
                 self.on_key_written(store, &payload, result)
             }
+            (Action::Save { records, .. }, Reply::Saved(outcomes)) => {
+                self.on_saved(store, &records, &outcomes)
+            }
+            (Action::FetchChanges { .. }, Reply::Fetched(result)) => self.on_fetched(store, result),
+            (Action::FetchAssets { names, .. }, Reply::AssetsFetched(result)) => {
+                self.on_assets(store, &names, result)
+            }
+            (Action::Replace { record, .. }, Reply::Replaced(outcome)) => match record.kind {
+                Kind::Head => self.on_head_replaced(store, &record, &outcome),
+                _ => self.on_ready_replaced(store, &record.bytes, outcome),
+            },
             _ => Ok(self.unchanged()),
         }
     }
 
     fn probe(&mut self) -> Result<Step, EngineError> {
         let account = self.account.expect("probing needs an account");
+        self.key = None;
+        self.session = None;
+        self.join = None;
         Ok(self.step_out(State::Probing, Action::Probe { account }))
     }
 
@@ -784,15 +1090,20 @@ impl Engine {
                 (_, Some(c)) => RootKey::from_payload(&*c.payload),
                 _ => None,
             };
+            let mut verified = None;
             match root {
                 Some(root) => match check_pin(&root, &bytes, &pin) {
-                    Ok(PinCheck::Same) => {}
+                    Ok(PinCheck::Same) => verified = Some(root),
+                    // The device creating the library moves to `ready` only
+                    // through its own retained bytes (below).
+                    Ok(PinCheck::Ready) if persisted.create.is_some() => verified = Some(root),
                     Ok(PinCheck::Ready) => {
                         let mut new_pin = pin.clone();
                         new_pin.header = bytes.clone();
                         new_pin.state = header::State::Ready;
                         persisted.pin = Some(new_pin);
                         store.commit(&persisted, None)?;
+                        verified = Some(root);
                     }
                     // A different key in the Keychain is never adopted or overwritten.
                     Err(None) => {
@@ -824,13 +1135,50 @@ impl Engine {
                         },
                     ));
                 }
-                return Ok(self.step_out(State::Seeding, Action::None));
+                // This device's own key opens `h` (checked above).
+                let root = RootKey::from_payload(&*create.payload).expect("a valid stored payload");
+                self.key = Some(root);
+                if bytes == pin.header && pin.state == header::State::Seeding {
+                    // Still seeding: a fresh upload session.
+                    self.session = Some(Session {
+                        stream: create.genesis,
+                        phase: Phase::Seeding,
+                        mark: None,
+                    });
+                    return self.upload_next(store);
+                }
+                if create.ready.as_deref() == Some(bytes.as_slice()) {
+                    // The `ready` save landed; its reply was lost.
+                    return self.finish_seed(store, &bytes);
+                }
+                // A `ready` header this device didn't write.
+                return Ok(self.step_out(State::Paused(PauseReason::HeaderChanged), Action::None));
             }
             if persisted.join.is_some() {
                 if key == KeyItem::Absent {
                     return Ok(self.step_out(State::AwaitingKey(None), Action::AskForKit));
                 }
-                return Ok(self.step_out(State::Joining, Action::None));
+                let Some(root) = verified else {
+                    return Ok(self.step_out(State::AwaitingKey(None), Action::AskForKit));
+                };
+                return self.start_join(store, root);
+            }
+            if let Some(stream) = persisted.active {
+                let Some(root) = verified else {
+                    return Ok(self.step_out(State::AwaitingKey(None), Action::AskForKit));
+                };
+                if pin.state != header::State::Ready {
+                    return Ok(
+                        self.step_out(State::Paused(PauseReason::HeaderChanged), Action::None)
+                    );
+                }
+                self.key = Some(root);
+                self.session = Some(Session {
+                    stream,
+                    phase: Phase::Active,
+                    mark: None,
+                });
+                return self.upload_next(store);
             }
             return Ok(self.step_out(
                 if pin.state == header::State::Seeding {
@@ -907,6 +1255,7 @@ impl Engine {
                     kit_confirmed: false,
                     create_sent: false,
                     key_published: false,
+                    ready: None,
                 };
                 let mut persisted = store.load()?;
                 persisted.create = Some(create.clone());
@@ -977,7 +1326,7 @@ impl Engine {
             stream,
         });
         store.commit(&persisted, None)?;
-        Ok(self.step_out(State::Joining, Action::None))
+        self.start_join(store, root.clone())
     }
 
     fn show_kit(&mut self, create: &CreateIntent) -> Step {
@@ -1089,11 +1438,344 @@ impl Engine {
                         create.key_published = true;
                     }
                     store.commit(&persisted, None)?;
-                    Ok(self.step_out(State::Seeding, Action::None))
+                    // Every upload session starts from a fresh `h` (§7.1).
+                    self.probe()
                 }
                 // Now the key is in the Keychain: probe again to join.
                 AfterKey::Adopt => self.probe(),
             },
+        }
+    }
+}
+
+impl Engine {
+    /// The next upload of the session, or what follows it.
+    fn upload_next(&mut self, store: &mut dyn Store) -> Result<Step, EngineError> {
+        let (Some(key), Some(mut session)) = (self.key.clone(), self.session) else {
+            return Ok(self.unchanged());
+        };
+        let account = self.account.expect("uploads run under an account");
+        let work = store.next_upload(&key, session.stream, session.phase, &mut session.mark)?;
+        self.session = Some(session);
+        let state = match session.phase {
+            Phase::Seeding => State::Seeding,
+            Phase::Active => State::Active,
+        };
+        match work {
+            Work::Save(records) => Ok(self.step_out(state, Action::Save { account, records })),
+            Work::Head { record, current } => Ok(self.step_out(
+                state,
+                Action::Replace {
+                    account,
+                    record,
+                    current,
+                },
+            )),
+            Work::Diverged => {
+                self.session = None;
+                Ok(self.step_out(State::Paused(PauseReason::Diverged), Action::None))
+            }
+            Work::Done { seed } => match session.phase {
+                Phase::Active => {
+                    self.session = None;
+                    Ok(self.step_out(State::Active, Action::None))
+                }
+                Phase::Seeding => self.replace_header(store, seed),
+            },
+        }
+    }
+
+    /// The seed is in iCloud: replace `seeding` with `ready`, using the
+    /// retained `ready` bytes, sealed and stored first if there are none yet.
+    fn replace_header(
+        &mut self,
+        store: &mut dyn Store,
+        seed: Option<Seed>,
+    ) -> Result<Step, EngineError> {
+        let mut persisted = store.load()?;
+        let (Some(pin), Some(mut create)) = (persisted.pin.clone(), persisted.create.clone())
+        else {
+            return Ok(self.unchanged());
+        };
+        let root = RootKey::from_payload(&*create.payload).expect("a valid stored payload");
+        let ready = match &create.ready {
+            Some(bytes) => bytes.clone(),
+            None => {
+                let (Some(seed), Ok(mut h)) = (seed, header::open_header(&root, &create.seeding))
+                else {
+                    return Ok(self.step_out(State::Paused(PauseReason::Diverged), Action::None));
+                };
+                h.state = header::State::Ready;
+                h.seed = Some(seed);
+                let bytes = header::seal_header(&root, &h).map_err(|_| RandomUnavailable)?;
+                create.ready = Some(bytes.clone());
+                persisted.create = Some(create);
+                store.commit(&persisted, None)?;
+                bytes
+            }
+        };
+        let account = self.account.expect("uploads run under an account");
+        Ok(self.step_out(
+            State::Seeding,
+            Action::Replace {
+                account,
+                record: Record {
+                    kind: Kind::Header,
+                    name: header::NAME.into(),
+                    bytes: ready,
+                },
+                current: Some(pin.header),
+            },
+        ))
+    }
+
+    /// `h` holds this device's retained `ready` bytes: pin them, publish the
+    /// seed, drop the create intent, and continue as an active member.
+    fn finish_seed(&mut self, store: &mut dyn Store, ready: &[u8]) -> Result<Step, EngineError> {
+        let mut persisted = store.load()?;
+        let (Some(pin), Some(create)) = (persisted.pin.as_mut(), persisted.create.clone()) else {
+            return Ok(self.unchanged());
+        };
+        if create.ready.as_deref() != Some(ready) {
+            return Ok(self.step_out(State::Paused(PauseReason::HeaderChanged), Action::None));
+        }
+        pin.header = ready.to_vec();
+        pin.state = header::State::Ready;
+        persisted.create = None;
+        persisted.active = Some(create.genesis);
+        store.finish_seed(&persisted, create.genesis)?;
+        self.key = RootKey::from_payload(&*create.payload);
+        self.session = Some(Session {
+            stream: create.genesis,
+            phase: Phase::Active,
+            mark: None,
+        });
+        self.upload_next(store)
+    }
+
+    fn on_saved(
+        &mut self,
+        store: &mut dyn Store,
+        records: &[Record],
+        outcomes: &[SaveOutcome],
+    ) -> Result<Step, EngineError> {
+        let Some(session) = self.session else {
+            return Ok(self.unchanged());
+        };
+        let progress = store.record_saves(session.stream, records, outcomes)?;
+        self.after_progress(store, progress)
+    }
+
+    fn on_head_replaced(
+        &mut self,
+        store: &mut dyn Store,
+        issued: &Record,
+        outcome: &ReplaceOutcome,
+    ) -> Result<Step, EngineError> {
+        let (Some(session), Some(key)) = (self.session, self.key.clone()) else {
+            return Ok(self.unchanged());
+        };
+        let progress = store.record_head(&key, session.stream, issued, outcome)?;
+        self.after_progress(store, progress)
+    }
+
+    fn after_progress(
+        &mut self,
+        store: &mut dyn Store,
+        progress: Progress,
+    ) -> Result<Step, EngineError> {
+        match progress {
+            Progress::Continue => self.upload_next(store),
+            Progress::Failed => {
+                self.session = None;
+                Ok(self.step_out(
+                    State::Unavailable(UnavailableReason::TemporarilyUnavailable),
+                    Action::None,
+                ))
+            }
+            Progress::Diverged => {
+                self.session = None;
+                Ok(self.step_out(State::Paused(PauseReason::Diverged), Action::None))
+            }
+        }
+    }
+
+    fn on_ready_replaced(
+        &mut self,
+        store: &mut dyn Store,
+        ready: &[u8],
+        outcome: ReplaceOutcome,
+    ) -> Result<Step, EngineError> {
+        match outcome {
+            ReplaceOutcome::Replaced => self.finish_seed(store, ready),
+            // `h` isn't what was pinned: reconcile against a fresh `h` (§7.2).
+            ReplaceOutcome::Conflict(_) => {
+                self.session = None;
+                self.probe()
+            }
+            // Unknown: the next session reconciles (the save may have landed).
+            ReplaceOutcome::Failed => self.after_progress(store, Progress::Failed),
+        }
+    }
+}
+
+impl Engine {
+    /// A verified key and a join intent: download, check, and apply the
+    /// library into this clean vault. A vault with rows of its own is never
+    /// merged: the join is dropped and the device refused (§7.3).
+    fn start_join(&mut self, store: &mut dyn Store, root: RootKey) -> Result<Step, EngineError> {
+        let persisted = store.load()?;
+        let (Some(pin), Some(join)) = (persisted.pin.clone(), persisted.join.clone()) else {
+            return Ok(self.unchanged());
+        };
+        if store.populated()? {
+            return self.refuse_join(store);
+        }
+        let seed = match header::open_header(&root, &pin.header) {
+            Ok(h) if h.state == header::State::Ready => h.seed,
+            _ => None,
+        };
+        let Some(seed) = seed else {
+            return Ok(self.step_out(State::Paused(PauseReason::HeaderChanged), Action::None));
+        };
+        self.key = Some(root);
+        self.join = Some(JoinSession {
+            genesis: pin.genesis,
+            seed,
+            stream: join.stream,
+            token_reset: false,
+        });
+        self.fetch_changes(store)
+    }
+
+    fn refuse_join(&mut self, store: &mut dyn Store) -> Result<Step, EngineError> {
+        let mut persisted = store.load()?;
+        persisted.pin = None;
+        persisted.join = None;
+        store.commit(&persisted, None)?;
+        self.join = None;
+        self.key = None;
+        Ok(self.step_out(State::Refused, Action::None))
+    }
+
+    fn fetch_changes(&mut self, store: &mut dyn Store) -> Result<Step, EngineError> {
+        let token = store.zone_token()?;
+        let account = self.account.expect("joins run under an account");
+        Ok(self.step_out(State::Joining, Action::FetchChanges { account, token }))
+    }
+
+    fn end_join(&mut self, state: State) -> Result<Step, EngineError> {
+        self.join = None;
+        Ok(self.step_out(state, Action::None))
+    }
+
+    fn on_fetched(
+        &mut self,
+        store: &mut dyn Store,
+        result: FetchResult,
+    ) -> Result<Step, EngineError> {
+        let (Some(join), Some(key)) = (self.join.clone(), self.key.clone()) else {
+            return Ok(self.unchanged());
+        };
+        match result {
+            FetchResult::Failed => self.end_join(State::Unavailable(
+                UnavailableReason::TemporarilyUnavailable,
+            )),
+            FetchResult::TokenExpired => {
+                if join.token_reset {
+                    return self.end_join(State::Unavailable(
+                        UnavailableReason::TemporarilyUnavailable,
+                    ));
+                }
+                store.clear_zone_token()?;
+                if let Some(j) = self.join.as_mut() {
+                    j.token_reset = true;
+                }
+                self.fetch_changes(store)
+            }
+            FetchResult::Changes {
+                records,
+                token,
+                more,
+                ..
+            } => {
+                match store.take_changes(&key, Some(join.stream), join.genesis, &records, &token)? {
+                    TakeOutcome::Diverged => self.end_join(State::Paused(PauseReason::Diverged)),
+                    TakeOutcome::Unsupported => {
+                        self.end_join(State::Paused(PauseReason::UpdateRequired))
+                    }
+                    TakeOutcome::Continue if more => self.fetch_changes(store),
+                    TakeOutcome::Continue => self.join_step(store),
+                }
+            }
+        }
+    }
+
+    fn join_step(&mut self, store: &mut dyn Store) -> Result<Step, EngineError> {
+        let (Some(join), Some(key)) = (self.join.clone(), self.key.clone()) else {
+            return Ok(self.unchanged());
+        };
+        match store.join_next(&key, join.genesis, &join.seed)? {
+            // Retried on the next probe (foreground, Check Again).
+            JoinWork::Waiting => self.end_join(State::Joining),
+            JoinWork::Diverged => self.end_join(State::Paused(PauseReason::Diverged)),
+            JoinWork::Unsupported => self.end_join(State::Paused(PauseReason::UpdateRequired)),
+            JoinWork::Assets(names) => {
+                let account = self.account.expect("joins run under an account");
+                Ok(self.step_out(State::Joining, Action::FetchAssets { account, names }))
+            }
+            JoinWork::Ready => self.finish_join(store, join, key),
+        }
+    }
+
+    fn on_assets(
+        &mut self,
+        store: &mut dyn Store,
+        names: &[String],
+        result: Option<Vec<Option<Vec<u8>>>>,
+    ) -> Result<Step, EngineError> {
+        let Some(key) = self.key.clone() else {
+            return Ok(self.unchanged());
+        };
+        if self.join.is_none() {
+            return Ok(self.unchanged());
+        }
+        let Some(records) = result else {
+            return self.end_join(State::Unavailable(
+                UnavailableReason::TemporarilyUnavailable,
+            ));
+        };
+        match store.take_assets(&key, names, &records)? {
+            AssetsTaken::Complete => self.join_step(store),
+            // A required image isn't in iCloud (yet): wait, don't loop.
+            AssetsTaken::Incomplete => self.end_join(State::Joining),
+            AssetsTaken::Unsupported => self.end_join(State::Paused(PauseReason::UpdateRequired)),
+        }
+    }
+
+    fn finish_join(
+        &mut self,
+        store: &mut dyn Store,
+        join: JoinSession,
+        key: RootKey,
+    ) -> Result<Step, EngineError> {
+        let mut persisted = store.load()?;
+        persisted.join = None;
+        persisted.active = Some(join.stream);
+        match store.finish_join(&key, &persisted, join.stream, join.genesis, &join.seed)? {
+            JoinOutcome::Joined => {
+                self.join = None;
+                self.session = Some(Session {
+                    stream: join.stream,
+                    phase: Phase::Active,
+                    mark: None,
+                });
+                self.upload_next(store)
+            }
+            JoinOutcome::Populated => self.refuse_join(store),
+            JoinOutcome::Waiting => self.end_join(State::Joining),
+            JoinOutcome::Diverged => self.end_join(State::Paused(PauseReason::Diverged)),
+            JoinOutcome::Unsupported => self.end_join(State::Paused(PauseReason::UpdateRequired)),
         }
     }
 }

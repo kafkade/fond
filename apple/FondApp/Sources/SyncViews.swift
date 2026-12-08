@@ -45,13 +45,13 @@ enum SyncCopy {
         case .creating:
             return ("Creating your synced library", "Save your recovery kit to continue.")
         case .seeding:
-            return ("Library created", "Uploading your library to iCloud arrives with an update. Your recovery kit is the way back in.")
+            return ("Uploading your library", "fond is uploading your encrypted library to iCloud. Your recovery kit is the way back in.")
         case .awaitingSeed:
             return ("Waiting for your other device", "Another device is still uploading your library. This device joins once it’s done.")
         case .awaitingKey:
             return ("Waiting for the sync key", "It arrives through iCloud Keychain from your other devices, or enter your recovery kit.")
         case .joining:
-            return ("Ready to join", "The key is verified. Downloading your library arrives with an update.")
+            return ("Joining your library", "fond downloads your library from iCloud and checks it before showing it. If iCloud is still catching up, Check Again in a little while.")
         case .refused:
             return ("This device has its own library", "Your iCloud library already exists, and fond never merges two libraries. Export or back up this library first.")
         case .wrongKey(let reason):
@@ -75,9 +75,11 @@ enum SyncCopy {
                 return ("Paused: update fond", "Your library was synced by a newer version of fond.")
             case .keyConflict:
                 return ("Paused: a different sync key", "iCloud Keychain holds a key for another library. Nothing was overwritten.")
+            case .diverged:
+                return ("Paused: iCloud doesn’t match this device", "iCloud holds something else where this device’s changes belong. Nothing was overwritten.")
             }
         case .active:
-            return ("On", nil)
+            return ("On", "fond syncs when it opens and each time you come back to it.")
         }
     }
 }
@@ -99,7 +101,10 @@ struct SyncSettingsSection: View {
             if vault.syncOptIn == true {
                 let status = SyncCopy.status(sync.state)
                 LabeledContent("Status") {
-                    if sync.isWorking { ProgressView().controlSize(.small) } else { Text(status.title) }
+                    HStack(spacing: 6) {
+                        if sync.isWorking { ProgressView().controlSize(.small) }
+                        Text(sync.isWorking && sync.state == .active ? "Syncing…" : status.title)
+                    }
                 }
                 if let detail = status.detail {
                     Text(detail)
@@ -139,8 +144,11 @@ struct SyncSettingsSection: View {
     private var actions: some View {
         let step = sync.step
         switch sync.state {
-        case .unavailable, .paused, .awaitingSeed, .libraryMissing, .awaitingKey, .wrongKey:
-            Button("Check Again") { Task { await sync.checkAgain() } }
+        case .unavailable, .paused, .awaitingSeed, .libraryMissing, .awaitingKey, .wrongKey, .joining:
+            Button(Self.resumes(sync.state) ? "Resume" : "Check Again") { Task { await sync.checkAgain() } }
+                .disabled(sync.isWorking)
+        case .active:
+            Button("Sync Now") { Task { await sync.checkAgain() } }
                 .disabled(sync.isWorking)
         default:
             if sync.notice != nil {
@@ -153,7 +161,7 @@ struct SyncSettingsSection: View {
         if sync.kitPrompt?.confirmation != nil {
             Button("Show Recovery Kit…") { sync.presentingKit = true }
         }
-        if step?.hasEnrollment == true, [.seeding, .joining, .awaitingSeed].contains(sync.state) {
+        if step?.hasEnrollment == true, [.seeding, .joining, .awaitingSeed, .active].contains(sync.state) {
             Button("Show Recovery Kit…") { Task { await sync.showKitAgain() } }
         }
         if step?.canStopCreating == true {
@@ -167,9 +175,17 @@ struct SyncSettingsSection: View {
         }
     }
 
+    /// Paused by something the owner fixed (signed back in): resume.
+    private static func resumes(_ state: SyncStateDto) -> Bool {
+        switch state {
+        case .paused(.accountChanged), .paused(.signedOut): true
+        default: false
+        }
+    }
+
     private func forgettable(_ state: SyncStateDto) -> Bool {
         switch state {
-        case .libraryMissing, .refused, .wrongKey, .paused(.headerChanged), .paused(.keyConflict): true
+        case .libraryMissing, .refused, .wrongKey, .paused(.headerChanged), .paused(.keyConflict), .paused(.diverged): true
         default: false
         }
     }

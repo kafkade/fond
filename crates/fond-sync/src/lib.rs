@@ -1,10 +1,12 @@
 //! Sync protocol v1 (ADR-025): the library root key, the recovery kit, the
-//! record envelope, the library header, and the enrollment state machine.
+//! record envelope, the library header, op batches and stream heads, and the
+//! enrollment state machine.
 //!
 //! Pure Rust with no I/O: CloudKit and the Keychain are driven by the app,
 //! which feeds results to [`enrollment::Engine`]. Every byte follows ADR-025
 //! and is checked against `test-vectors/sync-v1/`.
 
+pub mod batch;
 pub mod enrollment;
 pub mod envelope;
 pub mod header;

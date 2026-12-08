@@ -1,7 +1,7 @@
 # ADR-025: Sync Protocol v1 — Encrypted Op Log over CloudKit
 
 **Status**: Accepted
-**Date**: 2026-12-01
+**Date**: 2026-12-01 (amended 2026-12-07, #187: when a batch is sealed, §5.3 and §6.4; seed splits, §6.1; no byte changes)
 **Decision**: Sync every authored entity between the owner's devices as hash-chained, transaction-sized
 batches of ops, sealed with XChaCha20-Poly1305 under keys derived from a random library root key, stored
 as opaque records in the owner's CloudKit private database, and merged deterministically using per-batch
@@ -257,8 +257,10 @@ protocol version that can read this library.
 - Batches in a stream have `seq = 1, 2, 3, …` with no gaps. `link_0` is 32 zero bytes.
   `link_n = derive_key(CTX_CHAIN, stream_id[16] || seq u64 || link_{n−1}[32] || BLAKE3(body_n))`, where
   `body_n` is the batch body bytes (§6), which themselves contain `prev = link_{n−1}`.
-- The batch, its `seq`, and its body bytes are fixed and persisted in the same vault transaction as the
-  mutation that produced them (§6.4). An upload retry sends the **identical** record bytes. If a create-only
+- A batch's ops, their order, and its frontier are fixed in the vault transaction of the mutation that
+  produced them; its `seq`, body bytes, link, and sealed record are fixed and persisted, in commit order,
+  before any part of it is uploaded (§6.4). Once fixed they never change: an upload retry sends the
+  **identical** record bytes. If a create-only
   save finds a record already at that name, the writer fetches it and treats the save as done only if its
   bytes equal the retained bytes; otherwise it pauses (fork).
 - A batch is **committed** when its `E` record exists; a reader that discovers an `E` before the stream's
@@ -311,7 +313,9 @@ deletions can be checked.
 - One batch holds every op from **one** local vault transaction, in the order they were made. A user
   mutation whose batch body would exceed 512 KiB MUST be refused before it commits (the UI bounds photo size,
   and photos travel as assets, so this does not happen in practice). The initial seed is split into batches
-  at entity boundaries; every seed batch is independently valid.
+  at entity boundaries, or, for a recipe whose history doesn't fit one batch, between revisions in causal order;
+  a recipe `del` and the photo tombstones written with it are never split. Every seed batch is independently
+  valid.
 - `frontier` maps every **other** stream from which this device had applied at least one batch when the
   transaction committed to the highest applied `seq` of that stream. The own stream is implied by `seq`.
 - **Causal closure.** A verified batch is applied only when its stream is applied through `seq − 1` and,
@@ -397,8 +401,13 @@ concurrent creating puts of a derived-ID entity are merged field by field (§6.6
 
 #### 6.4 Transactions
 
-A local mutation, its op rows, the sealed batch bytes, the new `seq` and `link`, and the outbox entry are
-written in **one** vault transaction. Applying a remote batch writes its op rows, the projection changes, the
+A local mutation, its op rows (in order), the outbox entry, and the batch's `frontier` (§6.1, as of that
+commit) are written in **one** vault transaction. Sealing then assigns the next `seq`, builds the body,
+computes the `link`, and seals the record (assets first, §9) in a later vault transaction, strictly in commit
+order and before anything of that batch is uploaded; it is durable and never repeated with different bytes.
+Sealing is separate because the library root is not always in memory when the owner edits (before the
+Keychain item is read, while sync is paused, or before enrollment), and local edits are never refused for
+that. Changes committed before the library existed are folded into the seed instead (§6.1). Applying a remote batch writes its op rows, the projection changes, the
 conflict rows, the applied-op set, and the stream's verified/applied progress in **one** transaction.
 Applying is idempotent by op `id`.
 

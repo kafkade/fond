@@ -188,12 +188,25 @@ for the kit. Replies are bound to the unlock, the engine's epoch, and the action
 - **Recovery kit**: shown once when this device creates the library (Print, no Copy), confirmed with **I Saved It**
   before anything reaches iCloud; **Show Recovery Kit…** shows it again after Face ID, Touch ID, or the passcode.
   **Enter Recovery Kit…** checks a typed kit against `h` before storing it.
-- **States**: a new library stops after `h` is created and the key published (uploading the seed is #187); a device
-  joining stops after the key is verified (replay is #195). Missing, changed, or foreign libraries pause and never
+- **States**: a new library uploads its seed, makes `h` ready, and becomes active; later changes upload on each
+  sync session (#187). A device joining stops after the key is verified (replay is #195). Missing, changed, or foreign libraries pause and never
   create a new one; **Forget This Library** and **Stop Creating / Abandon Library Creation** are the explicit ways
   out.
-- **CloudKit** sits behind `SyncCloud.swift`. This build has no iCloud entitlement (#218), so it uses
-  `UnavailableCloud` and turning sync on says it isn't available yet; tests use an in-memory cloud and Keychain.
+- **CloudKit** sits behind `SyncCloud.swift`: account, `h` fetch/create, create-only `save` of opaque records,
+  conditional `replace` (for `h` and stream heads), the zone's change feed (`fetchChanges`), and asset records by
+  name (`fetchAssets`). Swift only ever handles a record's type, opaque name, and ciphertext. `CloudKitCloud.swift`
+  is the real adapter: zone `fond` in the private database, record types `H`/`E`/`D`/`A`, one field `p`, the
+  account checked at every operation, create-only saves that report an existing record instead of replacing it, and
+  `CKAsset` upload files (ciphertext, prefix `fond-sync-asset-`, swept at launch). It is compiled and unit-tested in
+  every build, but the app uses it only with `SWIFT_ACTIVE_COMPILATION_CONDITIONS` containing `FOND_CLOUDKIT`
+  (#218, with the iCloud entitlement); otherwise `UnavailableCloud`, and turning sync on says it isn't available
+  yet. Account changes come from a `SyncAccountEvents` source (`CKAccountChanged`; fakeable).
+- **Sync runs** when the library unlocks and each time fond comes back to the front. A new device joins by
+  downloading, checking, and applying the library (vault-format-v1 "Joining"). Settings shows the state, **Sync
+  Now**, and **Resume** after signing back in; signing out pauses without deleting or uploading anything.
+- **Tests** run devices over `MemoryCloud` (`SyncControllerTests.swift`), an in-memory zone with CloudKit's
+  semantics: create-only saves, conditional replaces, a paged change feed with tokens, lag (eventual consistency),
+  duplicate deliveries, expired tokens, failed fetches, and failed or over-quota saves.
 - **How Sync Protects Your Library** (Settings and onboarding) states the threat model;
   [docs/sync-threat-model.md](../docs/sync-threat-model.md).
 
@@ -233,7 +246,7 @@ versions, both). Each window has its own editor and compare sheets; ⌘N acts on
   **Recently Deleted** (sidebar on Mac and iPad, the tag menu on iPhone, Settings ▸ Library), where Restore
   brings it back with the photos still on the device (a recipe too large to restore with its photos at once
   can be restored in two steps). Removed photos' bytes are cleared at least 30 days after removal, once sync
-  no longer needs them; until sync ships (#187), nothing is cleared (see vault-format-v1).
+  no longer needs them: nothing is cleared until sync has uploaded it (see vault-format-v1).
 
 ## Layout
 
