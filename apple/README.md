@@ -193,10 +193,20 @@ for the kit. Replies are bound to the unlock, the engine's epoch, and the action
   create a new one; **Forget This Library** and **Stop Creating / Abandon Library Creation** are the explicit ways
   out.
 - **CloudKit** sits behind `SyncCloud.swift`: account, `h` fetch/create, create-only `save` of opaque records,
-  and conditional `replace` (for `h` and stream heads). Swift only ever handles a record's type, opaque name, and
-  ciphertext; `FondVault.syncReceive` takes fetched records into the inbox. This build has no iCloud entitlement
-  (#218), so it uses `UnavailableCloud` and turning sync on says it isn't available yet; tests use an in-memory
-  cloud and Keychain.
+  conditional `replace` (for `h` and stream heads), the zone's change feed (`fetchChanges`), and asset records by
+  name (`fetchAssets`). Swift only ever handles a record's type, opaque name, and ciphertext. `CloudKitCloud.swift`
+  is the real adapter: zone `fond` in the private database, record types `H`/`E`/`D`/`A`, one field `p`, the
+  account checked at every operation, create-only saves that report an existing record instead of replacing it, and
+  `CKAsset` upload files (ciphertext, prefix `fond-sync-asset-`, swept at launch). It is compiled and unit-tested in
+  every build, but the app uses it only with `SWIFT_ACTIVE_COMPILATION_CONDITIONS` containing `FOND_CLOUDKIT`
+  (#218, with the iCloud entitlement); otherwise `UnavailableCloud`, and turning sync on says it isn't available
+  yet. Account changes come from a `SyncAccountEvents` source (`CKAccountChanged`; fakeable).
+- **Sync runs** when the library unlocks and each time fond comes back to the front. A new device joins by
+  downloading, checking, and applying the library (vault-format-v1 "Joining"). Settings shows the state, **Sync
+  Now**, and **Resume** after signing back in; signing out pauses without deleting or uploading anything.
+- **Tests** run devices over `MemoryCloud` (`SyncControllerTests.swift`), an in-memory zone with CloudKit's
+  semantics: create-only saves, conditional replaces, a paged change feed with tokens, lag (eventual consistency),
+  duplicate deliveries, expired tokens, failed fetches, and failed or over-quota saves.
 - **How Sync Protects Your Library** (Settings and onboarding) states the threat model;
   [docs/sync-threat-model.md](../docs/sync-threat-model.md).
 

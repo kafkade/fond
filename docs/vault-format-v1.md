@@ -1,6 +1,6 @@
 # Vault format v1
 
-**Status:** Implemented (#177; sync outbox and inbox #187). **Decisions:** [ADR-024](adr/024-iphone-mac-first-product-direction.md) D-04, D-05,
+**Status:** Implemented (#177; sync outbox and inbox #187; joining #188). **Decisions:** [ADR-024](adr/024-iphone-mac-first-product-direction.md) D-04, D-05,
 D-09. **Ops:** [ADR-025](adr/025-sync-protocol-v1.md) §6. **Code:** `crates/fond-store/src/vault/`, schema in
 `crates/fond-store/vault-migrations/`.
 
@@ -35,7 +35,7 @@ what is in it, which rows are authoritative, and what later work (#184, #186, #1
 | People | `users`, `notes`, `ratings`, `cook_logs`, `diets` | Personal rows carry `owner` |
 | Kitchen | `pantry_items`, `grocery_lists`, `grocery_items`, `meal_plans`, `meal_entries` | Household |
 | Device-local | `vault_meta`, `hlc_state`, `photo_thumbnails` | Never synced; thumbnails are regenerable; `vault_meta.sync_opt_in` holds the owner's sync choice (below) |
-| Sync (device-local) | `sync_writer`, `sync_batches`, `sync_assets`, `sync_published`, `sync_txn_frontier`, `sync_streams`, `sync_inbox`, `sync_heads`, `sync_evidence` | Upload and inbox state (#187, below); never ops, never in snapshots or exports, cleared when the library is forgotten |
+| Sync (device-local) | `sync_writer`, `sync_batches`, `sync_assets`, `sync_published`, `sync_txn_frontier`, `sync_streams`, `sync_inbox`, `sync_heads`, `sync_evidence`, `sync_zone`, `sync_remote_assets` | Upload and inbox state (#187, below); never ops, never in snapshots or exports, cleared when the library is forgotten |
 | Projection | `proj_recipes`, `proj_ingredients`, `proj_steps`, `proj_cookware`, `proj_tags`, `proj_fts` | Rebuildable; never authored |
 
 Every entity row has `scope` (`household` or `personal`, fixed per kind and enforced by a `CHECK`) and `owner`
@@ -229,6 +229,32 @@ action. Every sync table is device-local.
   not kept. Assets are fetched by reference after apply (#195).
 - **Forget.** Clearing the enrollment clears every sync table in the same transaction. A new library starts a new
   stream and a new seed.
+
+### Joining (#188)
+
+A device with no authored rows joins an existing library in one step, after it has everything it needs:
+
+- **Fetch.** The zone's change feed is read page by page into the inbox; its token is saved with each page
+  (`sync_zone`). An expired token restarts the enumeration once per session. A record from a newer fond pauses sync
+  (update required); an invalid or forked record of the genesis stream pauses it (diverged).
+- **Verify.** The genesis stream is checked from its first batch: contiguous, each `prev` the previous link, no
+  frontier, and the link at the seed's `seq` equal to the `ready` header's commitment (ADR-025 §5.4). Fewer batches
+  than the seed means waiting for iCloud (retried on the next check). Later genesis batches are included while they
+  depend on no other stream; other streams are applied by #195.
+- **Images.** Every asset reference in those batches is recorded in `sync_remote_assets`. The current image of each
+  photo that ends live is required; others are fetched once and recorded as absent if iCloud doesn't have them.
+  Fetched records are checked in ADR-025 §5.2 order against their reference and kept sealed until applied; the
+  plaintext exists only in memory while the join is applied, and the sealed copy is dropped after.
+- **Apply.** One durable transaction: refused if the vault has any authored row (the device is then *Refused* and
+  forgets the join, so it never merges two libraries); otherwise every op is validated (known entity, schema 1,
+  scope, owner, field types, required fields and `deleted: false` on creation, sorted and known revision edges,
+  sorted optional `unset`) and applied in order: entity rows (dates from each op's HLC, so they match the device
+  that wrote them), revisions and deletes, images, and each op into `ops` (`txn` NULL, the asset reference in its
+  local form). The library's user becomes the vault's owner; the HLC follows the receive rule (§6.5); the genesis
+  stream is recorded as applied; a writer starts for this device's new stream; projections are rebuilt for the
+  replayed recipes; and the enrollment (join intent cleared, `active` set) is written in the same transaction.
+- **Limit.** Remote ops have no `txn`, so on a joined device Restore doesn't yet bring back photos a recipe delete
+  removed; #195 links remote batch identity.
 
 ## Projections
 

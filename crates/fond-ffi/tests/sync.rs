@@ -50,6 +50,27 @@ mod encrypted {
                         })
                         .collect(),
                 },
+                SyncActionDto::FetchChanges { .. } => SyncReplyDto::Fetched {
+                    changes: SyncChangesDto::Changes {
+                        records: cloud
+                            .records
+                            .values()
+                            .filter(|r| r.record_type != SyncRecordTypeDto::Asset)
+                            .cloned()
+                            .collect(),
+                        deleted: Vec::new(),
+                        token: b"token".to_vec(),
+                        more: false,
+                    },
+                },
+                SyncActionDto::FetchAssets { names, .. } => SyncReplyDto::AssetsFetched {
+                    records: Some(
+                        names
+                            .iter()
+                            .map(|n| cloud.records.get(n).map(|r| r.bytes.clone()))
+                            .collect(),
+                    ),
+                },
                 SyncActionDto::Replace {
                     record, current, ..
                 } => {
@@ -301,7 +322,8 @@ mod encrypted {
             }
         }
 
-        // Device B joins with the key and takes A's records into its inbox.
+        // Device B (clean) joins with the key: it downloads, checks, and
+        // applies A's library, including the delete and the photo.
         let b_dir = TempDir::new().unwrap();
         let b = open(&b_dir);
         let engine_b = SyncEngine::new();
@@ -311,17 +333,15 @@ mod encrypted {
         );
         let step = b.sync_step(engine_b.clone(), SyncEventDto::TurnOn).unwrap();
         let step = drive(&b, &engine_b, step, &mut cloud);
-        assert_eq!(step.state, SyncStateDto::Joining);
+        assert_eq!(step.state, SyncStateDto::Active);
+        assert!(b.is_populated().unwrap());
+        let deleted = b.list_deleted_recipes().unwrap();
+        assert_eq!(deleted.len(), 1, "the delete travelled");
+        b.restore_recipe_text(recipe.clone()).unwrap();
+        let joined = b.get_recipe(recipe.clone()).unwrap().unwrap();
+        assert!(joined.text.contains(MARKER));
         let records: Vec<SyncRecordDto> = cloud.records.values().cloned().collect();
-        let outcomes = b.sync_receive(engine_b.clone(), records.clone()).unwrap();
-        for (r, o) in records.iter().zip(&outcomes) {
-            let expected = match r.record_type {
-                SyncRecordTypeDto::Asset => SyncReceiveOutcomeDto::Ignored,
-                _ => SyncReceiveOutcomeDto::Stored,
-            };
-            assert_eq!(*o, expected, "{:?}", r.record_type);
-        }
-        // Again: duplicates. A tampered batch: unreadable.
+        // Already in its inbox: duplicates. A tampered batch: unreadable.
         let again = b.sync_receive(engine_b.clone(), records.clone()).unwrap();
         assert!(again.iter().all(|o| matches!(
             o,

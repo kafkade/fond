@@ -15,7 +15,7 @@ import UIKit
 struct FondApp: App {
     @StateObject private var vault = VaultController()
     @StateObject private var library = LibraryModel()
-    @StateObject private var sync = SyncController()
+    @StateObject private var sync = FondApp.makeSync()
     @StateObject private var session = CookSessionModel(alerts: FondApp.makeAlerts())
     #if os(macOS)
     @StateObject private var relock = MacRelockTriggers()
@@ -134,9 +134,23 @@ struct FondApp: App {
                 "Saved Application State/\(bundle).savedState", isDirectory: true))
         }
         let leftovers = (try? fm.contentsOfDirectory(at: temporary, includingPropertiesForKeys: nil)) ?? []
-        for url in leftovers where url.lastPathComponent.hasPrefix("fond-backup-") {
+        // Backups, and sealed photo records staged for a CloudKit upload.
+        for url in leftovers
+        where url.lastPathComponent.hasPrefix("fond-backup-") || url.lastPathComponent.hasPrefix(CloudKitRecords.assetFilePrefix) {
             try? fm.removeItem(at: url)
         }
+    }
+
+    /// CloudKit only in builds with the iCloud entitlement (#218): touching
+    /// a container without it raises an exception that can't be caught.
+    private static func makeSync() -> SyncController {
+        #if FOND_CLOUDKIT
+        let testing = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+        if !testing {
+            return SyncController(cloud: CloudKitCloud(), accountEvents: CloudKitAccountEvents())
+        }
+        #endif
+        return SyncController()
     }
 
     /// Timer notifications, except in hosted unit tests.
@@ -160,6 +174,7 @@ struct FondApp: App {
             }
         }
         sync.onOptInChanged = { [weak vault] in vault?.reloadSyncOptIn() }
+        sync.onLibraryChanged = { [weak library] in library?.reloadAll() }
         // Runs before the vault closes, so the library's session ends first.
         vault.onLock = { [weak library, weak session, weak sync] in
             sync?.detach()

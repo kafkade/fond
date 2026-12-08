@@ -51,7 +51,7 @@ enum SyncCopy {
         case .awaitingKey:
             return ("Waiting for the sync key", "It arrives through iCloud Keychain from your other devices, or enter your recovery kit.")
         case .joining:
-            return ("Ready to join", "The key is verified. Downloading your library arrives with an update.")
+            return ("Joining your library", "fond downloads your library from iCloud and checks it before showing it. If iCloud is still catching up, Check Again in a little while.")
         case .refused:
             return ("This device has its own library", "Your iCloud library already exists, and fond never merges two libraries. Export or back up this library first.")
         case .wrongKey(let reason):
@@ -79,7 +79,7 @@ enum SyncCopy {
                 return ("Paused: iCloud doesn’t match this device", "iCloud holds something else where this device’s changes belong. Nothing was overwritten.")
             }
         case .active:
-            return ("On", nil)
+            return ("On", "fond syncs when it opens and each time you come back to it.")
         }
     }
 }
@@ -101,7 +101,10 @@ struct SyncSettingsSection: View {
             if vault.syncOptIn == true {
                 let status = SyncCopy.status(sync.state)
                 LabeledContent("Status") {
-                    if sync.isWorking { ProgressView().controlSize(.small) } else { Text(status.title) }
+                    HStack(spacing: 6) {
+                        if sync.isWorking { ProgressView().controlSize(.small) }
+                        Text(sync.isWorking && sync.state == .active ? "Syncing…" : status.title)
+                    }
                 }
                 if let detail = status.detail {
                     Text(detail)
@@ -141,8 +144,11 @@ struct SyncSettingsSection: View {
     private var actions: some View {
         let step = sync.step
         switch sync.state {
-        case .unavailable, .paused, .awaitingSeed, .libraryMissing, .awaitingKey, .wrongKey:
-            Button("Check Again") { Task { await sync.checkAgain() } }
+        case .unavailable, .paused, .awaitingSeed, .libraryMissing, .awaitingKey, .wrongKey, .joining:
+            Button(Self.resumes(sync.state) ? "Resume" : "Check Again") { Task { await sync.checkAgain() } }
+                .disabled(sync.isWorking)
+        case .active:
+            Button("Sync Now") { Task { await sync.checkAgain() } }
                 .disabled(sync.isWorking)
         default:
             if sync.notice != nil {
@@ -166,6 +172,14 @@ struct SyncSettingsSection: View {
         }
         if step?.hasEnrollment == true, forgettable(sync.state) {
             Button("Forget This Library…", role: .destructive) { confirmForget = true }
+        }
+    }
+
+    /// Paused by something the owner fixed (signed back in): resume.
+    private static func resumes(_ state: SyncStateDto) -> Bool {
+        switch state {
+        case .paused(.accountChanged), .paused(.signedOut): true
+        default: false
         }
     }
 

@@ -51,7 +51,9 @@ const EVIDENCE_CAP: i64 = 256;
 /// Longest a seed waits for the clock when its HLC counter is saturated.
 const SEED_CLOCK_WAIT_MS: u64 = 5_000;
 
-pub(crate) const SYNC_TABLES: [&str; 9] = [
+pub(crate) const SYNC_TABLES: [&str; 11] = [
+    "sync_zone",
+    "sync_remote_assets",
     "sync_writer",
     "sync_batches",
     "sync_assets",
@@ -673,13 +675,27 @@ impl Vault {
         own: Option<Uuid>,
         records: &[Record],
     ) -> Result<Vec<ReceiveOutcome>, StoreError> {
+        let tx = self.conn().unchecked_transaction()?;
+        let out = self.receive_in(&tx, key, own, records)?;
+        tx.commit()?;
+        Ok(out.into_iter().map(|(o, _)| o).collect())
+    }
+
+    /// [`Vault::sync_receive`] inside `tx`; each outcome comes with the
+    /// stream an authenticated record names.
+    pub(crate) fn receive_in(
+        &self,
+        tx: &Transaction<'_>,
+        key: &RootKey,
+        own: Option<Uuid>,
+        records: &[Record],
+    ) -> Result<Vec<(ReceiveOutcome, Option<Uuid>)>, StoreError> {
         let keys = key.derived();
         let now = self.now_ms();
-        let tx = self.conn().unchecked_transaction()?;
         let mut out = Vec::with_capacity(records.len());
         for record in records {
             if matches!(record.kind, Kind::Header | Kind::Asset) {
-                out.push(ReceiveOutcome::Ignored);
+                out.push((ReceiveOutcome::Ignored, None));
                 continue;
             }
             let expect = Expect {
@@ -691,25 +707,26 @@ impl Vault {
             let opened = match envelope::open(record.kind, &record.name, &record.bytes, &expect) {
                 Ok(o) => o,
                 Err(OpenError::Unreadable(stage)) => {
-                    out.push(ReceiveOutcome::Unreadable(stage));
+                    out.push((ReceiveOutcome::Unreadable(stage), None));
                     continue;
                 }
                 Err(OpenError::Unsupported) => {
-                    keep_evidence(&tx, record, "unsupported", now)?;
-                    out.push(ReceiveOutcome::Unsupported);
+                    keep_evidence(tx, record, "unsupported", now)?;
+                    out.push((ReceiveOutcome::Unsupported, None));
                     continue;
                 }
                 Err(OpenError::Attributed(stage)) => {
-                    keep_evidence(&tx, record, "invalid", now)?;
-                    out.push(ReceiveOutcome::Invalid(stage));
+                    keep_evidence(tx, record, "invalid", now)?;
+                    out.push((ReceiveOutcome::Invalid(stage), None));
                     continue;
                 }
             };
             let json = opened.json.as_ref();
+            let stream = json.and_then(|v| fond_sync::json::uuid(&v["stream"]));
             let outcome = match record.kind {
                 Kind::Batch => match json.and_then(BatchBody::parse) {
                     None => {
-                        keep_evidence(&tx, record, "invalid", now)?;
+                        keep_evidence(tx, record, "invalid", now)?;
                         ReceiveOutcome::Invalid(Stage::Json)
                     }
                     Some(b) if Some(b.stream) == own => {
@@ -724,7 +741,7 @@ impl Vault {
                         if ours.as_deref() == Some(record.bytes.as_slice()) {
                             ReceiveOutcome::Own
                         } else {
-                            keep_evidence(&tx, record, "fork", now)?;
+                            keep_evidence(tx, record, "fork", now)?;
                             ReceiveOutcome::Fork
                         }
                     }
@@ -740,7 +757,7 @@ impl Vault {
                         match known {
                             Some(k) if k == record.bytes => ReceiveOutcome::Duplicate,
                             Some(_) => {
-                                keep_evidence(&tx, record, "fork", now)?;
+                                keep_evidence(tx, record, "fork", now)?;
                                 ReceiveOutcome::Fork
                             }
                             None => {
@@ -762,14 +779,14 @@ impl Vault {
                 },
                 _ => match json.and_then(HeadBody::parse) {
                     None => {
-                        keep_evidence(&tx, record, "invalid", now)?;
+                        keep_evidence(tx, record, "invalid", now)?;
                         ReceiveOutcome::Invalid(Stage::Json)
                     }
                     Some(h) if Some(h.stream) == own => {
-                        if link_at(&tx, h.stream, h.seq)? == Some(h.link) {
+                        if link_at(tx, h.stream, h.seq)? == Some(h.link) {
                             ReceiveOutcome::Own
                         } else {
-                            keep_evidence(&tx, record, "fork", now)?;
+                            keep_evidence(tx, record, "fork", now)?;
                             ReceiveOutcome::Fork
                         }
                     }
@@ -781,7 +798,7 @@ impl Vault {
                             |r| r.get(0),
                         )?;
                         if conflicting {
-                            keep_evidence(&tx, record, "fork", now)?;
+                            keep_evidence(tx, record, "fork", now)?;
                         }
                         let n = tx.execute(
                             "INSERT OR IGNORE INTO sync_heads (stream, seq, link) VALUES (?1, ?2, ?3)",
@@ -797,9 +814,8 @@ impl Vault {
                     }
                 },
             };
-            out.push(outcome);
+            out.push((outcome, stream));
         }
-        tx.commit()?;
         Ok(out)
     }
 }
@@ -1000,15 +1016,20 @@ impl SeedOps<'_> {
         }
     }
 
-    /// A fresh `put` draft (new op ID and HLC).
+    /// A `put` draft with a new op ID, at `at` (the write it stands for, so
+    /// a joining device shows the same dates) or a fresh tick.
     fn put(
         &mut self,
         kind: EntityKind,
         eid: &str,
         owner: Option<&str>,
         set: BTreeMap<String, Json>,
+        at: Option<Hlc>,
     ) -> Result<Vec<u8>, StoreError> {
-        let hlc = self.next_hlc()?;
+        let hlc = match at {
+            Some(h) => h,
+            None => self.next_hlc()?,
+        };
         let mut body = BTreeMap::new();
         body.insert("entity".to_string(), Json::str(kind.as_str()));
         body.insert("eid".to_string(), Json::str(eid));
@@ -1027,6 +1048,50 @@ impl SeedOps<'_> {
         body.insert("set".to_string(), Json::Obj(set));
         Ok(Json::Obj(body).to_canonical())
     }
+}
+
+/// The HLC of the first op written for an entity (its creation).
+fn first_op_hlc(
+    tx: &Transaction<'_>,
+    kind: EntityKind,
+    eid: &str,
+) -> Result<Option<Hlc>, StoreError> {
+    Ok(tx
+        .query_row(
+            "SELECT hlc_w, hlc_c FROM ops WHERE entity = ?1 AND eid = ?2 \
+             ORDER BY hlc_w, hlc_c, id LIMIT 1",
+            params![kind.as_str(), eid],
+            |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)),
+        )
+        .optional()?
+        .map(|(w, c)| Hlc {
+            w: w as u64,
+            c: c as u16,
+        }))
+}
+
+/// The HLC of the op that last set an entity's `deleted` to true.
+fn tombstone_hlc(
+    tx: &Transaction<'_>,
+    kind: EntityKind,
+    eid: &str,
+) -> Result<Option<Hlc>, StoreError> {
+    let ops: Vec<(i64, i64, Vec<u8>)> = tx
+        .prepare(
+            "SELECT hlc_w, hlc_c, draft FROM ops WHERE entity = ?1 AND eid = ?2 AND op = 'put' \
+             ORDER BY hlc_w DESC, hlc_c DESC, id DESC",
+        )?
+        .query_map(params![kind.as_str(), eid], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        })?
+        .collect::<Result<_, _>>()?;
+    Ok(ops.into_iter().find_map(|(w, c, draft)| {
+        let v: serde_json::Value = serde_json::from_slice(&draft).ok()?;
+        (v.get("set")?.get("deleted")?.as_bool()?).then_some(Hlc {
+            w: w as u64,
+            c: c as u16,
+        })
+    }))
 }
 
 fn load_rows(tx: &Transaction<'_>, kind: EntityKind) -> Result<Vec<Row>, StoreError> {
@@ -1316,6 +1381,7 @@ impl Vault {
                         recipe,
                         None,
                         BTreeMap::from([("slug".to_string(), Json::str(slug))]),
+                        first_op_hlc(&tx, EntityKind::Recipe, recipe)?,
                     )?],
                     assets: 0,
                 });
@@ -1323,14 +1389,17 @@ impl Vault {
                 for row in by_recipe.remove(recipe).unwrap_or_default() {
                     let mut set = row.set.clone();
                     set.insert("deleted".into(), Json::Bool(false));
+                    let at = first_op_hlc(&tx, row.kind, &row.id)?;
                     units.push(Unit {
-                        drafts: vec![seed.put(row.kind, &row.id, row.owner.as_deref(), set)?],
+                        drafts: vec![seed.put(row.kind, &row.id, row.owner.as_deref(), set, at)?],
                         assets: usize::from(row.asset),
                     });
                     if !row.deleted {
                         continue;
                     }
-                    let tombstone = seed.put(row.kind, &row.id, row.owner.as_deref(), deleted_true())?;
+                    let at = tombstone_hlc(&tx, row.kind, &row.id)?;
+                    let tombstone =
+                        seed.put(row.kind, &row.id, row.owner.as_deref(), deleted_true(), at)?;
                     match (row.kind, cascade_delete(&tx, &row.id, recipe)?) {
                         (EntityKind::Photo, Some(del)) => {
                             cascades.entry(del).or_default().push(tombstone)
@@ -1348,13 +1417,21 @@ impl Vault {
             for row in others {
                 let mut set = row.set.clone();
                 set.insert("deleted".into(), Json::Bool(false));
+                let at = first_op_hlc(&tx, row.kind, &row.id)?;
                 units.push(Unit {
-                    drafts: vec![seed.put(row.kind, &row.id, row.owner.as_deref(), set)?],
+                    drafts: vec![seed.put(row.kind, &row.id, row.owner.as_deref(), set, at)?],
                     assets: usize::from(row.asset),
                 });
                 if row.deleted {
+                    let at = tombstone_hlc(&tx, row.kind, &row.id)?;
                     tombstones.push(Unit {
-                        drafts: vec![seed.put(row.kind, &row.id, row.owner.as_deref(), deleted_true())?],
+                        drafts: vec![seed.put(
+                            row.kind,
+                            &row.id,
+                            row.owner.as_deref(),
+                            deleted_true(),
+                            at,
+                        )?],
                         assets: 0,
                     });
                 }

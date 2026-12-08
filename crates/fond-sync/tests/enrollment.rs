@@ -5,9 +5,9 @@ use std::collections::{BTreeMap, HashMap};
 
 use fond_sync::batch::{self, BatchBody, HeadBody, Record, ReplaceOutcome, SaveOutcome};
 use fond_sync::enrollment::{
-    Account, Action, CreateOutcome, Engine, Event, Fetch, KeyItem, KeyWrite, PauseReason,
-    Persisted, Phase, Progress, Reply, State, Step, Store, StoreFailure, UnavailableReason, Work,
-    WrongKeyReason,
+    Account, Action, AssetsTaken, CreateOutcome, Engine, Event, Fetch, FetchResult, JoinOutcome,
+    JoinWork, KeyItem, KeyWrite, PauseReason, Persisted, Phase, Progress, Reply, State, Step,
+    Store, StoreFailure, TakeOutcome, UnavailableReason, Work, WrongKeyReason,
 };
 use fond_sync::envelope::Kind;
 use fond_sync::header::{self, Header, Seed};
@@ -57,6 +57,14 @@ struct MemStore {
     /// How many batches the seed has.
     seed_batches: usize,
     uploads: Uploads,
+    /// The join, modelled: what `join_next` says, in order (then `Waiting`).
+    join_script: Vec<JoinWork>,
+    take: Option<TakeOutcome>,
+    assets_ok: bool,
+    join_outcome: Option<JoinOutcome>,
+    token: Option<Vec<u8>>,
+    pages_taken: usize,
+    joined: usize,
 }
 
 impl MemStore {
@@ -240,6 +248,88 @@ impl Store for MemStore {
         self.commits += 1;
         Ok(())
     }
+    fn zone_token(&self) -> Result<Option<Vec<u8>>, StoreFailure> {
+        Ok(self.token.clone())
+    }
+    fn clear_zone_token(&mut self) -> Result<(), StoreFailure> {
+        self.token = None;
+        Ok(())
+    }
+    fn take_changes(
+        &mut self,
+        _key: &RootKey,
+        _own: Option<Uuid>,
+        _watch: Uuid,
+        _records: &[Record],
+        token: &[u8],
+    ) -> Result<TakeOutcome, StoreFailure> {
+        self.token = Some(token.to_vec());
+        self.pages_taken += 1;
+        Ok(self.take.unwrap_or(TakeOutcome::Continue))
+    }
+    fn join_next(
+        &mut self,
+        _key: &RootKey,
+        _genesis: Uuid,
+        _seed: &Seed,
+    ) -> Result<JoinWork, StoreFailure> {
+        Ok(if self.join_script.is_empty() {
+            JoinWork::Waiting
+        } else {
+            self.join_script.remove(0)
+        })
+    }
+    fn take_assets(
+        &mut self,
+        _key: &RootKey,
+        _names: &[String],
+        _records: &[Option<Vec<u8>>],
+    ) -> Result<AssetsTaken, StoreFailure> {
+        Ok(if self.assets_ok {
+            AssetsTaken::Complete
+        } else {
+            AssetsTaken::Incomplete
+        })
+    }
+    fn finish_join(
+        &mut self,
+        _key: &RootKey,
+        state: &Persisted,
+        stream: Uuid,
+        _genesis: Uuid,
+        _seed: &Seed,
+    ) -> Result<JoinOutcome, StoreFailure> {
+        let outcome = self.join_outcome.unwrap_or(JoinOutcome::Joined);
+        if outcome == JoinOutcome::Joined {
+            self.state = state.clone();
+            self.uploads = Uploads {
+                stream: Some(stream),
+                ..Default::default()
+            };
+            self.joined += 1;
+            self.commits += 1;
+        }
+        Ok(outcome)
+    }
+}
+
+/// One page of the zone's feed: every `E` and `D` record.
+fn cloud_fetch(cloud: &Cloud) -> Reply {
+    let mut names: Vec<&String> = cloud.records.keys().collect();
+    names.sort();
+    Reply::Fetched(FetchResult::Changes {
+        records: names
+            .into_iter()
+            .map(|n| Record {
+                kind: Kind::Batch,
+                name: n.clone(),
+                bytes: cloud.records[n].clone(),
+            })
+            .collect(),
+        deleted: Vec::new(),
+        token: b"token".to_vec(),
+        more: false,
+    })
 }
 
 /// CloudKit's side of a save or replace.
@@ -323,6 +413,13 @@ impl Device {
             let reply = match &step.action {
                 Action::None | Action::ShowKit { .. } | Action::AskForKit => return step,
                 Action::Save { records, .. } => cloud_save(cloud, records),
+                Action::FetchChanges { .. } => cloud_fetch(cloud),
+                Action::FetchAssets { names, .. } => Reply::AssetsFetched(Some(
+                    names
+                        .iter()
+                        .map(|n| cloud.records.get(n).cloned())
+                        .collect(),
+                )),
                 Action::Replace { record, .. }
                     if record.kind == Kind::Header && cloud.hold_ready =>
                 {
@@ -538,6 +635,7 @@ fn run_one(d: &mut Device, cloud: &mut Cloud) -> Step {
         Action::Replace {
             record, current, ..
         } => cloud_replace(cloud, record, current),
+        Action::FetchChanges { .. } => cloud_fetch(cloud),
         other => panic!("unexpected {other:?}"),
     };
     d.reply(reply)
@@ -1391,4 +1489,165 @@ fn a_reprobe_revokes_the_verified_key_until_h_checks_out_again() {
     d.event(Event::Reprobe);
     assert_eq!(d.run(&mut cloud).state, State::Active);
     assert!(d.engine.verified_key().is_some());
+}
+
+// ── Joining (#188) ────────────────────────────────────────────────
+
+/// A device B (with the key from iCloud Keychain) whose creator A finished seeding.
+fn joining_device() -> (Device, Cloud) {
+    let (mut a, mut cloud) = seeding_device(2);
+    cloud.hold_ready = false;
+    a.event(Event::Reprobe);
+    assert_eq!(a.run(&mut cloud).state, State::Active);
+    (Device::new(), cloud)
+}
+
+#[test]
+fn a_clean_device_joins_after_fetching_and_downloading_images() {
+    let (mut b, mut cloud) = joining_device();
+    b.store.join_script = vec![JoinWork::Assets(vec!["img".into()]), JoinWork::Ready];
+    b.store.assets_ok = true;
+    let step = b.opt_in(&mut cloud);
+    assert_eq!(step.state, State::Active);
+    assert_eq!(b.store.joined, 1);
+    assert_eq!(b.store.pages_taken, 1);
+    let state = &b.store.state;
+    assert!(state.join.is_none());
+    assert!(state.active.is_some());
+    assert_eq!(state.pin.as_ref().unwrap().state, header::State::Ready);
+}
+
+#[test]
+fn a_join_that_waits_resumes_on_the_next_probe() {
+    let (mut b, mut cloud) = joining_device();
+    let step = b.opt_in(&mut cloud);
+    assert_eq!((step.state, step.action), (State::Joining, Action::None));
+    assert!(b.store.state.join.is_some(), "the join intent is kept");
+    // A required image is missing: wait, don't loop.
+    b.store.join_script = vec![JoinWork::Assets(vec!["img".into()])];
+    b.store.assets_ok = false;
+    b.event(Event::Reprobe);
+    let step = b.run(&mut cloud);
+    assert_eq!((step.state, step.action), (State::Joining, Action::None));
+    // Everything arrived.
+    b.store.join_script = vec![JoinWork::Ready];
+    b.event(Event::Reprobe);
+    assert_eq!(b.run(&mut cloud).state, State::Active);
+}
+
+#[test]
+fn the_change_feed_pages_and_resets_its_token_once() {
+    let (mut b, mut cloud) = joining_device();
+    b.store.join_script = vec![JoinWork::Ready];
+    b.event(Event::TurnOn);
+    let mut step = b.last.clone().unwrap();
+    let mut pages = 0;
+    let mut expired = false;
+    loop {
+        let reply = match &step.action {
+            Action::FetchChanges { token, .. } => {
+                if pages == 1 && !expired {
+                    expired = true;
+                    Reply::Fetched(FetchResult::TokenExpired)
+                } else {
+                    if expired && pages == 1 {
+                        assert_eq!(*token, None, "re-enumerate from the start");
+                    }
+                    pages += 1;
+                    Reply::Fetched(FetchResult::Changes {
+                        records: Vec::new(),
+                        deleted: Vec::new(),
+                        token: vec![pages],
+                        more: pages < 3,
+                    })
+                }
+            }
+            Action::None => break,
+            _ => {
+                step = run_one(&mut b, &mut cloud);
+                continue;
+            }
+        };
+        step = b.reply(reply);
+    }
+    assert_eq!(step.state, State::Active);
+    assert_eq!(pages, 3);
+    // A second expiry in one session doesn't loop.
+    let (mut c, mut cloud) = joining_device();
+    c.event(Event::TurnOn);
+    let mut step = c.last.clone().unwrap();
+    while !matches!(step.action, Action::FetchChanges { .. }) {
+        step = run_one(&mut c, &mut cloud);
+    }
+    c.reply(Reply::Fetched(FetchResult::TokenExpired));
+    let step = c.reply(Reply::Fetched(FetchResult::TokenExpired));
+    assert_eq!(
+        step.state,
+        State::Unavailable(UnavailableReason::TemporarilyUnavailable)
+    );
+}
+
+#[test]
+fn a_join_stops_on_divergence_newer_data_or_a_populated_vault() {
+    for (take, work, outcome, expected) in [
+        (
+            Some(TakeOutcome::Diverged),
+            None,
+            None,
+            State::Paused(PauseReason::Diverged),
+        ),
+        (
+            Some(TakeOutcome::Unsupported),
+            None,
+            None,
+            State::Paused(PauseReason::UpdateRequired),
+        ),
+        (
+            None,
+            Some(JoinWork::Diverged),
+            None,
+            State::Paused(PauseReason::Diverged),
+        ),
+        (
+            None,
+            Some(JoinWork::Ready),
+            Some(JoinOutcome::Populated),
+            State::Refused,
+        ),
+    ] {
+        let (mut b, mut cloud) = joining_device();
+        b.store.take = take;
+        b.store.join_script = work.into_iter().collect();
+        b.store.join_outcome = outcome;
+        assert_eq!(b.opt_in(&mut cloud).state, expected);
+        if expected == State::Refused {
+            // Refused drops the join so it isn't retried on every probe.
+            assert!(b.store.state.pin.is_none() && b.store.state.join.is_none());
+        }
+    }
+    // A device that became populated while joining is refused before fetching.
+    let (mut b, mut cloud) = joining_device();
+    b.opt_in(&mut cloud);
+    b.store.populated = true;
+    let pages = b.store.pages_taken;
+    b.event(Event::Reprobe);
+    assert_eq!(b.run(&mut cloud).state, State::Refused);
+    assert_eq!(b.store.pages_taken, pages);
+    assert!(b.store.state.join.is_none());
+}
+
+#[test]
+fn a_failed_image_fetch_ends_the_session() {
+    let (mut b, mut cloud) = joining_device();
+    b.store.join_script = vec![JoinWork::Assets(vec!["img".into()])];
+    b.event(Event::TurnOn);
+    let mut step = b.last.clone().unwrap();
+    while !matches!(step.action, Action::FetchAssets { .. }) {
+        step = run_one(&mut b, &mut cloud);
+    }
+    let step = b.reply(Reply::AssetsFetched(None));
+    assert_eq!(
+        step.state,
+        State::Unavailable(UnavailableReason::TemporarilyUnavailable)
+    );
 }

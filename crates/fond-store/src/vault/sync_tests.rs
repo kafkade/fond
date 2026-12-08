@@ -141,7 +141,16 @@ fn verified_batches(key: &RootKey, stream: Uuid, zone: &Zone) -> Vec<BatchBody> 
         prev = batch::chain_link(stream, seq, &prev, &opened.body);
         out.push(body);
     }
-    assert_eq!(out.len(), by_name.len(), "no stray batches");
+    let of_stream = by_name
+        .iter()
+        .filter(|(name, record)| {
+            envelope::open(Kind::Batch, name, record, &expect(key, &keys))
+                .ok()
+                .and_then(|o| BatchBody::parse(o.json.as_ref()?))
+                .is_some_and(|b| b.stream == stream)
+        })
+        .count();
+    assert_eq!(out.len(), of_stream, "no stray batches of this stream");
     out
 }
 
@@ -1017,4 +1026,545 @@ fn a_writer_tip_that_doesnt_match_its_chain_seals_nothing() {
         sealed_before, sealed_after,
         "nothing sealed on a broken tip"
     );
+}
+
+// ── Joining a clean vault (#188) ──────────────────────────────────
+
+use fond_sync::enrollment::{AssetsTaken, JoinOutcome, JoinWork, TakeOutcome};
+use fond_sync::header::Seed;
+
+/// Every authored row, without device-local timestamps, by table.
+fn authored_rows(v: &Vault) -> BTreeMap<String, Vec<String>> {
+    let mut out = BTreeMap::new();
+    for kind in EntityKind::ALL {
+        let table = kind.table();
+        let cols: Vec<String> = v
+            .conn()
+            .prepare(&format!("SELECT name FROM pragma_table_info('{table}')"))
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<Vec<String>, _>>()
+            .unwrap()
+            .into_iter()
+            .filter(|c| !["updated_at"].contains(&c.as_str()))
+            .collect();
+        let mut stmt = v
+            .conn()
+            .prepare(&format!(
+                "SELECT {} FROM {table} ORDER BY id",
+                cols.join(", ")
+            ))
+            .unwrap();
+        let n = stmt.column_count();
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((0..n)
+                    .map(|i| format!("{:?}", r.get::<_, rusqlite::types::Value>(i).unwrap()))
+                    .collect::<Vec<_>>()
+                    .join("|"))
+            })
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        out.insert(table.to_string(), rows);
+    }
+    for (name, sql) in [
+        (
+            "revisions",
+            "SELECT id, recipe, text, hlc_w, hlc_c FROM recipe_revisions ORDER BY id",
+        ),
+        (
+            "parents",
+            "SELECT rev, parent FROM recipe_revision_parents ORDER BY 1, 2",
+        ),
+        (
+            "deletes",
+            "SELECT id, recipe, hlc_w, hlc_c FROM recipe_deletes ORDER BY id",
+        ),
+        (
+            "covers",
+            "SELECT del, rev FROM recipe_delete_covers ORDER BY 1, 2",
+        ),
+        (
+            "assets",
+            "SELECT a.id, a.len, a.plain_hash, b.bytes FROM photo_assets a \
+                    LEFT JOIN photo_asset_bytes b ON b.asset = a.id ORDER BY a.id",
+        ),
+    ] {
+        let mut stmt = v.conn().prepare(sql).unwrap();
+        let n = stmt.column_count();
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((0..n)
+                    .map(|i| format!("{:?}", r.get::<_, rusqlite::types::Value>(i).unwrap()))
+                    .collect::<Vec<_>>()
+                    .join("|"))
+            })
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        out.insert(name.to_string(), rows);
+    }
+    out
+}
+
+fn zone_records(zone: &Zone, kinds: &[Kind]) -> Vec<Record> {
+    let mut out: Vec<Record> = zone
+        .records
+        .iter()
+        .filter(|(_, (k, _))| kinds.contains(k))
+        .map(|(name, (kind, bytes))| Record {
+            kind: *kind,
+            name: name.clone(),
+            bytes: bytes.clone(),
+        })
+        .collect();
+    out.sort_by(|a, b| a.name.cmp(&b.name));
+    out
+}
+
+/// Drive a join to its outcome, fetching images from `zone`.
+fn join_from(
+    b: &Vault,
+    key: &RootKey,
+    zone: &Zone,
+    genesis: Uuid,
+    seed: &Seed,
+    stream: Uuid,
+) -> JoinOutcome {
+    let feed = zone_records(zone, &[Kind::Batch, Kind::Head, Kind::Asset]);
+    assert_eq!(
+        b.sync_take_changes(key, Some(stream), genesis, &feed, b"t1")
+            .unwrap(),
+        TakeOutcome::Continue
+    );
+    for _ in 0..20 {
+        match b.sync_join_next(key, genesis, seed).unwrap() {
+            JoinWork::Assets(names) => {
+                let records: Vec<Option<Vec<u8>>> = names
+                    .iter()
+                    .map(|n| zone.records.get(n).map(|(_, b)| b.clone()))
+                    .collect();
+                match b.sync_take_assets(key, &names, &records).unwrap() {
+                    AssetsTaken::Complete => {}
+                    AssetsTaken::Incomplete => return JoinOutcome::Waiting,
+                    AssetsTaken::Unsupported => return JoinOutcome::Unsupported,
+                }
+            }
+            JoinWork::Ready => {
+                return b
+                    .sync_finish_join(key, "{\"v\":1}", stream, genesis, seed)
+                    .unwrap();
+            }
+            JoinWork::Waiting => return JoinOutcome::Waiting,
+            JoinWork::Diverged => return JoinOutcome::Diverged,
+            JoinWork::Unsupported => return JoinOutcome::Unsupported,
+        }
+    }
+    panic!("join didn't settle")
+}
+
+fn seeded_library() -> (Vault, Library, RootKey, Uuid, Zone, Seed) {
+    let (a, _) = vault_at(1_764_633_600_000);
+    let lib = populate(&a);
+    let key = RootKey::generate().unwrap();
+    let genesis = Uuid::new_v4();
+    let mut zone = Zone::default();
+    let Work::Done { seed: Some(seed) } = seed(&a, &key, genesis, &mut zone) else {
+        panic!()
+    };
+    (a, lib, key, genesis, zone, seed)
+}
+
+#[test]
+fn a_clean_vault_joins_with_exactly_the_creators_library() {
+    let (a, lib, key, genesis, zone, seed) = seeded_library();
+    let (b, _) = vault_at(1_764_633_900_000);
+    let stream = Uuid::new_v4();
+    assert_eq!(
+        join_from(&b, &key, &zone, genesis, &seed, stream),
+        JoinOutcome::Joined
+    );
+    assert_eq!(authored_rows(&b), authored_rows(&a));
+    assert_eq!(b.owner().unwrap(), a.owner().unwrap(), "the library's user");
+    // What the owner sees.
+    let view = |v: &Vault| {
+        v.list_recipes(None)
+            .unwrap()
+            .into_iter()
+            .map(|r| (r.slug, r.title))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(view(&b), view(&a));
+    assert_eq!(
+        b.recipe(lib.recipe).unwrap().unwrap().text,
+        a.recipe(lib.recipe).unwrap().unwrap().text
+    );
+    let photo = a.photos_for_recipe(lib.recipe).unwrap()[0].id;
+    assert_eq!(b.photo_bytes(photo).unwrap(), a.photo_bytes(photo).unwrap());
+    assert_eq!(
+        b.recipe_journal(lib.recipe).unwrap(),
+        a.recipe_journal(lib.recipe).unwrap()
+    );
+    // Its own stream starts empty; the genesis stream is applied through the seed.
+    let applied: i64 = b
+        .conn()
+        .query_row(
+            "SELECT applied_seq FROM sync_streams WHERE stream = ?1",
+            [genesis.to_string()],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(applied as u64, seed.seq);
+    assert!(b.hlc().unwrap() >= a.hlc().unwrap());
+    // No sealed image is kept once applied.
+    let staged: i64 = b
+        .conn()
+        .query_row(
+            "SELECT count(*) FROM sync_remote_assets WHERE record IS NOT NULL",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(staged, 0);
+    // A second attempt never applies twice.
+    assert_eq!(
+        b.sync_finish_join(&key, "{}", stream, genesis, &seed)
+            .unwrap(),
+        JoinOutcome::Populated
+    );
+
+    // Its own changes upload on its stream, after what it applied.
+    let mut zone = zone;
+    b.rename_recipe(lib.recipe, "renamed-on-b").unwrap();
+    session(&b, &key, stream, Phase::Active, &mut zone);
+    let mine = verified_batches(&key, stream, &zone);
+    assert_eq!(mine.len(), 1);
+    assert_eq!(mine[0].frontier, BTreeMap::from([(genesis, seed.seq)]));
+}
+
+#[test]
+fn a_join_waits_for_missing_batches_and_images() {
+    let (_a, _lib, key, genesis, zone, seed) = seeded_library();
+    let (b, _) = vault_at(1_764_633_900_000);
+    let stream = Uuid::new_v4();
+    // Only the first batch has arrived.
+    let first = Record {
+        kind: Kind::Batch,
+        name: batch::batch_name(&key.derived(), genesis, 1),
+        bytes: zone.records[&batch::batch_name(&key.derived(), genesis, 1)]
+            .1
+            .clone(),
+    };
+    b.sync_take_changes(
+        &key,
+        Some(stream),
+        genesis,
+        std::slice::from_ref(&first),
+        b"t",
+    )
+    .unwrap();
+    if seed.seq > 1 {
+        assert_eq!(
+            b.sync_join_next(&key, genesis, &seed).unwrap(),
+            JoinWork::Waiting
+        );
+    }
+    // Everything arrives, twice (duplicate delivery), but no image yet.
+    let feed = zone_records(&zone, &[Kind::Batch, Kind::Head]);
+    for _ in 0..2 {
+        assert_eq!(
+            b.sync_take_changes(&key, Some(stream), genesis, &feed, b"t2")
+                .unwrap(),
+            TakeOutcome::Continue
+        );
+    }
+    assert_eq!(b.sync_zone_token().unwrap().as_deref(), Some(&b"t2"[..]));
+    let JoinWork::Assets(names) = b.sync_join_next(&key, genesis, &seed).unwrap() else {
+        panic!()
+    };
+    // Missing, then the wrong image under a name: never staged, never applied.
+    assert_eq!(
+        b.sync_take_assets(&key, &names, &vec![None; names.len()])
+            .unwrap(),
+        AssetsTaken::Incomplete
+    );
+    let swapped: Vec<Option<Vec<u8>>> = (0..names.len())
+        .map(|i| Some(zone.records[&names[(i + 1) % names.len()]].1.clone()))
+        .collect();
+    assert!(names.len() > 1, "the fixture has several images");
+    assert_eq!(
+        b.sync_take_assets(&key, &names, &swapped).unwrap(),
+        AssetsTaken::Incomplete
+    );
+    let staged: i64 = b
+        .conn()
+        .query_row(
+            "SELECT count(*) FROM sync_remote_assets WHERE state = 'staged'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(staged, 0, "a swapped image is never staged");
+    assert_eq!(
+        b.sync_finish_join(&key, "{}", stream, genesis, &seed)
+            .unwrap(),
+        JoinOutcome::Waiting
+    );
+    assert!(!b.is_populated().unwrap(), "nothing applied while waiting");
+    assert_eq!(
+        join_from(&b, &key, &zone, genesis, &seed, stream),
+        JoinOutcome::Joined
+    );
+}
+
+#[test]
+fn a_populated_vault_is_never_joined() {
+    let (_a, _lib, key, genesis, zone, seed) = seeded_library();
+    let (b, _) = vault_at(1_764_633_900_000);
+    let mine = b.create_recipe("B's own recipe\n", None).unwrap();
+    let before = authored_rows(&b);
+    assert_eq!(
+        join_from(&b, &key, &zone, genesis, &seed, Uuid::new_v4()),
+        JoinOutcome::Populated
+    );
+    assert_eq!(authored_rows(&b), before, "nothing written");
+    assert!(b.recipe(mine).unwrap().is_some());
+}
+
+#[test]
+fn a_seed_that_doesnt_match_its_commitment_is_refused() {
+    let (_a, _lib, key, genesis, zone, seed) = seeded_library();
+    let (b, _) = vault_at(1_764_633_900_000);
+    let forged = Seed {
+        link: [7; 32],
+        ..seed.clone()
+    };
+    assert_eq!(
+        join_from(&b, &key, &zone, genesis, &forged, Uuid::new_v4()),
+        JoinOutcome::Diverged
+    );
+    assert!(!b.is_populated().unwrap());
+}
+
+/// A one-batch genesis stream holding `ops`, and its seed.
+fn crafted_genesis(key: &RootKey, ops: Vec<Value>) -> (Uuid, Zone, Seed) {
+    let genesis = Uuid::new_v4();
+    let body = BatchBody {
+        frontier: BTreeMap::new(),
+        ops,
+        prev: batch::ZERO_LINK,
+        seq: 1,
+        stream: genesis,
+    }
+    .encode()
+    .unwrap();
+    let link = batch::chain_link(genesis, 1, &batch::ZERO_LINK, &body);
+    let record = batch::seal_batch(key, genesis, 1, &body).unwrap();
+    let mut zone = Zone::default();
+    zone.records
+        .insert(record.name.clone(), (Kind::Batch, record.bytes));
+    (
+        genesis,
+        zone,
+        Seed {
+            link,
+            seq: 1,
+            stream: genesis,
+        },
+    )
+}
+
+fn op(entity: &str, op_kind: &str, extra: Value) -> Value {
+    let mut v = json!({
+        "entity": entity, "eid": Uuid::now_v7().to_string(), "hlc": {"c": 0, "w": 1},
+        "id": Uuid::now_v7().to_string(), "op": op_kind, "schema": 1, "scope": "household",
+    });
+    for (k, x) in extra.as_object().unwrap() {
+        v[k] = x.clone();
+    }
+    v
+}
+
+#[test]
+fn ops_that_break_the_schema_are_never_applied() {
+    let key = RootKey::generate().unwrap();
+    let cases: Vec<(Vec<Value>, JoinOutcome)> = vec![
+        // A newer schema, an unknown entity: update fond.
+        (
+            vec![op(
+                "grocery_list",
+                "put",
+                json!({"schema": 2, "set": {"name": "x", "deleted": false}}),
+            )],
+            JoinOutcome::Unsupported,
+        ),
+        (
+            vec![op("wine", "put", json!({"set": {"name": "x"}}))],
+            JoinOutcome::Unsupported,
+        ),
+        // Unknown field, missing required field, wrong scope, a creating tombstone.
+        (
+            vec![op(
+                "grocery_list",
+                "put",
+                json!({"set": {"name": "x", "deleted": false, "colour": "red"}}),
+            )],
+            JoinOutcome::Diverged,
+        ),
+        (
+            vec![op(
+                "grocery_list",
+                "put",
+                json!({"set": {"deleted": false}}),
+            )],
+            JoinOutcome::Diverged,
+        ),
+        (
+            vec![op(
+                "grocery_list",
+                "put",
+                json!({"scope": "personal", "owner": Uuid::now_v7().to_string(), "set": {"name": "x", "deleted": false}}),
+            )],
+            JoinOutcome::Diverged,
+        ),
+        (
+            vec![op(
+                "grocery_list",
+                "put",
+                json!({"set": {"name": "x", "deleted": true}}),
+            )],
+            JoinOutcome::Diverged,
+        ),
+        // A revision of a recipe that doesn't exist, or whose parent isn't known.
+        (
+            vec![op("recipe", "rev", json!({"parents": [], "text": "x"}))],
+            JoinOutcome::Diverged,
+        ),
+    ];
+    for (ops, expected) in cases {
+        let (genesis, zone, seed) = crafted_genesis(&key, ops);
+        let (b, _) = vault_at(1_764_633_900_000);
+        assert_eq!(
+            join_from(&b, &key, &zone, genesis, &seed, Uuid::new_v4()),
+            expected
+        );
+        assert!(!b.is_populated().unwrap());
+    }
+    // A personal row edited under another owner.
+    let note = Uuid::now_v7().to_string();
+    let personal = |owner: &str, set: Value| {
+        let mut o = op(
+            "note",
+            "put",
+            json!({"scope": "personal", "owner": owner, "set": set}),
+        );
+        o["eid"] = json!(note);
+        o
+    };
+    let (alice, mallory) = (Uuid::now_v7().to_string(), Uuid::now_v7().to_string());
+    let (genesis, zone, seed) = crafted_genesis(
+        &key,
+        vec![
+            personal(
+                &alice,
+                json!({"recipe": Uuid::now_v7().to_string(), "body": "hi", "deleted": false}),
+            ),
+            personal(&mallory, json!({"body": "mine now"})),
+        ],
+    );
+    let (b, _) = vault_at(1_764_633_900_000);
+    assert_eq!(
+        join_from(&b, &key, &zone, genesis, &seed, Uuid::new_v4()),
+        JoinOutcome::Diverged
+    );
+    // A recipe whose revision names an unknown parent.
+    let recipe = Uuid::now_v7().to_string();
+    let mut create = op("recipe", "put", json!({"set": {"slug": "x"}}));
+    create["eid"] = json!(recipe);
+    let mut rev = op(
+        "recipe",
+        "rev",
+        json!({"parents": [Uuid::now_v7().to_string()], "text": "x"}),
+    );
+    rev["eid"] = json!(recipe);
+    let (genesis, zone, seed) = crafted_genesis(&key, vec![create, rev]);
+    let (b, _) = vault_at(1_764_633_900_000);
+    assert_eq!(
+        join_from(&b, &key, &zone, genesis, &seed, Uuid::new_v4()),
+        JoinOutcome::Diverged
+    );
+}
+
+#[test]
+fn a_forked_or_newer_record_stops_taking_changes() {
+    let (_a, _lib, key, genesis, zone, seed) = seeded_library();
+    let (b, _) = vault_at(1_764_633_900_000);
+    let own = Uuid::new_v4();
+    let feed = zone_records(&zone, &[Kind::Batch]);
+    b.sync_take_changes(&key, Some(own), genesis, &feed, b"t")
+        .unwrap();
+    let fork = remote_batch(&key, genesis, 1, batch::ZERO_LINK, 1);
+    assert_eq!(
+        b.sync_take_changes(&key, Some(own), genesis, &[fork], b"after-fork")
+            .unwrap(),
+        TakeOutcome::Diverged
+    );
+    assert_eq!(
+        b.sync_zone_token().unwrap().as_deref(),
+        Some(&b"t"[..]),
+        "the feed doesn't move past what stopped it"
+    );
+    let newer = remote_batch(&key, Uuid::new_v4(), 1, batch::ZERO_LINK, 2);
+    assert_eq!(
+        b.sync_take_changes(&key, Some(own), genesis, &[newer], b"after-newer")
+            .unwrap(),
+        TakeOutcome::Unsupported
+    );
+    assert_eq!(b.sync_zone_token().unwrap().as_deref(), Some(&b"t"[..]));
+    // Even if the feed doesn't deliver it again, the join won't apply.
+    assert_eq!(
+        b.sync_join_next(&key, genesis, &seed).unwrap(),
+        JoinWork::Unsupported
+    );
+    // Another stream's fork doesn't stop this join.
+    let other = Uuid::new_v4();
+    b.sync_take_changes(
+        &key,
+        Some(own),
+        genesis,
+        &[remote_batch(&key, other, 1, batch::ZERO_LINK, 1)],
+        b"t",
+    )
+    .unwrap();
+    assert_eq!(
+        b.sync_take_changes(
+            &key,
+            Some(own),
+            genesis,
+            &[remote_batch(&key, other, 1, batch::ZERO_LINK, 1)],
+            b"t"
+        )
+        .unwrap(),
+        TakeOutcome::Continue
+    );
+}
+
+#[test]
+fn an_empty_library_joins_without_a_user() {
+    let (a, _) = vault_at(1_764_633_600_000);
+    let key = RootKey::generate().unwrap();
+    let genesis = Uuid::new_v4();
+    let mut zone = Zone::default();
+    let Work::Done { seed: Some(seed) } = seed(&a, &key, genesis, &mut zone) else {
+        panic!()
+    };
+    assert_eq!(seed.seq, 0);
+    let (b, _) = vault_at(1_764_633_900_000);
+    assert_eq!(
+        join_from(&b, &key, &zone, genesis, &seed, Uuid::new_v4()),
+        JoinOutcome::Joined
+    );
+    assert_eq!(b.owner().unwrap(), None);
 }
