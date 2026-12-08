@@ -4,13 +4,25 @@ import Security
 import XCTest
 @testable import Fond
 
-/// An in-memory CloudKit zone for one iCloud account: create-only `h`, `E`,
-/// and `A`; conditional replaces of `h` and `D`.
+/// An in-memory CloudKit zone for one iCloud account, with CloudKit's
+/// semantics: create-only `h`, `E`, and `A`; conditional replaces of `h` and
+/// `D`; a change feed with tokens and pages. Knobs model eventual
+/// consistency (`lag()` / `catchUp()`), duplicate deliveries, expired tokens,
+/// failed fetches, and failed or over-quota saves.
 final class MemoryCloud: SyncCloud, @unchecked Sendable {
     private let lock = NSLock()
     private var header: Data?
     private var records: [String: SyncRecordDto] = [:]
     private var holding = true
+    /// Every change, in order: (sequence, record name).
+    private var log: [(seq: Int, name: String)] = []
+    private var visibleThrough: Int?
+    private var failSaves = 0
+    private var failFetches = 0
+    private var expireOnce = false
+    private var duplicates = false
+    private var page = 1000
+    private(set) var savesAttempted = 0
     private var user = "_owner"
     private(set) var creates = 0
     /// Switch account while the next create is in flight.
@@ -31,6 +43,22 @@ final class MemoryCloud: SyncCloud, @unchecked Sendable {
     }
 
     func setUser(_ name: String) { lock.withLock { user = name } }
+
+    /// New changes stay invisible to the feed until `catchUp()`.
+    func lag() { lock.withLock { visibleThrough = log.last?.seq ?? 0 } }
+    func catchUp() { lock.withLock { visibleThrough = nil } }
+    /// The next `n` saves fail (network, or over quota).
+    func failNextSaves(_ n: Int) { lock.withLock { failSaves = n } }
+    func failNextFetches(_ n: Int) { lock.withLock { failFetches = n } }
+    /// The next fetch with a token reports it expired.
+    func expireTokenOnce() { lock.withLock { expireOnce = true } }
+    /// Each page also delivers again the last change of the page before.
+    func deliverDuplicates(_ on: Bool) { lock.withLock { duplicates = on } }
+    func pageSize(_ n: Int) { lock.withLock { page = n } }
+
+    private func logChange(_ name: String) {
+        log.append((seq: (log.last?.seq ?? 0) + 1, name: name))
+    }
 
     private func current() -> String {
         lock.withLock { syncAccountHash(containerId: syncContainerID, userRecordName: user) }
@@ -54,6 +82,7 @@ final class MemoryCloud: SyncCloud, @unchecked Sendable {
             if header != nil { return .alreadyExists }
             header = bytes
             creates += 1
+            logChange("h")
             return .created
         }
     }
@@ -61,10 +90,58 @@ final class MemoryCloud: SyncCloud, @unchecked Sendable {
     func save(_ records: [SyncRecordDto], expectedAccount: String) async -> CloudSave {
         guard current() == expectedAccount else { return .accountChanged }
         return lock.withLock {
-            .outcomes(records.map { r in
+            savesAttempted += 1
+            if failSaves > 0 {
+                failSaves -= 1
+                return .outcomes(records.map { _ in .failed })
+            }
+            return .outcomes(records.map { r in
                 if let held = self.records[r.name] { return .exists(bytes: held.bytes) }
                 self.records[r.name] = r
+                logChange(r.name)
                 return .saved
+            })
+        }
+    }
+
+    func fetchChanges(since token: Data?, expectedAccount: String) async -> CloudChanges {
+        guard current() == expectedAccount else { return .accountChanged }
+        return lock.withLock {
+            if failFetches > 0 {
+                failFetches -= 1
+                return .failed
+            }
+            if token != nil, expireOnce {
+                expireOnce = false
+                return .tokenExpired
+            }
+            let after = token.flatMap { Int(String(decoding: $0, as: UTF8.self)) } ?? 0
+            let limit = visibleThrough ?? Int.max
+            let visible = log.filter { $0.seq > after && $0.seq <= limit }
+            let pageItems = visible.prefix(page)
+            let last = pageItems.last?.seq ?? after
+            let again = duplicates ? log.filter { $0.seq == after } : []
+            let changed = (again + pageItems).compactMap { entry -> SyncRecordDto? in
+                if entry.name == "h" { return header.map { SyncRecordDto(recordType: .header, name: "h", bytes: $0) } }
+                guard let r = records[entry.name], r.recordType != .asset else { return nil }
+                return r
+            }
+            return .changes(
+                records: changed, deleted: [], token: Data(String(last).utf8), more: visible.count > pageItems.count)
+        }
+    }
+
+    func fetchAssets(_ names: [String], expectedAccount: String) async -> CloudAssets {
+        guard current() == expectedAccount else { return .accountChanged }
+        return lock.withLock {
+            if failFetches > 0 {
+                failFetches -= 1
+                return .failed
+            }
+            let limit = visibleThrough ?? Int.max
+            return .records(names.map { name in
+                guard let seq = log.last(where: { $0.name == name })?.seq, seq <= limit else { return nil }
+                return records[name]?.bytes
             })
         }
     }
@@ -76,8 +153,23 @@ final class MemoryCloud: SyncCloud, @unchecked Sendable {
             let held = record.recordType == .header ? header : records[record.name]?.bytes
             guard held == expected else { return .conflict(held) }
             if record.recordType == .header { header = record.bytes } else { records[record.name] = record }
+            logChange(record.name)
             return .replaced
         }
+    }
+}
+
+/// Account changes on demand (sign-out, switch).
+final class FakeAccountEvents: SyncAccountEvents, @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuations: [AsyncStream<Void>.Continuation] = []
+
+    func changes() -> AsyncStream<Void> {
+        AsyncStream { continuation in lock.withLock { continuations.append(continuation) } }
+    }
+
+    func send() {
+        for c in lock.withLock({ continuations }) { c.yield() }
     }
 }
 

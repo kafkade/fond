@@ -19,6 +19,7 @@ mod export;
 mod hlc;
 mod ids;
 mod jcs;
+mod join;
 mod journal;
 mod ops;
 mod photo;

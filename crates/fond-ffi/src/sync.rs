@@ -20,11 +20,12 @@ use std::sync::{Arc, Mutex};
 use fond_store::vault::Vault;
 use fond_sync::batch::{ReceiveOutcome, Record, ReplaceOutcome, SaveOutcome};
 use fond_sync::enrollment::{
-    self, Account, Action, CreateOutcome, Engine, Event, Fetch, KeyItem, KeyWrite, PauseReason,
-    Persisted, Phase, Progress, Reply, State, Store, StoreFailure, UnavailableReason, Work,
-    WrongKeyReason,
+    self, Account, Action, AssetsTaken, CreateOutcome, Engine, Event, Fetch, FetchResult,
+    JoinOutcome, JoinWork, KeyItem, KeyWrite, PauseReason, Persisted, Phase, Progress, Reply,
+    State, Store, StoreFailure, TakeOutcome, UnavailableReason, Work, WrongKeyReason,
 };
 use fond_sync::envelope::Kind;
+use fond_sync::header::Seed;
 use fond_sync::kit::KitError;
 use fond_sync::{RootKey, encode_kit, hex};
 use zeroize::Zeroizing;
@@ -164,6 +165,25 @@ pub enum SyncReceiveOutcomeDto {
     Fork,
 }
 
+/// A page of the zone's change feed.
+#[derive(Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum SyncChangesDto {
+    Changes {
+        /// Changed records, opaque (asset records may be left out).
+        records: Vec<SyncRecordDto>,
+        /// Names of records reported deleted.
+        deleted: Vec<String>,
+        /// The token to resume from.
+        token: Vec<u8>,
+        /// More changes are waiting.
+        more: bool,
+    },
+    /// The token expired: the engine re-enumerates from the start.
+    TokenExpired,
+    /// Couldn't fetch; never read as "no changes".
+    Failed,
+}
+
 #[derive(Clone, uniffi::Enum)]
 pub enum SyncReplyDto {
     Account {
@@ -194,6 +214,14 @@ pub enum SyncReplyDto {
     },
     Replaced {
         outcome: SyncReplaceOutcomeDto,
+    },
+    Fetched {
+        changes: SyncChangesDto,
+    },
+    /// Asset records in the order asked (`None`: not in iCloud); `records`
+    /// is `None` when the fetch failed.
+    AssetsFetched {
+        records: Option<Vec<Option<Vec<u8>>>>,
     },
     AccountChanged,
 }
@@ -252,6 +280,17 @@ pub enum SyncActionDto {
         account: String,
         record: SyncRecordDto,
         current: Option<Vec<u8>>,
+    },
+    /// Fetch the zone's changes since `token` (`None`: from the start),
+    /// under the expected `account`.
+    FetchChanges {
+        account: String,
+        token: Option<Vec<u8>>,
+    },
+    /// Fetch these asset records (`A`) by name, under the expected `account`.
+    FetchAssets {
+        account: String,
+        names: Vec<String>,
     },
 }
 
@@ -395,6 +434,22 @@ fn reply(dto: SyncReplyDto) -> Result<Reply, FondError> {
             SyncReplaceOutcomeDto::Conflict { current } => ReplaceOutcome::Conflict(current),
             SyncReplaceOutcomeDto::Failed => ReplaceOutcome::Failed,
         }),
+        SyncReplyDto::Fetched { changes } => Reply::Fetched(match changes {
+            SyncChangesDto::Changes {
+                records,
+                deleted,
+                token,
+                more,
+            } => FetchResult::Changes {
+                records: records.into_iter().map(record).collect(),
+                deleted,
+                token,
+                more,
+            },
+            SyncChangesDto::TokenExpired => FetchResult::TokenExpired,
+            SyncChangesDto::Failed => FetchResult::Failed,
+        }),
+        SyncReplyDto::AssetsFetched { records } => Reply::AssetsFetched(records),
         SyncReplyDto::AccountChanged => Reply::AccountChanged,
     })
 }
@@ -560,6 +615,14 @@ fn action(a: Action) -> SyncActionDto {
             record: record_dto(record),
             current,
         },
+        Action::FetchChanges { account, token } => SyncActionDto::FetchChanges {
+            account: hex(&account),
+            token,
+        },
+        Action::FetchAssets { account, names } => SyncActionDto::FetchAssets {
+            account: hex(&account),
+            names,
+        },
     }
 }
 
@@ -626,6 +689,54 @@ impl Store for VaultStore<'_> {
     fn finish_seed(&mut self, state: &Persisted, stream: uuid::Uuid) -> Result<(), StoreFailure> {
         self.0
             .sync_finish_seed(&state.to_json(), stream)
+            .map_err(failure)
+    }
+    fn zone_token(&self) -> Result<Option<Vec<u8>>, StoreFailure> {
+        self.0.sync_zone_token().map_err(failure)
+    }
+    fn clear_zone_token(&mut self) -> Result<(), StoreFailure> {
+        self.0.sync_clear_zone_token().map_err(failure)
+    }
+    fn take_changes(
+        &mut self,
+        key: &RootKey,
+        own: Option<uuid::Uuid>,
+        watch: uuid::Uuid,
+        records: &[Record],
+        token: &[u8],
+    ) -> Result<TakeOutcome, StoreFailure> {
+        self.0
+            .sync_take_changes(key, own, watch, records, token)
+            .map_err(failure)
+    }
+    fn join_next(
+        &mut self,
+        key: &RootKey,
+        genesis: uuid::Uuid,
+        seed: &Seed,
+    ) -> Result<JoinWork, StoreFailure> {
+        self.0.sync_join_next(key, genesis, seed).map_err(failure)
+    }
+    fn take_assets(
+        &mut self,
+        key: &RootKey,
+        names: &[String],
+        records: &[Option<Vec<u8>>],
+    ) -> Result<AssetsTaken, StoreFailure> {
+        self.0
+            .sync_take_assets(key, names, records)
+            .map_err(failure)
+    }
+    fn finish_join(
+        &mut self,
+        key: &RootKey,
+        state: &Persisted,
+        stream: uuid::Uuid,
+        genesis: uuid::Uuid,
+        seed: &Seed,
+    ) -> Result<JoinOutcome, StoreFailure> {
+        self.0
+            .sync_finish_join(key, &state.to_json(), stream, genesis, seed)
             .map_err(failure)
     }
 }

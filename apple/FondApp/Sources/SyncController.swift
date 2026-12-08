@@ -58,8 +58,12 @@ final class SyncController: ObservableObject {
 
     /// Called after the engine may have changed the sync choice.
     var onOptInChanged: (() -> Void)?
+    /// Called when a join brought a library into this vault.
+    var onLibraryChanged: (() -> Void)?
 
     private let cloud: SyncCloud
+    private let accountEvents: SyncAccountEvents
+    private var accountWatch: Task<Void, Never>?
     private let keys: SyncKeyStore
     private let authenticator: OwnerAuthenticator
     private var vault: FondVault?
@@ -78,10 +82,12 @@ final class SyncController: ObservableObject {
 
     init(
         cloud: SyncCloud = UnavailableCloud(),
+        accountEvents: SyncAccountEvents = NoAccountEvents(),
         keys: SyncKeyStore = KeychainSyncKeyStore(),
         authenticator: OwnerAuthenticator = DeviceOwnerAuthenticator()
     ) {
         self.cloud = cloud
+        self.accountEvents = accountEvents
         self.keys = keys
         self.authenticator = authenticator
     }
@@ -96,11 +102,19 @@ final class SyncController: ObservableObject {
         detach()
         self.vault = vault
         engine = SyncEngine()
+        let events = accountEvents.changes()
+        accountWatch = Task { [weak self] in
+            for await _ in events {
+                await self?.accountChanged()
+            }
+        }
         Task { await send(.start) }
     }
 
     /// Relock: end the run and drop every prompt and secret on screen.
     func detach() {
+        accountWatch?.cancel()
+        accountWatch = nil
         session = UUID()
         gate.invalidate()
         generation.invalidate()
@@ -218,6 +232,7 @@ final class SyncController: ObservableObject {
         lastApplied = (step.epoch, step.actionId)
         let previous = self.step
         self.step = step
+        if previous?.state == .joining, step.state == .active { onLibraryChanged?() }
         // A kit shown again leaves the screen when anything changes.
         if kitPrompt != nil, kitPrompt?.confirmation == nil, previous?.state != step.state || previous?.epoch != step.epoch {
             dismissKit()
@@ -322,6 +337,22 @@ final class SyncController: ObservableObject {
             case .replaced: return .replaced(outcome: .replaced)
             case .conflict(let held): return .replaced(outcome: .conflict(current: held))
             case .failed: return .replaced(outcome: .failed)
+            case .accountChanged: return .accountChanged
+            }
+        case .fetchChanges(let account, let token):
+            guard gate.isCurrent(ticket) else { return nil }
+            switch await cloud.fetchChanges(since: token, expectedAccount: account) {
+            case .changes(let records, let deleted, let token, let more):
+                return .fetched(changes: .changes(records: records, deleted: deleted, token: token, more: more))
+            case .tokenExpired: return .fetched(changes: .tokenExpired)
+            case .failed: return .fetched(changes: .failed)
+            case .accountChanged: return .accountChanged
+            }
+        case .fetchAssets(let account, let names):
+            guard gate.isCurrent(ticket) else { return nil }
+            switch await cloud.fetchAssets(names, expectedAccount: account) {
+            case .records(let records): return .assetsFetched(records: records)
+            case .failed: return .assetsFetched(records: nil)
             case .accountChanged: return .accountChanged
             }
         case .none, .showKit, .askForKit:
