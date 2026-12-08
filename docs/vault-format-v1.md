@@ -1,6 +1,6 @@
 # Vault format v1
 
-**Status:** Implemented (#177). **Decisions:** [ADR-024](adr/024-iphone-mac-first-product-direction.md) D-04, D-05,
+**Status:** Implemented (#177; sync outbox and inbox #187). **Decisions:** [ADR-024](adr/024-iphone-mac-first-product-direction.md) D-04, D-05,
 D-09. **Ops:** [ADR-025](adr/025-sync-protocol-v1.md) §6. **Code:** `crates/fond-store/src/vault/`, schema in
 `crates/fond-store/vault-migrations/`.
 
@@ -35,6 +35,7 @@ what is in it, which rows are authoritative, and what later work (#184, #186, #1
 | People | `users`, `notes`, `ratings`, `cook_logs`, `diets` | Personal rows carry `owner` |
 | Kitchen | `pantry_items`, `grocery_lists`, `grocery_items`, `meal_plans`, `meal_entries` | Household |
 | Device-local | `vault_meta`, `hlc_state`, `photo_thumbnails` | Never synced; thumbnails are regenerable; `vault_meta.sync_opt_in` holds the owner's sync choice (below) |
+| Sync (device-local) | `sync_writer`, `sync_batches`, `sync_assets`, `sync_published`, `sync_txn_frontier`, `sync_streams`, `sync_inbox`, `sync_heads`, `sync_evidence` | Upload and inbox state (#187, below); never ops, never in snapshots or exports, cleared when the library is forgotten |
 | Projection | `proj_recipes`, `proj_ingredients`, `proj_steps`, `proj_cookware`, `proj_tags`, `proj_fts` | Rebuildable; never authored |
 
 Every entity row has `scope` (`household` or `personal`, fixed per kind and enforced by a `CHECK`) and `owner`
@@ -138,10 +139,10 @@ transaction that writes them; anything else is refused before a row is written.
   removed more than 30 days ago, no live photo uses it, and no op still in the outbox references it (an asset must
   be uploaded before its batch, ADR-025 §9). So bytes go **at least** 30 days after removal and only once sync no
   longer needs them. It writes no ops and keeps metadata and tombstones. Because nothing is published until #187,
-  **this version purges nothing**. #187 must keep a stable batch identity on ops when it releases outbox rows
-  (today `ops.txn` references `outbox`, and Restore reads the delete's batch through it) and mark published rows
-  explicitly rather than by outbox membership; #195 must add conflict-row references to the guard before remote
-  apply. Excluding removed photos from snapshots and export belongs to #184. A restore whose text and photos
+  **nothing is purged before sync publishes it**. Outbox rows are never released: `ops.txn` keeps batch identity
+  (Restore reads the delete's batch through it), and publication is marked in `sync_published` (#187). The guard
+  also keeps bytes of an asset sealed but not yet uploaded, and of any photo an unsealed seed batch names. #195
+  must add conflict-row references to the guard before remote apply. Excluding removed photos from snapshots and export belongs to #184. A restore whose text and photos
   don't fit one change is refused as a whole; `restore_recipe_in_steps` then restores the text and each photo in
   separate changes, on the owner's explicit choice.
 - Thumbnails (≤ 512 KiB) are produced by the caller in memory and stored per asset, device-local.
@@ -177,12 +178,12 @@ HLC, and the projection change, or nothing.
   `parents`/`text`, or `covers`. A creating `put` sets `deleted: false`; later puts never write `deleted` except an
   explicit delete or restore.
 - **Asset references in drafts are local:** `{"id": "<asset uuid>", "len": n}`. The `cek` and `hash` of §6.2 exist only
-  once the asset record is sealed (its AAD needs the library and `K_name`). #187 seals and uploads the asset first,
-  writes the complete `{cek, hash, id, len}` into the sealed batch body, and keeps the sealed bytes in its own table.
-  Drafts are never rewritten and op IDs never change.
+  once the asset record is sealed (its AAD needs the library and `K_name`). Sealing (below) seals the asset first and
+  writes the complete `{cek, hash, id, len}` into the batch body. Drafts are never rewritten and op IDs never change.
 - `outbox` has one row per local transaction in commit order (`txn`, `created_ms`, `op_count`, `draft_len`);
-  `ops.txn` links the transaction's ops in order (`idx`). #187 adds the sealing columns (stream, seq, link, frontier,
-  sealed bytes). `ops.txn` is nullable for remote ops (#195).
+  `ops.txn` links the transaction's ops in order (`idx`). The commit also records the transaction's causal frontier in
+  `sync_txn_frontier` when another stream has been applied. Sealing state lives in the sync tables (below), not in
+  `outbox`. `ops.txn` is nullable for remote ops (#195).
 - **Batch cap:** a mutation whose sealed batch could exceed 512 KiB (drafts + 16 KiB for batch fields + 192 bytes per
   asset reference) is refused with `TooLarge` before commit.
 - **HLC:** each op takes the next tick (§6.5): `w = max(w, now)`, `c` increments on the same `w`, a clock set
@@ -191,6 +192,43 @@ HLC, and the projection change, or nothing.
 - **Seed:** the initial seed (#187) is generated from authored state (entities, the full revision graph with edges,
   deletes and covers, sources), not by replaying the outbox; outbox rows written before sync was enabled are folded
   into it.
+
+## Sync outbox and inbox
+
+Implemented in `vault/sync.rs` (#187), driven by the enrollment engine (`fond-sync`), one CloudKit request per
+action. Every sync table is device-local.
+
+- **Seed.** The device that creates the library builds its seed once, in one transaction, from authored state, and
+  records every earlier outbox transaction as folded into it (`sync_writer.folded_through`). Per recipe: a creating
+  `put {slug}`, its sources and photos created live (`deleted: false`, every required field), then its revisions and
+  deletes with their original IDs and HLCs in causal order (parents first; covered revisions before a delete). A
+  delete travels in the same batch as the photo tombstones its original transaction wrote, so Restore works on
+  every device; every other tombstone (`put {deleted: true}` after its creation) goes in later batches that carry no
+  delete. Other kinds follow, then those tombstones. Field entities get fresh op IDs and HLC ticks; these seed ops
+  are not added to `ops`, so the local op log and Restore are unchanged. A removed photo whose bytes are gone is left
+  out (it can't be restored anywhere); a live photo without bytes stops the seed with an error. Units are packed
+  under 512 KiB; a large revision history splits between revisions. The seed batch bodies in `sync_batches` are this
+  device's merge baseline for #195.
+- **Sealing.** A change is sealed after it commits (ADR-025 §6.4): seed batches first, then local transactions after
+  the seed in commit order, one transaction each, durable (`synchronous = FULL`). Each batch seals its assets (a fresh
+  content key and nonce per asset, stored in `sync_assets`; the sealed bytes aren't kept), completes their
+  references, builds the body with the frontier captured at commit, checks the exact size, computes the link, and
+  seals the record. The writer's `next_seq` and `link` advance in the same transaction. Sealed bytes never change.
+- **Upload.** An upload session starts only after a fresh check of `h` against the pin, and covers the changes
+  committed when it started. Work goes out in dependency order: the asset records the next batches reference, then
+  those batches once every asset is confirmed, then the head `D` once every batch it covers is confirmed. An asset
+  is re-sealed from the vault's bytes under its stored key and nonce, only if the bytes still match the photo's
+  length and BLAKE3, and only if the record hashes to what the batch committed to. A save that finds our exact bytes
+  counts as done; different bytes pause sync (diverged) and nothing is overwritten. The head is replaced only if
+  iCloud holds the expected head, or an older head of this same chain. A confirmed batch marks its transaction in
+  `sync_published`; a completed seed marks every folded transaction.
+- **Inbox.** Fetched `E` and `D` records are opened under their actual names with every ADR-025 §5.2 check.
+  Authenticated batches and heads of other streams are kept (`sync_inbox`, `sync_heads`) for apply (#195); this
+  device's own records are compared with what it sealed. Records from a newer fond, invalid after authentication, or
+  conflicting with a known record are kept as bounded evidence (`sync_evidence`); unreadable ones are reported and
+  not kept. Assets are fetched by reference after apply (#195).
+- **Forget.** Clearing the enrollment clears every sync table in the same transaction. A new library starts a new
+  stream and a new seed.
 
 ## Projections
 
@@ -214,7 +252,7 @@ HLC, and the projection change, or nothing.
 
 ## Not in v1
 
-Sealing, streams, upload (#187); remote apply, field-level LWW and conflict rows, quarantine (#195); enrollment
-(#186). Snapshots, open export, and the ID manifest (#184) have their own specs: [snapshot format](snapshot-format-v1.md)
+Remote apply, field-level LWW and conflict rows, rollback and gap detection, asset download, quarantine (#195);
+version suspension (#196). Snapshots, open export, and the ID manifest (#184) have their own specs: [snapshot format](snapshot-format-v1.md)
 and [export format](export-format-v1.md). The CLI's
 `fond reindex` and `fond.db` are unchanged.

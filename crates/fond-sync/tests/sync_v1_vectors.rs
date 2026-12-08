@@ -212,3 +212,188 @@ fn negative_envelopes_fail_with_their_class_and_stage() {
         assert_eq!(got, Err(want), "{reason}");
     }
 }
+
+/// The batch, head, chain, and asset writers reproduce the vectors byte for
+/// byte, starting from local drafts (asset references `{"id","len"}`).
+#[test]
+fn batch_head_and_asset_writers_reproduce_the_vectors() {
+    use fond_sync::batch::{self, BatchBody, HeadBody};
+    use std::collections::BTreeMap;
+
+    let v = vectors();
+    let root = key(&v);
+    let keys = root.derived();
+    let jcs = v["jcs"].as_array().unwrap();
+    let envelopes = v["envelopes"].as_array().unwrap();
+    let asset_env = envelopes.iter().find(|e| e["kind"] == 4).unwrap();
+    let r = asset_ref(&asset_env["asset_ref"]);
+
+    let mut prev = batch::ZERO_LINK;
+    for (i, chain) in v["chain"].as_array().unwrap().iter().enumerate() {
+        let expected = &jcs[i]["value"];
+        let stream = Uuid::parse_str(s(expected, "stream")).unwrap();
+        let seq = expected["seq"].as_u64().unwrap();
+        // Local drafts: complete asset references reduced to `{id, len}`.
+        let mut ops: Vec<Value> = expected["ops"].as_array().unwrap().clone();
+        for op in &mut ops {
+            if let Some(a) = op.pointer_mut("/set/asset") {
+                *a = serde_json::json!({"id": a["id"], "len": a["len"]});
+            }
+        }
+        for op in &mut ops {
+            if let Some((id, len)) = batch::local_asset(op) {
+                assert_eq!((id, len), (r.id, r.len));
+                batch::complete_asset(op, batch::asset_ref_json(id, &r.cek, &r.hash, len));
+            }
+        }
+        let body = BatchBody {
+            frontier: BTreeMap::new(),
+            ops,
+            prev,
+            seq,
+            stream,
+        }
+        .encode()
+        .unwrap();
+        assert_eq!(hex(&body), s(&jcs[i], "canonical_hex"), "batch {seq} body");
+        assert_eq!(s(chain, "body_hex"), hex(&body));
+        let parsed = BatchBody::parse(&serde_json::from_slice(&body).unwrap()).unwrap();
+        assert_eq!(parsed.encode().unwrap(), body);
+        let link = batch::chain_link(stream, seq, &prev, &body);
+        assert_eq!(hex(&link), s(chain, "link_hex"), "batch {seq} link");
+        let env = envelopes
+            .iter()
+            .find(|e| e["kind"] == 2 && e["seq"] == seq)
+            .unwrap();
+        assert_eq!(batch::batch_name(&keys, stream, seq), s(env, "name"));
+        prev = link;
+    }
+
+    // The frontier example encodes canonically too.
+    let f = &jcs[3]["value"];
+    let frontier: BTreeMap<Uuid, u64> = f["frontier"]
+        .as_object()
+        .unwrap()
+        .iter()
+        .map(|(k, n)| (Uuid::parse_str(k).unwrap(), n.as_u64().unwrap()))
+        .collect();
+    let body = BatchBody {
+        frontier,
+        ops: Vec::new(),
+        prev: batch::ZERO_LINK,
+        seq: 1,
+        stream: Uuid::parse_str(s(f, "stream")).unwrap(),
+    }
+    .encode()
+    .unwrap();
+    assert_eq!(hex(&body), s(&jcs[3], "canonical_hex"));
+
+    // The head after batch 2.
+    let head_env = envelopes.iter().find(|e| e["kind"] == 3).unwrap();
+    let stream = Uuid::parse_str(s(head_env, "stream")).unwrap();
+    let head = HeadBody {
+        link: prev,
+        seq: 2,
+        stream,
+    };
+    assert_eq!(hex(&head.encode()), s(head_env, "body_hex"));
+    assert_eq!(batch::head_name(&keys, stream), s(head_env, "name"));
+    let parsed = HeadBody::parse(&serde_json::from_slice(&head.encode()).unwrap()).unwrap();
+    assert_eq!(parsed, head);
+
+    // The asset record re-seals byte for byte under its key and nonce.
+    let plain = unhex(s(asset_env, "body_hex")).unwrap();
+    let sealed = batch::reseal_asset(&root, r.id, &plain, &r.cek, &[0xa5; 24]).unwrap();
+    assert_eq!(hex(&sealed.record.bytes), s(asset_env, "record_hex"));
+    assert_eq!(sealed.hash, r.hash);
+    assert_eq!(sealed.record.name, s(asset_env, "name"));
+}
+
+/// Swapped records and assets never open (N-01).
+#[test]
+fn swapped_records_and_assets_are_rejected() {
+    use fond_sync::batch;
+
+    let v = vectors();
+    let root = key(&v);
+    let keys = root.derived();
+    let envelopes = v["envelopes"].as_array().unwrap();
+    let expect = |asset| Expect {
+        library_id: root.library_id,
+        generation: 1,
+        keys: &keys,
+        asset,
+    };
+    let b1 = envelopes
+        .iter()
+        .find(|e| e["kind"] == 2 && e["seq"] == 1)
+        .unwrap();
+    let b2 = envelopes
+        .iter()
+        .find(|e| e["kind"] == 2 && e["seq"] == 2)
+        .unwrap();
+    // Batch 2's record under batch 1's name, and as a head.
+    let rec2 = unhex(s(b2, "record_hex")).unwrap();
+    assert_eq!(
+        envelope::open(Kind::Batch, s(b1, "name"), &rec2, &expect(None)),
+        Err(OpenError::Unreadable(Stage::Authentication))
+    );
+    let head = envelopes.iter().find(|e| e["kind"] == 3).unwrap();
+    assert_eq!(
+        envelope::open(Kind::Head, s(head, "name"), &rec2, &expect(None)),
+        Err(OpenError::Unreadable(Stage::Kind))
+    );
+    // An asset presented for another asset's reference.
+    let asset_env = envelopes.iter().find(|e| e["kind"] == 4).unwrap();
+    let plain = unhex(s(asset_env, "body_hex")).unwrap();
+    let r = asset_ref(&asset_env["asset_ref"]);
+    let other_id = Uuid::now_v7();
+    let other = batch::seal_new_asset(&root, other_id, &plain).unwrap();
+    let other_ref = AssetRef {
+        id: other_id,
+        hash: other.hash,
+        len: plain.len() as u64,
+        cek: other.cek.clone(),
+    };
+    let original = unhex(s(asset_env, "record_hex")).unwrap();
+    // The original record under the other asset's name: wrong hash.
+    assert_eq!(
+        envelope::open(
+            Kind::Asset,
+            &other.record.name,
+            &original,
+            &expect(Some(&other_ref))
+        ),
+        Err(OpenError::Unreadable(Stage::AssetHash))
+    );
+    // The other record under the original's name: wrong name for the reference.
+    assert_eq!(
+        envelope::open(
+            Kind::Asset,
+            s(asset_env, "name"),
+            &other.record.bytes,
+            &expect(Some(&other_ref))
+        ),
+        Err(OpenError::Unreadable(Stage::AssetName))
+    );
+    // The other record against the original reference: wrong hash.
+    assert_eq!(
+        envelope::open(
+            Kind::Asset,
+            s(asset_env, "name"),
+            &other.record.bytes,
+            &expect(Some(&r))
+        ),
+        Err(OpenError::Unreadable(Stage::AssetHash))
+    );
+    // Each opens only with its own reference.
+    assert!(
+        envelope::open(
+            Kind::Asset,
+            &other.record.name,
+            &other.record.bytes,
+            &expect(Some(&other_ref))
+        )
+        .is_ok()
+    );
+}

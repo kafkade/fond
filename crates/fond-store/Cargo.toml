@@ -18,6 +18,7 @@ sqlcipher = ["rusqlite/bundled-sqlcipher"]
 
 [dependencies]
 fond-domain.workspace = true
+fond-sync.workspace = true
 thiserror.workspace = true
 uuid.workspace = true
 chrono.workspace = true

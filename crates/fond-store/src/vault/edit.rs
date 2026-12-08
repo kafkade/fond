@@ -587,7 +587,10 @@ impl Vault {
     /// Clear the bytes (and thumbnails) of images whose photos were all
     /// removed more than [`PHOTO_RETENTION_DAYS`] ago, that no live photo uses,
     /// and that no unpublished change still references (the outbox must upload
-    /// an asset before its batch, ADR-025 §9). Metadata and tombstones stay.
+    /// an asset before its batch, ADR-025 §9): no op of a local transaction not
+    /// yet in iCloud, no asset sealed but not uploaded, and no unsealed seed
+    /// batch. Before sync publishes anything, nothing is purged. Metadata and
+    /// tombstones stay.
     /// Local only: writes no ops. Clears at most a bounded number per call;
     /// returns how many.
     pub fn purge_removed_photo_bytes(&self) -> Result<u32, StoreError> {
@@ -604,7 +607,12 @@ impl Vault {
                  AND NOT EXISTS (SELECT 1 FROM photos p WHERE p.asset = b.asset AND \
                      (p.deleted = 0 OR p.deleted_at IS NULL OR p.deleted_at > ?1)) \
                  AND NOT EXISTS (SELECT 1 FROM ops o JOIN outbox x ON x.txn = o.txn \
-                     WHERE instr(CAST(o.draft AS TEXT), b.asset) > 0) \
+                     WHERE x.txn NOT IN (SELECT txn FROM sync_published) \
+                     AND instr(CAST(o.draft AS TEXT), b.asset) > 0) \
+                 AND NOT EXISTS (SELECT 1 FROM sync_assets s WHERE s.asset = b.asset \
+                     AND s.uploaded = 0) \
+                 AND NOT EXISTS (SELECT 1 FROM sync_batches sb WHERE sb.record IS NULL \
+                     AND sb.drafts IS NOT NULL AND instr(CAST(sb.drafts AS TEXT), b.asset) > 0) \
                  LIMIT ?2",
             )?
             .query_map(params![cutoff, PURGE_BATCH as i64], |r| r.get(0))?
