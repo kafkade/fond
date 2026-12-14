@@ -641,4 +641,92 @@ mod encrypted {
         assert!(vault.delete_recipe(id.clone()).unwrap());
         assert!(vault.recipe_journal(id).unwrap().is_none());
     }
+
+    /// #189 (FR-017, SC-008): relock while pantry writes are in flight. Every
+    /// add that returned `Ok` is in the reopened vault and nothing else is: no
+    /// partial change survives, and the rest fail with `Closed` or
+    /// `Cancelled`.
+    #[test]
+    fn relock_during_pantry_writes_keeps_exactly_the_finished_changes() {
+        let dir = TempDir::new().unwrap();
+        let data_dir = dir.path().to_string_lossy().into_owned();
+        let vault = FondVault::open(data_dir.clone(), vec![7; 32]).unwrap();
+        let writer = {
+            let vault = Arc::clone(&vault);
+            thread::spawn(move || {
+                let mut done = Vec::new();
+                for i in 0..2000 {
+                    match vault.pantry_add(format!("item {i}")) {
+                        Ok(added) => done.push(added.id),
+                        Err(FondError::Closed | FondError::Cancelled) => break,
+                        Err(other) => panic!("unexpected error: {other}"),
+                    }
+                }
+                done
+            })
+        };
+        thread::sleep(Duration::from_millis(20));
+        vault.close();
+        let done = writer.join().unwrap();
+        assert!(matches!(vault.pantry_items(true), Err(FondError::Closed)));
+
+        let reopened = FondVault::open(data_dir, vec![7; 32]).unwrap();
+        let mut stored: Vec<String> = reopened
+            .pantry_items(true)
+            .unwrap()
+            .into_iter()
+            .map(|i| i.id)
+            .collect();
+        let mut done = done;
+        stored.sort();
+        done.sort();
+        assert_eq!(stored, done);
+    }
+
+    /// #189 (SC-008): coverage requests racing a relock end in a result or
+    /// `Closed`/`Cancelled`, never a crash.
+    #[test]
+    fn relock_during_coverage_ends_cleanly() {
+        let dir = TempDir::new().unwrap();
+        let vault =
+            FondVault::open(dir.path().to_string_lossy().into_owned(), vec![7; 32]).unwrap();
+        let recipe = vault
+            .create_recipe("Whisk @eggs{3} with @milk{} and @salt{}.\n".into(), None)
+            .unwrap();
+        for name in ["eggs", "milk"] {
+            vault.pantry_add(name.into()).unwrap();
+        }
+        let reader = {
+            let vault = Arc::clone(&vault);
+            thread::spawn(move || {
+                loop {
+                    match vault.pantry_coverage(recipe.clone(), None) {
+                        Ok(_) => {}
+                        Err(FondError::Closed | FondError::Cancelled) => return,
+                        Err(other) => panic!("unexpected error: {other}"),
+                    }
+                }
+            })
+        };
+        thread::sleep(Duration::from_millis(20));
+        vault.close();
+        reader.join().unwrap();
+    }
+
+    /// #189 (FR-017): vault migrations run inside `Vault::open_keyed`, which
+    /// `FondVault::open` calls through `DbHandle::open` before it returns a
+    /// handle, so no pantry call can run while a migration is in progress. A
+    /// vault created by this open (every migration applied) takes a pantry
+    /// change as its first call, and a reopen (migrations checked again)
+    /// keeps it.
+    #[test]
+    fn pantry_calls_start_only_after_open_has_migrated_the_vault() {
+        let dir = TempDir::new().unwrap();
+        let data_dir = dir.path().to_string_lossy().into_owned();
+        let vault = FondVault::open(data_dir.clone(), vec![7; 32]).unwrap();
+        let id = vault.pantry_add("Eggs".into()).unwrap().id;
+        vault.close();
+        let reopened = FondVault::open(data_dir, vec![7; 32]).unwrap();
+        assert_eq!(reopened.pantry_items(false).unwrap()[0].id, id);
+    }
 }

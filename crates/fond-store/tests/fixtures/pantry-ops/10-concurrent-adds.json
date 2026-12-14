@@ -1,0 +1,81 @@
+{
+  "batches": [
+    {
+      "frontier": {},
+      "ops": [
+        {
+          "eid": "f15bf0a7-d63b-8ac0-820f-eae226dbcedd",
+          "entity": "pantry_item",
+          "hlc": {
+            "c": 0,
+            "w": 1764633600001
+          },
+          "id": "0190a000-0000-7000-8000-000000000001",
+          "op": "put",
+          "schema": 1,
+          "scope": "household",
+          "set": {
+            "deleted": false,
+            "name": "Eggs",
+            "present": true
+          }
+        }
+      ],
+      "seq": 1,
+      "stream": "0190a000-0000-7000-8000-00000000000a"
+    },
+    {
+      "frontier": {},
+      "ops": [
+        {
+          "eid": "f15bf0a7-d63b-8ac0-820f-eae226dbcedd",
+          "entity": "pantry_item",
+          "hlc": {
+            "c": 0,
+            "w": 1764633600002
+          },
+          "id": "0190b000-0000-7000-8000-000000000001",
+          "op": "put",
+          "schema": 1,
+          "scope": "household",
+          "set": {
+            "deleted": false,
+            "name": "eggs",
+            "present": true
+          }
+        }
+      ],
+      "seq": 1,
+      "stream": "0190b000-0000-7000-8000-00000000000b"
+    }
+  ],
+  "description": "Two devices add the same name offline: one item; the higher HLC wins every field and the other device's writes are conflict rows.",
+  "expect": {
+    "f15bf0a7-d63b-8ac0-820f-eae226dbcedd": {
+      "conflicts": [
+        {
+          "field": "deleted",
+          "op": "0190a000-0000-7000-8000-000000000001"
+        },
+        {
+          "field": "name",
+          "op": "0190a000-0000-7000-8000-000000000001"
+        },
+        {
+          "field": "present",
+          "op": "0190a000-0000-7000-8000-000000000001"
+        }
+      ],
+      "fields": {
+        "deleted": false,
+        "expiry": null,
+        "name": "eggs",
+        "par": null,
+        "present": true,
+        "qty": null,
+        "unit": null
+      }
+    }
+  },
+  "name": "10-concurrent-adds"
+}

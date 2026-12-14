@@ -177,6 +177,23 @@ final class DesignSnapshotTests: XCTestCase {
                         AnyView(screen(NavigationStack { RecentlyDeletedView(inSheet: true) }.tint(FondTheme.olive))),
                         .light, .large)
 
+        // The pantry (#189): Out first, then In Stock; the item editor; and
+        // the split at regular width.
+        let eggs = try await DesignFixture.populatePantry(vault, library: library)
+        func pantryList() -> AnyView {
+            AnyView(screen(NavigationStack { PantryList(pantry: library.pantry) }.tint(FondTheme.olive)))
+        }
+        try await shoot("\(device)-pantry-light", pantryList(), .light, .large)
+        try await shoot("\(device)-pantry-dark", pantryList(), .dark, .large)
+        try await shoot("\(device)-pantry-ax", pantryList(), .light, .accessibility2)
+        try await shoot("\(device)-pantry-item-light",
+                        AnyView(screen(NavigationStack { PantryItemEditor(pantry: library.pantry, id: eggs) }
+                            .tint(FondTheme.olive))), .light, .large)
+        if device == "ipad" {
+            try await shoot("ipad-pantry-split-light",
+                            AnyView(screen(LibraryView(showingPantry: true, pantrySelection: eggs))), .light, .large)
+        }
+
         // Notes, rating, and cooks (#183): the header stars, the section after
         // the method, its sheets, and library rows with rating and last cook.
         _ = try vault.setRating(recipe: adobo, score: 4)

@@ -63,6 +63,8 @@ final class LibraryModel: ObservableObject {
     private(set) lazy var folderImport = FolderImportModel(library: self)
     /// The unencrypted library an earlier fond left in the app (#185).
     private(set) lazy var olderCopy = OlderCopyModel(library: self)
+    /// The household pantry (#189); reset on every relock.
+    private(set) lazy var pantry = PantryModel(library: self)
 
     init(samplesURL: URL? = Bundle.main.url(forResource: "recipes", withExtension: nil)) {
         self.samplesURL = samplesURL
@@ -80,6 +82,7 @@ final class LibraryModel: ObservableObject {
         reloadAll()
         purgeRemovedPhotos()
         olderCopy.refresh()
+        pantry.reload()
     }
 
     /// End the session (relock): invalidate it first so nothing late is
@@ -89,6 +92,7 @@ final class LibraryModel: ObservableObject {
         session = nil
         folderImport.lockDown()
         olderCopy.lockDown()
+        pantry.lockDown()
         searchTask?.cancel()
         searchTask = nil
         tasks.values.forEach { $0.cancel() }

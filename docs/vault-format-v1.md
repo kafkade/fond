@@ -168,6 +168,24 @@ rows stay deleted.
   Edits change `finished` and `notes` (set or unset).
 - Library rows carry the owner's live rating and latest `finished` time, read with indexed subqueries (N-09).
 
+## Pantry
+
+The pantry (#189, R-11) uses the household `pantry_item` entity of ADR-025 §6.3 unchanged; this adds no table,
+field, or version. Its writes go through typed actions in `vault/pantry.rs`, each one change (one batch, every op it
+needs), with rows read inside that transaction:
+
+- **Add** creates `name, present:true, deleted:false`; a live name already in stock writes nothing, one out of
+  stock gets `present:true`; a deleted name is revived in one put (`deleted:false, name, present:true`, and an
+  `unset` of every detail it had).
+- **Edit** sets or unsets `qty`, `unit`, `par` (text as typed; empty text unsets) and `expiry` (a real date); `name`
+  may change only case or surrounding space. **Stock** writes `present`; **delete** and **restore** write `deleted`.
+- **Rename** to another name tombstones the old item and creates, or revives, the new one with the old stock state
+  and details (unsetting the target's other details) in one batch; a live target refuses it and nothing is written.
+- **Post-cook update** (D2-A) re-reads every reviewed item, writes nothing if any changed (`Stale`), and otherwise
+  writes `present:false` and the reviewed `qty` change for each, in one batch.
+
+Op shapes match the fixtures in `crates/fond-store/tests/fixtures/pantry-ops/`.
+
 ## Op log and outbox
 
 Every mutation runs in **one** SQLite transaction that writes the entity state, the op drafts, one `outbox` row, the
