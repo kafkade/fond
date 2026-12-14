@@ -16,6 +16,49 @@ env:
     -p fond-sync -p fond-timeline -p fond-ffi
 
 jobs:
+  # Classifies a pull request as documentation-only when every changed file is
+  # on a path no build or test reads (root Markdown, docs/, Spec Kit's specs/,
+  # .specify/ and .claude/, the PR template, issue forms, and the Markdown lint
+  # config). Those PRs skip the Rust, Apple, and devtool jobs; `CI` accepts the
+  # skip only then. Pushes to main always run everything. The required context
+  # is still `CI`, so kafkade/github-infra needs no update.
+  changes:
+    name: Classify changes
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.classify.outputs.code }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - id: classify
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [[ "$EVENT" != "pull_request" ]]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # The checkout is the PR's merge commit; its first parent is the base.
+          changed="$(git diff --name-only HEAD^1 HEAD)"
+          code=false
+          [[ -z "$changed" ]] && code=true
+          while IFS= read -r f; do
+            [[ -z "$f" ]] && continue
+            case "$f" in
+              specs/* | .specify/* | .claude/* | docs/* \
+                | .github/ISSUE_TEMPLATE/* | .github/pull_request_template.md \
+                | .github/.markdownlint.json | .markdownlint-cli2.jsonc)
+                continue ;;
+              */*) ;;
+              *.md) continue ;;
+            esac
+            echo "Not documentation-only: $f"
+            code=true
+            break
+          done <<< "$changed"
+          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+
   validate:
     name: Validate
     runs-on: ubuntu-latest
@@ -34,6 +77,8 @@ jobs:
   # kafkade/github-infra → repos/fond/main.tf (required_status_checks).
   rust:
     name: Rust (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
@@ -63,6 +108,8 @@ jobs:
   # merge (ADR-024 D-15, release-alpha.md OD-1).
   devtool:
     name: CLI and dormant crates (non-gating)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -82,11 +129,14 @@ jobs:
   # the iOS Simulator, an iOS device build, and that the app binaries run
   # SQLCipher (commoncrypto) with no system libsqlite3. iOS builds unsigned;
   # macOS is ad-hoc signed with the sandbox-only entitlements, because the
-  # Keychain group needs a provisioning profile (#218). Runs on every PR. Gated
+  # Keychain group needs a provisioning profile (#218). Runs on every PR that
+  # isn't documentation-only (see `changes`). Gated
   # through `CI` below; the required context name is unchanged, so
   # kafkade/github-infra needs no update.
   apple:
     name: Apple app (iOS + macOS, SQLCipher)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: macos-26
     timeout-minutes: 60
     steps:
@@ -159,12 +209,20 @@ jobs:
     name: CI
     runs-on: ubuntu-latest
     if: always()
-    needs: [validate, rust, apple]
+    needs: [changes, validate, rust, apple]
     steps:
       - name: Check results
+        env:
+          CODE: ${{ needs.changes.outputs.code }}
+          CHANGES: ${{ needs.changes.result }}
+          VALIDATE: ${{ needs.validate.result }}
+          RUST: ${{ needs.rust.result }}
+          APPLE: ${{ needs.apple.result }}
         run: |
-          if [[ "${{ needs.validate.result }}" != "success" || "${{ needs.rust.result }}" != "success" || "${{ needs.apple.result }}" != "success" ]]; then
-            echo "One or more jobs failed"
+          # Rust and Apple may be skipped only for a documentation-only PR.
+          ok() { [[ "$1" == "success" || ( "$1" == "skipped" && "$CODE" == "false" ) ]]; }
+          if [[ "$CHANGES" != "success" || "$VALIDATE" != "success" ]] || ! ok "$RUST" || ! ok "$APPLE"; then
+            echo "One or more jobs failed (changes=$CHANGES validate=$VALIDATE rust=$RUST apple=$APPLE code=$CODE)"
             exit 1
           fi
           echo "All checks passed"
