@@ -11,9 +11,57 @@ import XCTest
 /// cold (first-call) timings are printed. The owner-device measurement with the
 /// full fixture (including 20,000 activity records, which browse never queries)
 /// is #199 / #218.
+///
+/// The budget is 100 ms. On hosted CI (`FOND_PERF_NORMALIZE` set, passed as
+/// `TEST_RUNNER_FOND_PERF_NORMALIZE`) it is scaled by how much slower the
+/// runner is than the reference Mac, measured in the same run with
+/// `referenceWorkload`, so the gate asks "would this be under 100 ms on the
+/// reference Mac?" instead of failing on a slow shared runner (#245). Locally
+/// and on devices the budget stays exactly 100 ms.
 final class LibraryPerformanceTests: XCTestCase {
     private static let recipes = 3_000
     private static let budget: Double = 100 // ms
+    /// Warm median of `referenceWorkload` on the reference Mac (Debug build,
+    /// the configuration the tests run in). Re-measure it when the reference
+    /// Mac or Xcode changes: run this test locally and read the printed
+    /// "reference workload" line.
+    private static let referenceMacMs: Double = 14.0 // Apple M4 Pro, Xcode 26, macOS 26; measured 2026-12-14
+
+    /// Swift-only work shaped like receiving list rows: 3,000 records of
+    /// strings and numbers, then sorted by title. It uses no fond code, so a
+    /// regression in fond can't hide in the calibration.
+    private static func referenceWorkload() -> Int {
+        var rows: [(id: String, title: String, meta: String, tags: [String], minutes: Int)] = []
+        rows.reserveCapacity(recipes)
+        for i in 0..<recipes {
+            rows.append((
+                id: UUID().uuidString,
+                title: "Recipe \((i * 7_919) % recipes) with chicken and lemon",
+                meta: "\(10 + i % 120) min · Traditional Recipe",
+                tags: ["dinner \(i % 7)", "quick \(i % 5)"],
+                minutes: 10 + i % 120))
+        }
+        rows.sort { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        return rows.count
+    }
+
+    /// The budget for this run: 100 ms, or on hosted CI 100 ms times how much
+    /// slower this runner is than the reference Mac (never less than 100 ms).
+    private static func runBudget() -> Double {
+        var samples: [Double] = []
+        for _ in 0..<6 {
+            let start = DispatchTime.now().uptimeNanoseconds
+            XCTAssertEqual(referenceWorkload(), recipes)
+            samples.append(Double(DispatchTime.now().uptimeNanoseconds - start) / 1_000_000)
+        }
+        samples.removeFirst()
+        let median = samples.sorted()[samples.count / 2]
+        let normalize = ProcessInfo.processInfo.environment["FOND_PERF_NORMALIZE"] != nil
+        let scale = normalize ? max(1, median / referenceMacMs) : 1
+        print(String(format: "N-09 reference workload: warm median %.1f ms (reference Mac %.1f ms); budget %.0f ms%@",
+                     median, referenceMacMs, budget * scale, normalize ? " (scaled for this runner)" : ""))
+        return budget * scale
+    }
 
     func testBrowseStaysUnderBudgetWith3000Recipes() throws {
         let directory = FileManager.default.temporaryDirectory
@@ -67,6 +115,7 @@ final class LibraryPerformanceTests: XCTestCase {
             _ = try vault.addNote(recipe: ids[i * 3], body: "Note \(i): less salt, more lemon.")
         }
 
+        let budget = Self.runBudget()
         func time(_ label: String, _ body: () throws -> Void) rethrows {
             var samples: [Double] = []
             for _ in 0..<6 {
@@ -77,7 +126,7 @@ final class LibraryPerformanceTests: XCTestCase {
             let cold = samples.removeFirst()
             let median = samples.sorted()[samples.count / 2]
             print(String(format: "N-09 %@: cold %.1f ms, warm median %.1f ms", label, cold, median))
-            XCTAssertLessThan(median, Self.budget, "\(label) warm median \(median) ms")
+            XCTAssertLessThan(median, budget, "\(label) warm median \(median) ms")
         }
 
         try time("list all") { XCTAssertEqual(try vault.listRecipes(tag: nil).count, Self.recipes) }
