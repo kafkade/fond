@@ -338,8 +338,13 @@ or linked and the app never uses the system `libsqlite3`. Consumers link the
 **Performance (N-09).** `LibraryPerformanceTests` seeds a keyed vault with 3,000 recipes and
 3,000 photos through the FFI and checks that list, tag list, tag filter, search, recipe detail,
 scaling with rules, and a cover decode each stay under 100 ms (warm median; cold timings are
-printed). On an M-series Mac every call measures under 25 ms. Measuring on the owner's devices
-with the full fixture is #199 / #218.
+printed). On an M4 Pro Mac "list all" measures about 36 ms and every other call under 20 ms.
+Hosted CI runners vary a lot in speed (#245), so CI sets `TEST_RUNNER_FOND_PERF_NORMALIZE=1`:
+the test times a Swift-only reference workload in the same run and scales the budget by how
+much slower the runner is than the reference Mac (`referenceMacMs`, never below 100 ms).
+Locally and on devices the budget stays exactly 100 ms; re-measure `referenceMacMs` from the
+printed "reference workload" line when the reference Mac or Xcode changes. Measuring on the
+owner's devices with the full fixture is #199 / #218.
 
 **Design snapshots.** Development only; both are skipped unless asked for and never touch the
 owner's vault or the Keychain. The capture library is the samples plus a description on Adobo
