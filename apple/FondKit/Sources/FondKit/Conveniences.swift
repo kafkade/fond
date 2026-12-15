@@ -61,6 +61,7 @@ public extension StepDurationDto {
 // Vault browse records.
 extension VaultRecipeSummaryDto: Identifiable {}
 extension VaultPhotoDto: Identifiable {}
+extension PantryItemDto: Identifiable {}
 
 extension VaultTagDto: Identifiable {
     public var id: String { name }

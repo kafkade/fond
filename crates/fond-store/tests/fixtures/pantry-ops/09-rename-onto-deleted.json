@@ -1,0 +1,214 @@
+{
+  "batches": [
+    {
+      "frontier": {},
+      "ops": [
+        {
+          "eid": "61875370-dc1a-8588-bf72-c775af446eef",
+          "entity": "pantry_item",
+          "hlc": {
+            "c": 0,
+            "w": 1764633600001
+          },
+          "id": "0190a000-0000-7000-8000-000000000001",
+          "op": "put",
+          "schema": 1,
+          "scope": "household",
+          "set": {
+            "deleted": false,
+            "name": "Milk",
+            "present": true
+          }
+        }
+      ],
+      "seq": 1,
+      "stream": "0190a000-0000-7000-8000-00000000000a"
+    },
+    {
+      "frontier": {},
+      "ops": [
+        {
+          "eid": "61875370-dc1a-8588-bf72-c775af446eef",
+          "entity": "pantry_item",
+          "hlc": {
+            "c": 0,
+            "w": 1764633600002
+          },
+          "id": "0190a000-0000-7000-8000-000000000002",
+          "op": "put",
+          "schema": 1,
+          "scope": "household",
+          "set": {
+            "par": "2",
+            "qty": "1"
+          }
+        }
+      ],
+      "seq": 2,
+      "stream": "0190a000-0000-7000-8000-00000000000a"
+    },
+    {
+      "frontier": {},
+      "ops": [
+        {
+          "eid": "61875370-dc1a-8588-bf72-c775af446eef",
+          "entity": "pantry_item",
+          "hlc": {
+            "c": 0,
+            "w": 1764633600003
+          },
+          "id": "0190a000-0000-7000-8000-000000000003",
+          "op": "put",
+          "schema": 1,
+          "scope": "household",
+          "set": {
+            "deleted": true
+          }
+        }
+      ],
+      "seq": 3,
+      "stream": "0190a000-0000-7000-8000-00000000000a"
+    },
+    {
+      "frontier": {},
+      "ops": [
+        {
+          "eid": "5c05b1a2-e894-80ac-bc47-7bf427029821",
+          "entity": "pantry_item",
+          "hlc": {
+            "c": 0,
+            "w": 1764633600004
+          },
+          "id": "0190a000-0000-7000-8000-000000000004",
+          "op": "put",
+          "schema": 1,
+          "scope": "household",
+          "set": {
+            "deleted": false,
+            "name": "Oat milk",
+            "present": true
+          }
+        }
+      ],
+      "seq": 4,
+      "stream": "0190a000-0000-7000-8000-00000000000a"
+    },
+    {
+      "frontier": {},
+      "ops": [
+        {
+          "eid": "5c05b1a2-e894-80ac-bc47-7bf427029821",
+          "entity": "pantry_item",
+          "hlc": {
+            "c": 0,
+            "w": 1764633600005
+          },
+          "id": "0190a000-0000-7000-8000-000000000005",
+          "op": "put",
+          "schema": 1,
+          "scope": "household",
+          "set": {
+            "qty": "3",
+            "unit": "pcs"
+          }
+        }
+      ],
+      "seq": 5,
+      "stream": "0190a000-0000-7000-8000-00000000000a"
+    },
+    {
+      "frontier": {},
+      "ops": [
+        {
+          "eid": "5c05b1a2-e894-80ac-bc47-7bf427029821",
+          "entity": "pantry_item",
+          "hlc": {
+            "c": 0,
+            "w": 1764633600006
+          },
+          "id": "0190a000-0000-7000-8000-000000000006",
+          "op": "put",
+          "schema": 1,
+          "scope": "household",
+          "set": {
+            "present": false
+          }
+        }
+      ],
+      "seq": 6,
+      "stream": "0190a000-0000-7000-8000-00000000000a"
+    },
+    {
+      "frontier": {},
+      "ops": [
+        {
+          "eid": "5c05b1a2-e894-80ac-bc47-7bf427029821",
+          "entity": "pantry_item",
+          "hlc": {
+            "c": 0,
+            "w": 1764633600007
+          },
+          "id": "0190a000-0000-7000-8000-000000000007",
+          "op": "put",
+          "schema": 1,
+          "scope": "household",
+          "set": {
+            "deleted": true
+          }
+        },
+        {
+          "eid": "61875370-dc1a-8588-bf72-c775af446eef",
+          "entity": "pantry_item",
+          "hlc": {
+            "c": 1,
+            "w": 1764633600007
+          },
+          "id": "0190a000-0000-7000-8000-000000000008",
+          "op": "put",
+          "schema": 1,
+          "scope": "household",
+          "set": {
+            "deleted": false,
+            "name": "milk",
+            "present": false,
+            "qty": "3",
+            "unit": "pcs"
+          },
+          "unset": [
+            "par"
+          ]
+        }
+      ],
+      "seq": 7,
+      "stream": "0190a000-0000-7000-8000-00000000000a"
+    }
+  ],
+  "description": "Renaming onto a deleted name revives it with the moved stock state and details and clears its own extras; the source is tombstoned.",
+  "expect": {
+    "5c05b1a2-e894-80ac-bc47-7bf427029821": {
+      "conflicts": [],
+      "fields": {
+        "deleted": true,
+        "expiry": null,
+        "name": "Oat milk",
+        "par": null,
+        "present": false,
+        "qty": "3",
+        "unit": "pcs"
+      }
+    },
+    "61875370-dc1a-8588-bf72-c775af446eef": {
+      "conflicts": [],
+      "fields": {
+        "deleted": false,
+        "expiry": null,
+        "name": "milk",
+        "par": null,
+        "present": false,
+        "qty": "3",
+        "unit": "pcs"
+      }
+    }
+  },
+  "name": "09-rename-onto-deleted"
+}

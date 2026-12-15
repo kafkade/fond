@@ -6,6 +6,7 @@
 //! downstream crates.
 
 pub mod ingredient_class;
+pub mod pantry;
 pub mod quantity;
 pub mod scale;
 pub mod substitution;
