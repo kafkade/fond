@@ -1,0 +1,118 @@
+{
+  "batches": [
+    {
+      "frontier": {},
+      "ops": [
+        {
+          "eid": "f15bf0a7-d63b-8ac0-820f-eae226dbcedd",
+          "entity": "pantry_item",
+          "hlc": {
+            "c": 0,
+            "w": 1764633600001
+          },
+          "id": "0190a000-0000-7000-8000-000000000001",
+          "op": "put",
+          "schema": 1,
+          "scope": "household",
+          "set": {
+            "deleted": false,
+            "name": "Eggs",
+            "present": true
+          }
+        }
+      ],
+      "seq": 1,
+      "stream": "0190a000-0000-7000-8000-00000000000a"
+    },
+    {
+      "frontier": {},
+      "ops": [
+        {
+          "eid": "f15bf0a7-d63b-8ac0-820f-eae226dbcedd",
+          "entity": "pantry_item",
+          "hlc": {
+            "c": 0,
+            "w": 1764633600002
+          },
+          "id": "0190a000-0000-7000-8000-000000000002",
+          "op": "put",
+          "schema": 1,
+          "scope": "household",
+          "set": {
+            "qty": "6"
+          }
+        }
+      ],
+      "seq": 2,
+      "stream": "0190a000-0000-7000-8000-00000000000a"
+    },
+    {
+      "frontier": {},
+      "ops": [
+        {
+          "eid": "f15bf0a7-d63b-8ac0-820f-eae226dbcedd",
+          "entity": "pantry_item",
+          "hlc": {
+            "c": 0,
+            "w": 1764633600003
+          },
+          "id": "0190a000-0000-7000-8000-000000000003",
+          "op": "put",
+          "schema": 1,
+          "scope": "household",
+          "set": {
+            "deleted": true
+          }
+        },
+        {
+          "eid": "705ecb30-46db-8d4c-8bdf-8f0ea74eb4bf",
+          "entity": "pantry_item",
+          "hlc": {
+            "c": 1,
+            "w": 1764633600003
+          },
+          "id": "0190a000-0000-7000-8000-000000000004",
+          "op": "put",
+          "schema": 1,
+          "scope": "household",
+          "set": {
+            "deleted": false,
+            "name": "Free-range eggs",
+            "present": true,
+            "qty": "6"
+          }
+        }
+      ],
+      "seq": 3,
+      "stream": "0190a000-0000-7000-8000-00000000000a"
+    }
+  ],
+  "description": "A rename tombstones the old item and creates the new name with its stock state and details, in one batch.",
+  "expect": {
+    "705ecb30-46db-8d4c-8bdf-8f0ea74eb4bf": {
+      "conflicts": [],
+      "fields": {
+        "deleted": false,
+        "expiry": null,
+        "name": "Free-range eggs",
+        "par": null,
+        "present": true,
+        "qty": "6",
+        "unit": null
+      }
+    },
+    "f15bf0a7-d63b-8ac0-820f-eae226dbcedd": {
+      "conflicts": [],
+      "fields": {
+        "deleted": true,
+        "expiry": null,
+        "name": "Eggs",
+        "par": null,
+        "present": true,
+        "qty": "6",
+        "unit": null
+      }
+    }
+  },
+  "name": "08-rename"
+}

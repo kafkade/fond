@@ -60,6 +60,22 @@ body:
         - "Phase 7: Sync & Multi-Device"
         - "Phase 8: Moonshots"
         - "Not sure"
+  - type: checkboxes
+    id: spec-triggers
+    attributes:
+      label: Needs a spec?
+      description: >-
+        Tick any that apply; leave all clear if unsure. Any tick means the change
+        needs a Spec Kit feature in specs/ before implementation (see
+        "Spec-Driven Workflow" in AGENTS.md).
+      options:
+        - label: Changes persisted data, vault migrations, or the vault, snapshot, or export format
+        - label: Touches encryption, keys, backup, restore, or recovery
+        - label: Changes sync ops, envelopes, enrollment, or merge
+        - label: Adds or changes the UniFFI surface between Swift and Rust, or the Swift code that wraps it
+        - label: Adds a user journey
+        - label: Spans several pull requests
+        - label: Has an open decision with real trade-offs
   - type: textarea
     id: context
     attributes:

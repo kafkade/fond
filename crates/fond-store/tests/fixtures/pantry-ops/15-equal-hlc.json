@@ -1,0 +1,81 @@
+{
+  "batches": [
+    {
+      "frontier": {},
+      "ops": [
+        {
+          "eid": "f15bf0a7-d63b-8ac0-820f-eae226dbcedd",
+          "entity": "pantry_item",
+          "hlc": {
+            "c": 0,
+            "w": 1764633600001
+          },
+          "id": "0190f000-0000-7000-8000-0000000000a1",
+          "op": "put",
+          "schema": 1,
+          "scope": "household",
+          "set": {
+            "deleted": false,
+            "name": "Eggs",
+            "present": true
+          }
+        }
+      ],
+      "seq": 1,
+      "stream": "0190a000-0000-7000-8000-00000000000a"
+    },
+    {
+      "frontier": {},
+      "ops": [
+        {
+          "eid": "f15bf0a7-d63b-8ac0-820f-eae226dbcedd",
+          "entity": "pantry_item",
+          "hlc": {
+            "c": 0,
+            "w": 1764633600001
+          },
+          "id": "0190b000-0000-7000-8000-0000000000b1",
+          "op": "put",
+          "schema": 1,
+          "scope": "household",
+          "set": {
+            "deleted": false,
+            "name": "EGGS",
+            "present": true
+          }
+        }
+      ],
+      "seq": 1,
+      "stream": "0190b000-0000-7000-8000-00000000000b"
+    }
+  ],
+  "description": "Two devices write equal HLCs: the higher op id (as text) wins (ADR-025 \u00a76.6, PD-1); here A wins although its stream ID is lower.",
+  "expect": {
+    "f15bf0a7-d63b-8ac0-820f-eae226dbcedd": {
+      "conflicts": [
+        {
+          "field": "deleted",
+          "op": "0190b000-0000-7000-8000-0000000000b1"
+        },
+        {
+          "field": "name",
+          "op": "0190b000-0000-7000-8000-0000000000b1"
+        },
+        {
+          "field": "present",
+          "op": "0190b000-0000-7000-8000-0000000000b1"
+        }
+      ],
+      "fields": {
+        "deleted": false,
+        "expiry": null,
+        "name": "Eggs",
+        "par": null,
+        "present": true,
+        "qty": null,
+        "unit": null
+      }
+    }
+  },
+  "name": "15-equal-hlc"
+}

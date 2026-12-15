@@ -84,7 +84,7 @@ pub fn parse_cook_with_step_ingredients(
                 quantity,
                 unit,
                 note: ing.note.clone(),
-                optional: false,
+                optional: ing.modifiers().contains(cooklang::Modifiers::OPT),
             }
         })
         .collect();

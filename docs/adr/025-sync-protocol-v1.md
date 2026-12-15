@@ -422,6 +422,10 @@ persisted `w` backwards.
 
 #### 6.6 Merge rules
 
+**HLC order.** Ops are ordered by `(w, c)`, and ops with equal `(w, c)` by op `id` compared as lowercase
+hyphenated text; later in this order is "higher". Two devices can write equal `(w, c)` concurrently, so every
+rule below that picks the highest HLC order uses this total order.
+
 **Fields (every entity except recipe text).** For each `(eid, field)`, consider every write (a `set` or an
 `unset` of that field). The **maximal** writes are those not happened-before another write to the same field.
 The value is the maximal write with the highest HLC order; every other maximal write is a **conflict row**

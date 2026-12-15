@@ -14,7 +14,7 @@ import AppKit
 /// scheme's UI tests use it to grab real on-screen Mac windows.
 struct DesignCapture {
     enum Scene: String {
-        case split, empty, scaled, rule, importPreview, importResult, editor, deleted, versions
+        case split, empty, scaled, rule, importPreview, importResult, editor, deleted, versions, pantry
     }
 
     let scene: Scene
@@ -168,6 +168,35 @@ enum DesignFixture {
         return data as Data
     }
 
+    /// A kitchen's pantry (#189): eleven in stock, three out, two deleted.
+    /// Returns the Eggs item's ID.
+    static func populatePantry(_ vault: FondVault, library: LibraryModel) async throws -> String {
+        let items: [(String, Bool, String?, String?, String?, String?)] = [
+            ("Bay leaves", true, nil, nil, nil, nil), ("Black peppercorns", true, "1", "jar", nil, nil),
+            ("Butter", true, "250", "g", nil, "2026-12-20"), ("Chicken thighs", false, nil, nil, "1 kg", nil),
+            ("Eggs", true, "6", nil, "12", "2026-12-22"), ("Flour", true, "2", "kg", nil, nil),
+            ("Garlic", true, "1", "head", nil, nil), ("Milk", false, nil, nil, "1 l", nil),
+            ("Olive oil", true, "1/2", "bottle", nil, nil), ("Rice", true, "1 1/2", "kg", nil, nil),
+            ("Salt", true, nil, nil, nil, nil), ("Soy sauce", true, "1/2", "bottle", nil, nil),
+            ("White vinegar", false, nil, nil, nil, nil), ("Yeast", true, "3", "packets", nil, "2027-03-02"),
+        ]
+        var eggs = ""
+        for (name, present, qty, unit, par, expiry) in items {
+            let id = try vault.pantryAdd(name: name).id
+            if name == "Eggs" { eggs = id }
+            let set: (String?) -> FieldEditDto = { $0.map { .set(text: $0) } ?? .keep }
+            _ = try vault.pantryEdit(id: id, edit: PantryEditDto(
+                name: nil, qty: set(qty), unit: set(unit), par: set(par), expiry: set(expiry)))
+            if !present { _ = try vault.pantrySetPresent(id: id, present: false) }
+        }
+        for name in ["Oat milk", "Saffron"] {
+            _ = try vault.pantryDelete(id: try vault.pantryAdd(name: name).id)
+        }
+        library.pantry.reload()
+        try await waitUntil { library.pantry.items.count == items.count }
+        return eggs
+    }
+
     static func waitUntil(_ condition: () -> Bool) async throws {
         let deadline = Date().addingTimeInterval(15)
         while !condition() {
@@ -187,13 +216,15 @@ struct DesignCaptureRoot: View {
     @State private var initialEditor: EditorRequest?
     @State private var initialCompare: String?
     @State private var initialShowingDeleted = false
+    @State private var initialPantry: String?
     @State private var failure: String?
 
     var body: some View {
         Group {
             if let controller {
                 LibraryView(selection: adobo, editor: initialEditor, compare: initialCompare,
-                            showingDeleted: initialShowingDeleted)
+                            showingDeleted: initialShowingDeleted,
+                            showingPantry: initialPantry != nil, pantrySelection: initialPantry)
                     .environment(\.scalePreview, capture.preview)
                     .environmentObject(library)
                     .environmentObject(session)
@@ -240,6 +271,9 @@ struct DesignCaptureRoot: View {
                 library.reloadAll()
                 await library.loadDeleted()
                 initialShowingDeleted = true
+            }
+            if capture.scene == .pantry {
+                initialPantry = try await DesignFixture.populatePantry(vault, library: library)
             }
             if capture.scene == .versions,
                let curry = library.recipes.first(where: { $0.slug == "thai-green-curry" })?.id,
