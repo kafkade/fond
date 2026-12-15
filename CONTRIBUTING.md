@@ -36,6 +36,16 @@ Be respectful, constructive, and inclusive. We're building a tool for home cooks
 4. Ensure all checks pass: `cargo fmt --all --check && cargo clippy -- -D warnings && cargo test`. Without `-p` or `--workspace`, these cover the workspace `default-members`: the active crates of the iPhone + Mac alpha, which the required `CI` check gates. The CLI and dormant crates are checked in a non-gating CI job (see below)
 5. Submit a pull request with a clear description
 
+Pull requests that change only documentation (root Markdown, `docs/`, `specs/`, `.specify/`, `.claude/`,
+the PR template, or issue forms) run only the Markdown lint; `CI` accepts the skipped Rust and Apple jobs.
+Any other change runs everything.
+
+### Specs
+
+Most changes need only an issue. Changes to persisted data or formats, encryption, backup and recovery,
+sync, the UniFFI surface, a new user journey, or work spanning several PRs go through a Spec Kit feature in
+`specs/NNN-short-name/` first. See "Spec-Driven Workflow" in [`AGENTS.md`](AGENTS.md).
+
 ### Security Vulnerabilities
 
 If you discover a security vulnerability, **do not open a public issue**. Instead, please use GitHub's private vulnerability reporting feature.

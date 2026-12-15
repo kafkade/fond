@@ -32,6 +32,8 @@ final class DesignCaptureUITests: XCTestCase {
         Shot(name: "mac-editor-dark", scene: "editor", dark: true, size: "1280x860", waitFor: "Edit Recipe"),
         Shot(name: "mac-deleted-light", scene: "deleted", dark: false, size: "1100x720", waitFor: "Recently Deleted"),
         Shot(name: "mac-versions-light", scene: "versions", dark: false, size: "1280x860", waitFor: "Compare Versions"),
+        Shot(name: "mac-pantry-light", scene: "pantry", dark: false, size: "1280x820", waitFor: "Par Level"),
+        Shot(name: "mac-pantry-dark", scene: "pantry", dark: true, size: "1280x820", waitFor: "Par Level"),
     ]
 
     @MainActor

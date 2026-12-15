@@ -79,17 +79,49 @@ Later additions (not yet scaffolded):
 - **Scope**: Check `docs/release-alpha.md` before adding features; dormant crates and surfaces (web, voice, Watch, sharing, self-hosted sync) are not extended.
 - **Cooklang round-trip**: Any `.cook` file parsed by fond must emit back to identical content. If extensions are needed, they go in metadata or the DB overlay.
 
+## Spec-Driven Workflow
+
+fond uses [Spec Kit](https://github.com/github/spec-kit) v1.5.0 with the kafkade preset (`presets/kafkade` in `kafkade/agentkit`). `.specify/memory/constitution.md` points back to this file; this file stays authoritative. The Claude integration's skills in `.claude/skills/` serve both Claude Code and Copilot CLI.
+
+Choose the lightest layer that is safe:
+
+1. **Release contract:** requirement IDs (R-xx / N-xx) and journeys (J1–J11) in `docs/release-alpha.md`. Scope changes need the maintainer's approval; IDs stay stable (add new IDs, never renumber).
+2. **Issue:** the default for one PR-sized change, with scope, requirement IDs, and acceptance criteria.
+3. **Spec Kit feature** in `specs/NNN-short-name/`, created with `/speckit-specify`, `/speckit-plan`, `/speckit-tasks`, and `/speckit-implement`. Required when a change touches persisted data or the vault migrations (`crates/fond-store/vault-migrations/`); the vault, snapshot, or export formats (`docs/vault-format-v1.md`, `docs/snapshot-format-v1.md`, `docs/export-format-v1.md`); encryption, keys, backup, restore, or recovery; sync ops, envelopes, enrollment, or merge (ADR-025 and `test-vectors/sync-v1/`); the `fond-ffi` UniFFI surface or the Swift code that wraps it; adds a user journey; spans several PRs; or has open decisions with real trade-offs.
+4. **ADR** in `docs/adr/NNN-short-name.md` (titled `ADR-NNN`, numbered after the highest existing one) for lasting trade-offs found while planning; `Proposed` until the maintainer accepts it. Spec numbers and ADR numbers are separate sequences.
+
+The feature and bug issue forms ask "Needs a spec?" with these triggers; any ticked box means the issue goes through layer 3. A `spec` label would need `kafkade/github-infra` (`repos/fond/main.tf`, `extra_labels`); don't create labels from the CLI.
+
+Run one Spec Kit command per maintainer request, then stop. The maintainer accepts the spec before planning and the plan before tasks, and separately authorizes implementation. Record an approval in an artifact's Approval table only when the maintainer states it. Optional `/speckit-clarify`, `/speckit-analyze`, and `/speckit-checklist` runs do not replace approval.
+
+Spec Kit's Git extension is not installed; do not install it (see Git Policy). `.specify/feature.json` is per-checkout state and stays ignored. Do not edit generated files under `.specify/` or `.claude/skills/` by hand; change the preset in agentkit and refresh it with `specify preset update kafkade --dev ~/dev/kafkade/agentkit/presets/kafkade`. Spec Kit's scripts need a Python with PyYAML: if `/speckit-specify` reports that PyYAML is required, set `SPECKIT_PYTHON_EXECUTABLE` as the preset README describes rather than installing packages into the system Python. CI's Markdown lint covers `specs/` and `.specify/`; the generated `.claude/skills/` are excluded in `.markdownlint-cli2.jsonc`. Changes only to documentation paths, including `specs/`, `.specify/`, and `.claude/`, skip the Rust and Apple jobs (see CI / Infrastructure Dependency).
+
+## Specs and releases
+
+A spec is not a release. Specs and issues add user-facing entries under `## [Unreleased]` in `CHANGELOG.md` as they merge; tooling and documentation-only changes need none. The maintainer cuts a release when a coherent set is ready (a `docs/release-alpha.md` stage, or a build worth installing through TestFlight). fond has no release procedure yet: `release.yml` is dormant in `.github/dormant-workflows/`, nothing is published from tags, and alpha builds reach the owner as development and TestFlight internal builds. Cut a release only when the maintainer asks; agents never bump versions, stamp the changelog, tag, or publish as part of other work. Choose the bump from what accumulated:
+
+- Before 1.0: features or incompatible changes bump the minor version; fixes-only releases bump the patch.
+- From 1.0: Semantic Versioning, with incompatible changes as major.
+
+Two version lines exist: `[workspace.package] version` in `Cargo.toml` and the `CHANGELOG.md` headings are at 1.0.0 from the earlier CLI releases, and the app's `MARKETING_VERSION` in `apple/FondApp/project.yml` is 0.5.0. The maintainer decides which one these rules apply to at the first app release; until then, change neither.
+
+Release notes name the specs they include and call out persisted format changes that older builds can't read. The persisted formats keep their own versions, independent of the app version: the vault format (`FORMAT_VERSION` in `crates/fond-store/src/vault/mod.rs` and the refinery migrations in `crates/fond-store/vault-migrations/`, `docs/vault-format-v1.md`), the snapshot format (`FONDSNP1`, `SNAPSHOT_VERSION`, `docs/snapshot-format-v1.md`), the open export format (manifest `fond-export` version 1, `docs/export-format-v1.md`), and the sync protocol and envelope (`PROTOCOL_VERSION`, `FSE1`, ADR-025).
+
 ## Git Policy
 
-**Never execute Git commands that modify history or submit code.** This includes `git commit`, `git push`, `git rebase`, `git merge`, `git reset`, `git cherry-pick`, `git revert`, and `git tag`. Read-only commands like `git status`, `git diff`, `git log`, and `git branch` are fine. The maintainer must always review and commit changes themselves.
+**Never execute Git commands that modify history or submit code.** This includes `git commit`, `git push`, `git rebase`, `git merge`, `git reset`, `git cherry-pick`, `git revert`, and `git tag`. Read-only commands like `git status`, `git diff`, `git log`, and `git branch` are fine. The maintainer must always review and commit changes themselves. Agents also don't create or switch branches, or create or change pull requests, issues, or milestones, unless the maintainer explicitly asks.
 
 ## CI / Infrastructure Dependency
 
 **Branch protection for this repo is managed via OpenTofu in `kafkade/github-infra` (`repos/fond/main.tf`).** The `required_status_checks` list must match the job names in `.github/workflows/validate.yml`. The current required check is `CI`; keep that context stable and aggregate new child jobs (such as the Apple build) into it. If you rename, add, or remove CI jobs that are used as merge gates, the corresponding IaC config must be updated or PRs will be permanently blocked. Always flag this when proposing workflow changes.
 
+A `changes` job classifies each pull request. When every changed file is documentation (root `*.md`, `docs/`, `specs/`, `.specify/`, `.claude/`, the PR template and issue forms, or the Markdown lint config), the Rust, Apple, and devtool jobs are skipped and `CI` accepts the skip; any other path, and every push to `main`, runs them all. Keep that list to paths no build or test reads.
+
 ## Reference Documents
 
 - Alpha scope (wins on scope): `docs/release-alpha.md`
+- Spec Kit constitution (adopts this file): `.specify/memory/constitution.md`; feature specs: `specs/NNN-short-name/`
+- Snapshot and open export formats: `docs/snapshot-format-v1.md`, `docs/export-format-v1.md`
 - Alpha product direction: `docs/adr/024-iphone-mac-first-product-direction.md`
 - Vault format (tables, op drafts, outbox, projection guard): `docs/vault-format-v1.md`
 - Sync protocol (byte-exact; changes must update `test-vectors/sync-v1/` and pass `cargo test -p fond-store --test sync_v1_vectors`): `docs/adr/025-sync-protocol-v1.md`

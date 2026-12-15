@@ -22,6 +22,7 @@ mod jcs;
 mod join;
 mod journal;
 mod ops;
+mod pantry;
 mod photo;
 mod projection;
 mod recipe;
@@ -51,6 +52,9 @@ pub use journal::{
     time_text_of,
 };
 pub use ops::{MAX_BATCH_BODY, OpRecord, OutboxEntry};
+pub use pantry::{
+    PantryAdd, PantryAddOutcome, PantryChange, PantryEdit, PantryRename, PantryRow, PantryUpdate,
+};
 pub use photo::{MAX_PHOTO_BYTES, MAX_THUMBNAIL_BYTES, PhotoInfo, StoredThumbnail, Thumbnail};
 pub use projection::{ProjectedRecipe, RebuildReport, TagCount};
 pub use recipe::{

@@ -2912,3 +2912,54 @@ fn walk(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
     }
     out
 }
+
+/// #189 (FR-011, SC-005): pantry items written through the typed API come back
+/// from a snapshot exactly, deleted ones included, and from an open export
+/// live ones only, with the same IDs and fields.
+#[test]
+fn pantry_items_round_trip_through_snapshots_and_open_exports() {
+    let v = vault();
+    let eggs = v.pantry_add("Eggs").unwrap().id;
+    let edit = PantryEdit {
+        qty: TextEdit::Set("6".into()),
+        unit: TextEdit::Set("pcs".into()),
+        par: TextEdit::Set("12".into()),
+        expiry: TextEdit::Set("2026-12-24".into()),
+        ..PantryEdit::default()
+    };
+    v.pantry_edit(eggs, &edit).unwrap();
+    let milk = v.pantry_add("Milk").unwrap().id;
+    v.pantry_set_present(milk, false).unwrap();
+    let salt = v.pantry_add("Salt").unwrap().id;
+    v.pantry_rename(salt, "Sea salt").unwrap();
+    let flour = v.pantry_add("Flour").unwrap().id;
+    v.pantry_delete(flour).unwrap();
+    let all = v.pantry_items(true).unwrap();
+    assert_eq!(all.iter().filter(|r| r.deleted).count(), 2);
+
+    let target = vault();
+    target
+        .restore_snapshot(&mut snapshot_of(&v).as_slice(), PASS, &|| false)
+        .unwrap();
+    assert_eq!(target.pantry_items(true).unwrap(), all);
+
+    let dir = tempfile::tempdir().unwrap();
+    let report = v.write_open_export(dir.path(), &|| false).unwrap();
+    let imported = vault();
+    imported
+        .import_open_export(&mut DirFiles(report.folder.clone()), &|| false)
+        .unwrap();
+    let without_time = |rows: Vec<PantryRow>| -> Vec<PantryRow> {
+        rows.into_iter()
+            .map(|r| PantryRow {
+                updated: String::new(),
+                ..r
+            })
+            .collect()
+    };
+    assert_eq!(
+        without_time(imported.pantry_items(true).unwrap()),
+        without_time(v.pantry_items(false).unwrap()),
+        "an open export carries live items only"
+    );
+}

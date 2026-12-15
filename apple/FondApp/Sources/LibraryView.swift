@@ -25,18 +25,23 @@ struct LibraryView: View {
     @State private var pendingCompare: CompareRequest?
     @State private var presentingDeleted = false
     @State private var showingDeleted = false
+    /// The content column shows the pantry (#189), with its own selection.
+    @State private var showingPantry = false
+    @State private var pantrySelection: String?
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
 
     init(
         selection: String? = nil, editor: EditorRequest? = nil, compare: String? = nil,
-        showingDeleted: Bool = false
+        showingDeleted: Bool = false, showingPantry: Bool = false, pantrySelection: String? = nil
     ) {
         _selection = State(initialValue: selection)
         _editorRequest = State(initialValue: editor)
         _comparing = State(initialValue: compare.map { CompareRequest(recipeID: $0) })
         _showingDeleted = State(initialValue: showingDeleted)
+        _showingPantry = State(initialValue: showingPantry)
+        _pantrySelection = State(initialValue: pantrySelection)
     }
 
     private var actions: LibraryActions {
@@ -129,12 +134,14 @@ struct LibraryView: View {
 
     private var threeColumns: some View {
         NavigationSplitView(columnVisibility: $columns) {
-            LibrarySidebar(showingDeleted: $showingDeleted)
+            LibrarySidebar(showingDeleted: $showingDeleted, showingPantry: $showingPantry)
                 .navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 300)
                 .tint(FondTheme.olive)
         } content: {
             Group {
-                if showingDeleted {
+                if showingPantry {
+                    PantryList(pantry: library.pantry, selection: $pantrySelection)
+                } else if showingDeleted {
                     RecentlyDeletedView()
                 } else {
                     RecipeList(selection: $selection)
@@ -149,7 +156,17 @@ struct LibraryView: View {
 
     private var detail: some View {
         NavigationStack {
-            if let id = selection {
+            if showingPantry {
+                if let id = pantrySelection {
+                    PantryItemEditor(pantry: library.pantry, id: id)
+                        .id(id)
+                        .tint(FondTheme.olive)
+                } else {
+                    ContentUnavailableView(
+                        "Choose an item", systemImage: "cabinet",
+                        description: Text("Its stock, quantity, par level, and use-by date appear here."))
+                }
+            } else if let id = selection {
                 RecipeView(recipeID: id)
                     .id(id)
             } else {
@@ -167,6 +184,7 @@ struct LibraryView: View {
 
 enum SidebarItem: Hashable {
     case all
+    case pantry
     case tag(String)
     case deleted
 }
@@ -175,6 +193,8 @@ struct LibrarySidebar: View {
     @EnvironmentObject private var library: LibraryModel
     /// The content column shows Recently Deleted.
     var showingDeleted: Binding<Bool> = .constant(false)
+    /// The content column shows the pantry.
+    var showingPantry: Binding<Bool> = .constant(false)
     #if os(iOS)
     @EnvironmentObject private var vault: VaultController
     @EnvironmentObject private var sync: SyncController
@@ -184,14 +204,16 @@ struct LibrarySidebar: View {
     private var selection: Binding<SidebarItem?> {
         Binding(
             get: {
+                if showingPantry.wrappedValue { return .pantry }
                 if showingDeleted.wrappedValue { return .deleted }
                 return library.selectedTag.map(SidebarItem.tag) ?? .all
             },
             set: { item in
                 showingDeleted.wrappedValue = item == .deleted
+                showingPantry.wrappedValue = item == .pantry
                 switch item {
                 case .tag(let name): library.selectedTag = name
-                case .all, .deleted, nil: library.selectedTag = nil
+                case .all, .pantry, .deleted, nil: library.selectedTag = nil
                 }
             }
         )
@@ -202,6 +224,8 @@ struct LibrarySidebar: View {
             Label("All Recipes", systemImage: "book.closed")
                 .badge(library.totalCount)
                 .tag(SidebarItem.all)
+            PantrySidebarLabel(pantry: library.pantry)
+                .tag(SidebarItem.pantry)
             if !library.tags.isEmpty {
                 Section("Tags") {
                     ForEach(library.tags) { tag in
@@ -248,6 +272,7 @@ struct RecipeList: View {
     @EnvironmentObject private var vault: VaultController
     @EnvironmentObject private var sync: SyncController
     @State private var showingSettings = false
+    @State private var showingPantry = false
     #endif
 
     private var rows: [VaultRecipeSummaryDto] { library.results ?? library.recipes }
@@ -294,6 +319,9 @@ struct RecipeList: View {
             #if os(iOS)
             if compact {
                 ToolbarItem(placement: .topBarLeading) { TagFilterMenu() }
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Pantry", systemImage: "cabinet") { showingPantry = true }
+                }
             }
             #endif
             ToolbarItem(placement: .primaryAction) {
@@ -326,6 +354,9 @@ struct RecipeList: View {
                 .environmentObject(vault)
                 .environmentObject(library)
                 .environmentObject(sync)
+        }
+        .navigationDestination(isPresented: $showingPantry) {
+            PantryList(pantry: library.pantry)
         }
         #endif
     }
@@ -642,3 +673,13 @@ private struct ReturnToCookingBar: View {
     }
 }
 #endif
+
+/// The Pantry row in the sidebar, counting live items.
+private struct PantrySidebarLabel: View {
+    @ObservedObject var pantry: PantryModel
+
+    var body: some View {
+        Label("Pantry", systemImage: "cabinet")
+            .badge(pantry.items.count)
+    }
+}

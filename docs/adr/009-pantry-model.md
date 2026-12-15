@@ -1,6 +1,6 @@
 # ADR-009: Pantry & Grocery Model — Presence-First, Opt-In Quantity
 
-**Status**: Proposed
+**Status**: Accepted (2026-12-14, with the pantry spec `specs/001-pantry`)
 **Date**: 2025-07-13
 **Decision**: Make pantry tracking presence-first with optional quantities, and require explicit confirmation before any consumption deduction or grocery subtraction becomes authoritative.
 

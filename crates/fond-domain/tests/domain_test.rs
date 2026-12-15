@@ -379,3 +379,20 @@ fn step_ingredients_follow_each_step_in_order() {
     assert_eq!(plain.ingredients, recipe.ingredients);
     assert_eq!(plain.steps, recipe.steps);
 }
+
+/// #189 (plan revision, decision A): the Cooklang optional modifier `@?` marks
+/// an ingredient optional; everything else stays required.
+#[test]
+fn the_optional_modifier_marks_an_ingredient_optional() {
+    let recipe = fond_domain::parse_cook(
+        "Whisk @eggs{3} with @salt{}, then top with @?chives{1%tbsp}.\n",
+        "omelette",
+    )
+    .unwrap();
+    let flags: Vec<(&str, bool)> = recipe
+        .ingredients
+        .iter()
+        .map(|i| (i.name.as_str(), i.optional))
+        .collect();
+    assert_eq!(flags, [("eggs", false), ("salt", false), ("chives", true)]);
+}

@@ -1,0 +1,66 @@
+{
+  "batches": [
+    {
+      "frontier": {},
+      "ops": [
+        {
+          "eid": "f15bf0a7-d63b-8ac0-820f-eae226dbcedd",
+          "entity": "pantry_item",
+          "hlc": {
+            "c": 0,
+            "w": 1764633600001
+          },
+          "id": "0190a000-0000-7000-8000-000000000001",
+          "op": "put",
+          "schema": 1,
+          "scope": "household",
+          "set": {
+            "deleted": false,
+            "name": "Eggs",
+            "present": true
+          }
+        }
+      ],
+      "seq": 1,
+      "stream": "0190a000-0000-7000-8000-00000000000a"
+    },
+    {
+      "frontier": {},
+      "ops": [
+        {
+          "eid": "f15bf0a7-d63b-8ac0-820f-eae226dbcedd",
+          "entity": "pantry_item",
+          "hlc": {
+            "c": 0,
+            "w": 1764633600002
+          },
+          "id": "0190a000-0000-7000-8000-000000000002",
+          "op": "put",
+          "schema": 1,
+          "scope": "household",
+          "set": {
+            "deleted": true
+          }
+        }
+      ],
+      "seq": 2,
+      "stream": "0190a000-0000-7000-8000-00000000000a"
+    }
+  ],
+  "description": "An item is deleted (a tombstone).",
+  "expect": {
+    "f15bf0a7-d63b-8ac0-820f-eae226dbcedd": {
+      "conflicts": [],
+      "fields": {
+        "deleted": true,
+        "expiry": null,
+        "name": "Eggs",
+        "par": null,
+        "present": true,
+        "qty": null,
+        "unit": null
+      }
+    }
+  },
+  "name": "05-delete"
+}

@@ -1,0 +1,114 @@
+{
+  "batches": [
+    {
+      "frontier": {},
+      "ops": [
+        {
+          "eid": "f15bf0a7-d63b-8ac0-820f-eae226dbcedd",
+          "entity": "pantry_item",
+          "hlc": {
+            "c": 0,
+            "w": 1764633600001
+          },
+          "id": "0190a000-0000-7000-8000-000000000001",
+          "op": "put",
+          "schema": 1,
+          "scope": "household",
+          "set": {
+            "deleted": false,
+            "name": "Eggs",
+            "present": true
+          }
+        }
+      ],
+      "seq": 1,
+      "stream": "0190a000-0000-7000-8000-00000000000a"
+    },
+    {
+      "frontier": {},
+      "ops": [
+        {
+          "eid": "f15bf0a7-d63b-8ac0-820f-eae226dbcedd",
+          "entity": "pantry_item",
+          "hlc": {
+            "c": 0,
+            "w": 1764633600010
+          },
+          "id": "0190a000-0000-7000-8000-000000000002",
+          "op": "put",
+          "schema": 1,
+          "scope": "household",
+          "set": {
+            "qty": "6"
+          }
+        }
+      ],
+      "seq": 2,
+      "stream": "0190a000-0000-7000-8000-00000000000a"
+    },
+    {
+      "frontier": {
+        "0190a000-0000-7000-8000-00000000000a": 1
+      },
+      "ops": [
+        {
+          "eid": "f15bf0a7-d63b-8ac0-820f-eae226dbcedd",
+          "entity": "pantry_item",
+          "hlc": {
+            "c": 0,
+            "w": 1764633600011
+          },
+          "id": "0190b000-0000-7000-8000-000000000001",
+          "op": "put",
+          "schema": 1,
+          "scope": "household",
+          "set": {
+            "deleted": true
+          }
+        }
+      ],
+      "seq": 1,
+      "stream": "0190b000-0000-7000-8000-00000000000b"
+    },
+    {
+      "frontier": {
+        "0190a000-0000-7000-8000-00000000000a": 2
+      },
+      "ops": [
+        {
+          "eid": "f15bf0a7-d63b-8ac0-820f-eae226dbcedd",
+          "entity": "pantry_item",
+          "hlc": {
+            "c": 0,
+            "w": 1764633600020
+          },
+          "id": "0190b000-0000-7000-8000-000000000002",
+          "op": "put",
+          "schema": 1,
+          "scope": "household",
+          "set": {
+            "deleted": false
+          }
+        }
+      ],
+      "seq": 2,
+      "stream": "0190b000-0000-7000-8000-00000000000b"
+    }
+  ],
+  "description": "A edits while B deletes: the item is deleted and keeps A's edit, which B's later restore reveals.",
+  "expect": {
+    "f15bf0a7-d63b-8ac0-820f-eae226dbcedd": {
+      "conflicts": [],
+      "fields": {
+        "deleted": false,
+        "expiry": null,
+        "name": "Eggs",
+        "par": null,
+        "present": true,
+        "qty": "6",
+        "unit": null
+      }
+    }
+  },
+  "name": "12-edit-vs-delete"
+}
