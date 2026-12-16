@@ -14,7 +14,7 @@ import AppKit
 /// scheme's UI tests use it to grab real on-screen Mac windows.
 struct DesignCapture {
     enum Scene: String {
-        case split, empty, scaled, rule, importPreview, importResult, editor, deleted, versions, pantry
+        case split, empty, scaled, rule, importPreview, importResult, editor, deleted, versions, pantry, coverage
     }
 
     let scene: Scene
@@ -274,6 +274,10 @@ struct DesignCaptureRoot: View {
             }
             if capture.scene == .pantry {
                 initialPantry = try await DesignFixture.populatePantry(vault, library: library)
+            }
+            if capture.scene == .coverage {
+                // Adobo with the kitchen's pantry: 5 of 7 in stock.
+                _ = try await DesignFixture.populatePantry(vault, library: library)
             }
             if capture.scene == .versions,
                let curry = library.recipes.first(where: { $0.slug == "thai-green-curry" })?.id,
