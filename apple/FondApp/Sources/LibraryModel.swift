@@ -52,6 +52,8 @@ final class LibraryModel: ObservableObject {
     private var session: LibrarySession?
     private var tasks: [UUID: Task<Void, Never>] = [:]
     private var listRequest = 0
+    /// Counts whole-library loads, so a superseded one publishes nothing.
+    private var loadRequest = 0
     private var searchRequest = 0
     private var searchTask: Task<Void, Never>?
     private let images = NSCache<NSString, ImageBox>()
@@ -98,6 +100,7 @@ final class LibraryModel: ObservableObject {
         tasks.values.forEach { $0.cancel() }
         tasks.removeAll()
         listRequest += 1
+        loadRequest += 1
         searchRequest += 1
         images.removeAllObjects()
         locationCache = [:]
@@ -166,7 +169,9 @@ final class LibraryModel: ObservableObject {
         changeToken += 1
         track { [weak self] _ in await self?.loadDeleted() }
         listRequest += 1
+        loadRequest += 1
         let request = listRequest
+        let load = loadRequest
         let tag = selectedTag
         track { [weak self] session in
             guard let self else { return }
@@ -174,7 +179,9 @@ final class LibraryModel: ObservableObject {
                 let loaded = try await self.perform(in: session) { vault, _ in
                     (try vault.listTags(), try vault.listRecipes(tag: tag), try vault.countRecipes())
                 }
-                guard let (tags, recipes, count) = loaded else { return }
+                // A newer load read later state: tags, count, and list from
+                // this one would disagree with what it shows.
+                guard let (tags, recipes, count) = loaded, load == self.loadRequest else { return }
                 self.tags = tags
                 if request == self.listRequest { self.recipes = recipes }
                 self.totalCount = Int(count)
@@ -184,7 +191,7 @@ final class LibraryModel: ObservableObject {
                 self.phase = .ready
                 self.runSearch()
             } catch {
-                if self.isCurrent(session) { self.phase = .failed(Self.describe(error)) }
+                if self.isCurrent(session), load == self.loadRequest { self.phase = .failed(Self.describe(error)) }
             }
         }
     }

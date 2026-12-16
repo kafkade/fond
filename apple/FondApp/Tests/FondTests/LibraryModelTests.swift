@@ -1,3 +1,4 @@
+import Combine
 import FondKit
 import XCTest
 @testable import Fond
@@ -97,6 +98,25 @@ final class LibraryModelTests: XCTestCase {
         let ruledResult = try await library.scale(id, factor: .multiplier(value: 2), rules: true)
         let ruled = try XCTUnwrap(ruledResult)
         XCTAssertTrue(ruled.rulesApplied)
+    }
+
+    func testOverlappingLoadsNeverShowACountTheListDisagreesWith() async throws {
+        let library = LibraryModel()
+        library.attach(vault)
+        await eventually("ready") { library.phase == .ready }
+        var mismatches: [String] = []
+        // `@Published` emits before the value is stored; recipes are already
+        // set by then.
+        let watch = library.$totalCount.dropFirst().sink { count in
+            if library.recipes.count != count { mismatches.append("\(count) vs \(library.recipes.count)") }
+        }
+        defer { watch.cancel() }
+        for index in 0..<40 {
+            _ = try vault.createRecipe(text: "---\ntitle: Dish \(index)\n---\nCook @rice{}.\n", slug: nil)
+            library.reloadAll()
+        }
+        await eventually("all loaded") { library.totalCount == 40 && library.recipes.count == 40 }
+        XCTAssertEqual(mismatches, [], "a superseded load published its count without its list")
     }
 
     func testARelockDropsEverythingAndLateResultsAreIgnored() async throws {
