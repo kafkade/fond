@@ -359,7 +359,7 @@ owner's vault or the Keychain. The capture library is the samples plus a descrip
   With `TEST_RUNNER_FOND_SNAPSHOT_EXTERNAL=1` it instead keeps each window on screen and writes
   `<name>.ready`, so a host loop can grab real frames with `xcrun simctl io <udid> screenshot`.
 - Mac: the `FondDesignCapture` scheme (not part of `Fond` or CI) runs `FondDesignUITests`, which
-  launches the Debug app with `FOND_DESIGN_CAPTURE=<split|scaled|rule|empty|importPreview|importResult|editor|deleted|versions>` (a throwaway vault in a
+  launches the Debug app with `FOND_DESIGN_CAPTURE=<split|scaled|rule|empty|importPreview|importResult|editor|deleted|versions|pantry|coverage>` (a throwaway vault in a
   temp folder) and grabs the real window, sidebar material, toolbar, and popovers included. Run it
   with `TEST_RUNNER_FOND_DESIGN_OUT=1` and optionally
   `TEST_RUNNER_FOND_DESIGN_PHOTOS="<slug>:<base64 JPEG>;…"`; PNGs land in the runner's sandbox temp

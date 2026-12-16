@@ -152,8 +152,8 @@ None.
 | FR-003 | `cargo test -p fond-store vault::pantry::tests::stock_changes_keep_details` | Pass | `stock_changes_keep_details` |
 | FR-004 | `cargo test -p fond-store vault::pantry::tests::details_set_change_clear_and_invalid_expiry` | Pass | `details_set_change_clear_and_invalid_expiry` |
 | FR-005 | `cargo test -p fond-store vault::pantry::tests::readd_revives_in_one_batch_and_restore_keeps_details` | Pass (core) | `readd_revives_in_one_batch_and_restore_keeps_details`; the "see deleted items" screen is pending (T024) |
-| FR-006 | `cargo test -p fond-core pantry` (D1-B cases, tie-break, rounding, empty total) | Pass (core) | `cargo test -p fond-core pantry` 7 passed; optional exclusion holds in core, but the parser never marks ingredients optional (see Revisions) |
-| FR-007 | Same fixture inputs through `fond-core` and `FondVault.pantry_coverage` on macOS and iOS Simulator (`PantryTests.swift`) | Pending | |
+| FR-006 | `cargo test -p fond-core pantry` (D1-B cases, tie-break, rounding, empty total) and the recipe screen | Pass | `cargo test -p fond-core pantry` 7 passed; optional ingredients are read since T048; recipe screen per mockup A (T033), `PantryTests` `testShownCoverageFollowsThePantry` (scenario 4) passed on macOS and the iOS Simulator |
+| FR-007 | Same fixture inputs through `fond-core` and `FondVault.pantry_coverage` on macOS and iOS Simulator (`PantryTests.swift`) | Pass | `testCoverageFollowsTheSharedRule` (the T027 table) passed on macOS and the iOS Simulator (2026-12-15) |
 | FR-008 | `CookModeTests.swift`: offer lists matches unselected; skip, confirm one, stale reload, changed recipe → no offer | Pending | |
 | FR-009 | `cargo test -p fond-store vault::pantry::tests::cooking_logging_importing_never_touch_pantry` | Pass | `cooking_logging_importing_never_touch_pantry` |
 | FR-010 | Shape tests: each action leaves one outbox entry with the expected ops (`vault::pantry::tests`) | Pass | `each_action_is_one_change`, `the_api_writes_the_single_device_fixture_ops` |
@@ -166,7 +166,7 @@ None.
 | FR-017 | `cargo test -p fond-ffi --features sqlcipher --test lifecycle` pantry cases | Pass (FFI) | `cargo test -p fond-ffi --features sqlcipher --test lifecycle` 14 passed; app relock and restore cases pending (T042) |
 | SC-001 | Quickstart step 1 timed by hand during dogfood | Pending | |
 | SC-002 | `LibraryPerformanceTests.swift` pantry cases (Simulator/macOS) and quickstart step 9 on owner devices | Pending | |
-| SC-003 | `cargo test -p fond-core pantry` fixture table, and `PantryTests.swift` on both platforms | Pass (core, FFI) | `fond-core` table and FFI tests; app runs on both platforms pending (T034) |
+| SC-003 | `cargo test -p fond-core pantry` fixture table, and `PantryTests.swift` on both platforms | Pass | `fond-core` table, FFI tests, and `PantryTests` on macOS and the iOS Simulator |
 | SC-004 | FR-009 test plus dogfood log review | Pending | |
 | SC-005 | Snapshot and open-export round-trip tests with pantry rows (`vault::` tests) and quickstart step 8 | Pass (automated) | round-trip test above; owner-device step pending (T047) |
 | SC-006 | `PlaintextAtRestTests.swift` with name, qty, unit, and par markers | Pending | |
@@ -192,8 +192,46 @@ None.
   pantry (they read as a finished to-do and are kept for grocery lists, #190). Adjustments agreed with the
   choice: in-stock rows mark out by swipe and context menu ("Mark Out"); the Out section is hidden when empty;
   use-by dates never change colour. The editor (In Stock switch, Quantity, Unit, Par Level, Use By, Rename,
-  Delete Item) is shared by all options. Mockups: session files `pantry-mockups/`; sketch
-  `.impeccable/mocks/decision/pantry-b-need.html`.
+  Delete Item) is shared by all options. Mockup: [mockups/pantry-b-need.png](mockups/pantry-b-need.png).
+- 2026-12-15 (T032, maintainer chose mockup A "Inline need"): the Ingredients heading is followed by a summary,
+  "5 of 7 in stock · 71%", with a thin olive meter; each missing non-optional row carries an outlined "need"
+  tag before its quantity; a covered row whose pantry item has a different name shows "from Rice" under the
+  ingredient; an optional row adds "· in stock" when matched and never says "need". No checkmarks; ember is
+  not used. VoiceOver reads the summary as one element and adds "in your pantry as …" or "not in your
+  pantry" to each row. When no ingredient counts (none, or only optional ones) there is no summary. Nothing
+  shows until a result for the displayed revision lands. Empty pantry: the summary stays ("0 of 4 in stock ·
+  0%") with the line "Your pantry is empty. Add what you have in Pantry to see what's in stock." This is
+  **proposed, awaiting the maintainer**: the maintainer chose the layout but not between the two empty-pantry
+  treatments, so the build uses the one that keeps FR-006 unchanged until the maintainer confirms it; the
+  alternative is to hide coverage while the pantry is empty, which needs an FR-006 revision (both are on
+  `mockups/coverage-states.png`). The line is plain text, not a link, because the recipe screen has no route
+  to Pantry at compact width. Mockups:
+  [mockups/coverage-a-inline.png](mockups/coverage-a-inline.png),
+  [mockups/coverage-states.png](mockups/coverage-states.png).
+- 2026-12-15 (T033 design, from review by gpt-6.2-sol, four plan rounds and three implementation rounds, ending
+  with no blocking issues): how the recipe screen keeps coverage current and consistent.
+  - Coverage loads in `RecipeCoverageModel` (`apple/FondApp/Sources/RecipeCoverage.swift`), not in the view.
+    Each request remembers the session, recipe, displayed revision, and the library and pantry change
+    tokens; a reply is shown only if none of them changed, no newer request started, and the reply's
+    revision is the displayed one. The screen asks the model for coverage of the recipe and revision it shows,
+    so a result for another revision is never rendered. `Changed`, `Missing`, errors, and relock clear it.
+  - `PantryModel.changeToken` advances when a pantry write commits in the live session (not only when the list
+    reloads, since a failed reload is silent), when a reload lands, and on relock. Library-wide changes (a
+    sync join, restore) arrive through `LibraryModel.changeToken`; the model reloads on either.
+  - Coverage and scaling each read the recipe separately, so the per-row marks are used only when the
+    coverage ingredients equal the displayed ones in count and, per position, name and optional flag. A
+    scaling reply whose ingredients differ from the displayed revision (an edit landed while it ran) is not
+    shown, nor are its notes; the unscaled rows are shown until the rescale for the new text lands.
+    Pinning `scale_recipe` to a revision was considered and rejected: coverage doesn't depend on it, and it
+    would change the `fond-ffi` surface.
+- 2026-12-15 (T033, a change to existing scaling, found in review): before this, editing a recipe kept the
+  servings control where it was and kept the old scaling result until the cook touched the control. Now an
+  edit drops the old result and rescales the new text, quietly, to the choice that carries over
+  (`ScaleMemory.Choice.afterEdit`): the cook's saved choice, converted to the edited recipe's mode (its
+  serving count when it now has one, the saved multiplier when it doesn't), or the edited recipe unscaled
+  when nothing was saved. Without this, an edit from 4 to 6 servings would rescale the new text back to 4,
+  and a saved multiplier on a recipe that gains a serving count would scale it to 1 serving. Tested in
+  `PantryTests.testAnEditKeepsTheSavedScaleOrTakesTheNewServings`.
 - 2026-12-14 (after `/speckit-analyze`, wording only, no design change): the source tree also touches
   `apple/FondApp/Sources/CookSessionModel.swift` (the post-cook offer lives in the cook session, research R5)
   and `crates/fond-store/src/vault/tests.rs` (snapshot and export round-trips with pantry rows, SC-005).

@@ -163,7 +163,8 @@ struct RecipeView: View {
                         .padding(.top, 12)
                 }
                 if let parsed = detail.parsed {
-                    Fiche(recipeID: recipeID, recipe: parsed, wide: wide)
+                    CoveredFiche(library: library, recipeID: recipeID, revision: detail.recipe.displayedRev,
+                                 recipe: parsed, wide: wide)
                         .padding(.horizontal, margin)
                         .padding(.top, 24)
                 } else {
@@ -422,10 +423,41 @@ private struct RecipeHeader: View {
 
 // MARK: - The fiche
 
+/// The fiche with the pantry's coverage of the displayed revision (#189).
+private struct CoveredFiche: View {
+    let recipeID: String
+    let revision: String
+    let recipe: RecipeDto
+    let wide: Bool
+    @ObservedObject private var pantry: PantryModel
+    @StateObject private var coverage: RecipeCoverageModel
+
+    init(library: LibraryModel, recipeID: String, revision: String, recipe: RecipeDto, wide: Bool) {
+        self.recipeID = recipeID
+        self.revision = revision
+        self.recipe = recipe
+        self.wide = wide
+        _pantry = ObservedObject(wrappedValue: library.pantry)
+        _coverage = StateObject(wrappedValue: RecipeCoverageModel(library: library))
+    }
+
+    var body: some View {
+        Fiche(recipeID: recipeID, recipe: recipe, wide: wide, revision: revision,
+              coverage: coverage.coverage(recipeID: recipeID, revision: revision),
+              pantryEmpty: pantry.loaded && pantry.items.isEmpty)
+            .task(id: "\(recipeID)#\(revision)") {
+                coverage.show(recipeID: recipeID, revision: revision)
+            }
+    }
+}
+
 private struct Fiche: View {
     let recipeID: String
     let recipe: RecipeDto
     let wide: Bool
+    let revision: String
+    let coverage: PantryCoverageDto?
+    let pantryEmpty: Bool
 
     /// One layout that changes shape, so the ingredients panel (and the
     /// servings the cook chose) survives a reflow.
@@ -434,7 +466,8 @@ private struct Fiche: View {
             ? AnyLayout(HStackLayout(alignment: .top, spacing: 36))
             : AnyLayout(VStackLayout(alignment: .leading, spacing: 32))
         layout {
-            IngredientsPanel(recipeID: recipeID, recipe: recipe)
+            IngredientsPanel(recipeID: recipeID, recipe: recipe, revision: revision,
+                             coverage: coverage, pantryEmpty: pantryEmpty)
                 .frame(width: wide ? 330 : nil)
                 .frame(maxWidth: wide ? nil : .infinity, alignment: .leading)
             MethodPanel(steps: recipe.steps)
@@ -448,6 +481,10 @@ private struct Fiche: View {
 private struct IngredientsPanel: View {
     let recipeID: String
     let recipe: RecipeDto
+    /// The displayed revision; scaling follows it.
+    let revision: String
+    let coverage: PantryCoverageDto?
+    let pantryEmpty: Bool
     @EnvironmentObject private var library: LibraryModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     #if DEBUG
@@ -471,9 +508,12 @@ private struct IngredientsPanel: View {
     private let originalServings: Int?
     private static let factors: [Double] = [0.5, 1, 1.5, 2, 3]
 
-    init(recipeID: String, recipe: RecipeDto) {
+    init(recipeID: String, recipe: RecipeDto, revision: String, coverage: PantryCoverageDto?, pantryEmpty: Bool) {
         self.recipeID = recipeID
         self.recipe = recipe
+        self.revision = revision
+        self.coverage = coverage
+        self.pantryEmpty = pantryEmpty
         let parsed = recipe.servings.flatMap { Int($0.trimmingCharacters(in: .whitespaces)) }
             .flatMap { (1...99).contains($0) ? $0 : nil }
         originalServings = parsed
@@ -481,8 +521,10 @@ private struct IngredientsPanel: View {
     }
 
     var body: some View {
+        let marks = self.marks
         VStack(alignment: .leading, spacing: 10) {
             heading
+            coverageSummary
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 12) {
                     smartToggle
@@ -497,7 +539,7 @@ private struct IngredientsPanel: View {
 
             VStack(spacing: 0) {
                 ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
-                    ingredientRow(index, row)
+                    ingredientRow(index, row, marks?[index])
                     Divider()
                 }
             }
@@ -509,6 +551,9 @@ private struct IngredientsPanel: View {
         .onChange(of: servings) { _, _ in choiceChanged() }
         .onChange(of: factor) { _, _ in choiceChanged() }
         .onChange(of: smart) { _, _ in choiceChanged() }
+        // An edit: keep the cook's saved choice (or take the new text's own
+        // servings) and rescale the new text, quietly.
+        .onChange(of: revision) { _, _ in revisionChanged() }
         .onAppear(perform: restoreChoice)
         #if DEBUG
         .task { await applyScalePreview() }
@@ -552,11 +597,28 @@ private struct IngredientsPanel: View {
     /// Pick up where a rebuilt view left off, quietly (no flash).
     private func restoreChoice() {
         guard let saved = memory?.choices[recipeID], saved != choice else { return }
-        let servingsChange = saved.servings.map { $0 != servings } ?? false
-        restoredChanges = [servingsChange, saved.factor != factor, saved.smart != smart].filter { $0 }.count
-        if let s = saved.servings { servings = s }
-        factor = saved.factor
-        smart = saved.smart
+        apply(saved)
+    }
+
+    /// The text changed: the previous scaling result is for the old text, so
+    /// drop it and scale the new one to the choice that carries over.
+    private func revisionChanged() {
+        scaled = nil
+        let next = ScaleMemory.Choice.afterEdit(saved: memory?.choices[recipeID], originalServings: originalServings)
+        if next == choice {
+            Task { await rescale(quiet: true) }
+        } else {
+            apply(next)
+        }
+    }
+
+    /// Set the controls to `next` without saving it or flashing, then rescale.
+    private func apply(_ next: ScaleMemory.Choice) {
+        let servingsChange = next.servings.map { $0 != servings } ?? false
+        restoredChanges = [servingsChange, next.factor != factor, next.smart != smart].filter { $0 }.count
+        if let s = next.servings { servings = s }
+        factor = next.factor
+        smart = next.smart
         Task { await rescale(quiet: true) }
     }
 
@@ -600,6 +662,42 @@ private struct IngredientsPanel: View {
             .accessibilityAddTraits(.isHeader)
     }
 
+    /// Coverage per displayed ingredient, when it is for them.
+    private var marks: [IngredientCoverageDto]? {
+        CoverageRows.marks(coverage, for: recipe.ingredients)
+    }
+
+    /// "5 of 7 in stock · 71%" under the heading (#189); nothing until a
+    /// result for this revision lands, or when no ingredient counts.
+    @ViewBuilder
+    private var coverageSummary: some View {
+        if let coverage, let percent = coverage.percent, marks != nil {
+            // The list can trail the vault for a moment; anything covered
+            // means the pantry isn't empty.
+            let empty = pantryEmpty && coverage.covered == 0
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 10) {
+                    (Text("\(coverage.covered) of \(coverage.total)").fontWeight(.semibold)
+                        + Text(" in stock · \(percent)%").foregroundStyle(.secondary))
+                        .monospacedDigit()
+                        .fixedSize(horizontal: false, vertical: true)
+                        .layoutPriority(1)
+                    CoverageMeter(fraction: Double(percent) / 100)
+                        .frame(minWidth: 40, maxWidth: 120)
+                }
+                if empty {
+                    Text(CoverageRows.emptyPantryHint)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .font(.subheadline)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(CoverageRows.summaryLabel(coverage, percent: percent, pantryEmpty: empty))
+        }
+    }
+
     @ViewBuilder
     private var scaleControl: some View {
         if originalServings != nil {
@@ -635,7 +733,9 @@ private struct IngredientsPanel: View {
 
     private var rows: [Row] {
         let originals = recipe.ingredients
-        guard let scaled else {
+        // A reply for other ingredients (an edit landed while it ran) waits
+        // for the rescale of the displayed revision.
+        guard let scaled, CoverageRows.matches(scaled, originals) else {
             return originals.map {
                 Row(name: $0.name, quantity: Self.compose($0.quantity, $0.unit), optional: $0.optional,
                     changed: false, explanation: nil, linear: nil, warning: nil)
@@ -655,16 +755,32 @@ private struct IngredientsPanel: View {
         }
     }
 
-    private func ingredientRow(_ index: Int, _ row: Row) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(row.name)
-                .accessibilityLabel(
-                    [row.name, row.optional ? "optional" : nil,
-                     row.quantity.isEmpty ? nil : KitchenNumerals.spoken(row.quantity)]
-                        .compactMap { $0 }.joined(separator: ", "))
+    private func ingredientRow(_ index: Int, _ row: Row, _ mark: IngredientCoverageDto?) -> some View {
+        let stocked = mark?.matchedName != nil
+        let need = mark != nil && !stocked && !row.optional
+        let from = mark.flatMap(CoverageRows.differentName)
+        let stock: String? = mark?.matchedName.map { "in your pantry as \($0)" } ?? (need ? "not in your pantry" : nil)
+        return HStack(alignment: .firstTextBaseline, spacing: 6) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(row.name)
+                    .accessibilityLabel(
+                        [row.name, row.optional ? "optional" : nil,
+                         row.quantity.isEmpty ? nil : KitchenNumerals.spoken(row.quantity), stock]
+                            .compactMap { $0 }.joined(separator: ", "))
+                if let from {
+                    Text("from \(from)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                }
+            }
             if row.optional {
                 Text("optional").font(.caption).foregroundStyle(.secondary)
                     .accessibilityHidden(true)
+                if stocked {
+                    Text("· in stock").font(.caption.weight(.semibold)).foregroundStyle(FondTheme.olive)
+                        .accessibilityHidden(true)
+                }
             }
             if let explanation = row.explanation {
                 RuleDot(ingredient: row.name, explanation: explanation, linear: row.linear,
@@ -673,6 +789,15 @@ private struct IngredientsPanel: View {
                             set: { explaining = $0 ? index : nil }))
             }
             Spacer(minLength: 12)
+            if need {
+                Text("need")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 1)
+                    .overlay(Capsule().strokeBorder(.tertiary, lineWidth: 1))
+                    .accessibilityHidden(true)
+            }
             Text(row.quantity)
                 .monospacedDigit()
                 .fontWeight(row.changed ? .semibold : .regular)
@@ -695,7 +820,7 @@ private struct IngredientsPanel: View {
         let items: [String] = {
             var out: [String] = []
             if let scaleError { out.append(scaleError) }
-            if let scaled {
+            if let scaled, CoverageRows.matches(scaled, recipe.ingredients) {
                 out += scaled.warnings.map { "\($0.ingredient): \($0.message)" }
                 if let time = scaled.timeSuggestion { out.append(time) }
                 if let pan = scaled.panNote { out.append(pan) }
@@ -832,6 +957,23 @@ private struct RuleDot: View {
             #endif
             .presentationCompactAdaptation(.popover)
         }
+    }
+}
+
+/// How much of the recipe the pantry covers, as a thin olive bar.
+private struct CoverageMeter: View {
+    let fraction: Double
+
+    var body: some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .leading) {
+                Capsule().fill(.quaternary)
+                Capsule().fill(FondTheme.olive)
+                    .frame(width: proxy.size.width * min(max(fraction, 0), 1))
+            }
+        }
+        .frame(height: 4)
+        .accessibilityHidden(true)
     }
 }
 
@@ -989,6 +1131,17 @@ final class ScaleMemory {
         var servings: Int?
         var factor: Double
         var smart: Bool
+
+        /// The choice once the recipe text changes: the one the cook saved,
+        /// in the edited recipe's mode (servings when it now has a count, a
+        /// multiplier when it doesn't), or else the edited recipe unscaled.
+        static func afterEdit(saved: Choice?, originalServings: Int?) -> Choice {
+            guard let saved else { return Choice(servings: originalServings, factor: 1, smart: false) }
+            if let originalServings {
+                return Choice(servings: saved.servings ?? originalServings, factor: 1, smart: saved.smart)
+            }
+            return Choice(servings: nil, factor: saved.servings == nil ? saved.factor : 1, smart: saved.smart)
+        }
     }
 
     var choices: [String: Choice] = [:]

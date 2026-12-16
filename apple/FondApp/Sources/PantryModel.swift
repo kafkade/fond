@@ -12,6 +12,9 @@ final class PantryModel: ObservableObject {
     /// Deleted items, newest first.
     @Published private(set) var deleted: [PantryItemDto] = []
     @Published private(set) var loaded = false
+    /// Advances when a pantry write commits in the live session, when a
+    /// reload lands, and on relock, so a recipe's coverage refreshes.
+    @Published private(set) var changeToken = 0
 
     private unowned let library: LibraryModel
     private var request = 0
@@ -33,6 +36,7 @@ final class PantryModel: ObservableObject {
         items = []
         deleted = []
         loaded = false
+        changeToken += 1
     }
 
     func reload() {
@@ -45,6 +49,7 @@ final class PantryModel: ObservableObject {
             items = all.filter { !$0.deleted }
             deleted = all.filter(\.deleted).sorted { $0.updated > $1.updated }
             loaded = true
+            changeToken += 1
         }
     }
 
@@ -74,14 +79,19 @@ final class PantryModel: ObservableObject {
         try await change { try $0.pantryRename(id: id, newName: name) }
     }
 
-    /// One pantry write in the current session, then the list reloads.
+    /// One pantry write in the current session, then the list reloads. The
+    /// change is signalled as soon as it commits, even if the reload fails.
     private func change<T>(_ work: @escaping @Sendable (FondVault) throws -> T) async throws -> T? {
         guard let session = library.currentSession else { return nil }
         let value = try await library.perform(in: session) { vault, session in
             try session.admit { try work(vault) }
         }
-        if library.isLive(session) { reload() }
-        return value ?? nil
+        let result = value ?? nil
+        if library.isLive(session) {
+            if result != nil { changeToken += 1 }
+            reload()
+        }
+        return result
     }
 }
 

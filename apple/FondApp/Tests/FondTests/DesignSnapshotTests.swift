@@ -193,6 +193,10 @@ final class DesignSnapshotTests: XCTestCase {
             try await shoot("ipad-pantry-split-light",
                             AnyView(screen(LibraryView(showingPantry: true, pantrySelection: eggs))), .light, .large)
         }
+        // Coverage (#189): Adobo against that pantry, 5 of 7 in stock.
+        try await shoot("\(device)-recipe-coverage-light", recipe(), .light, .large)
+        try await shoot("\(device)-recipe-coverage-dark", recipe(), .dark, .large)
+        try await shoot("\(device)-recipe-coverage-ax", recipe(), .light, .accessibility2)
 
         // Notes, rating, and cooks (#183): the header stars, the section after
         // the method, its sheets, and library rows with rating and last cook.
