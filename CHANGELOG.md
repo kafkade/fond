@@ -75,11 +75,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- The library's recipe count and its list always agree: a slower, older refresh could show a count (or the "add recipes" screen) that didn't match the recipes listed, for example right after adding the samples.
+- The library's recipe count and its list always agree: a slower, older refresh, or one that read while recipes were still being added, could show a count (or the "add recipes" screen) that didn't match the recipes listed, for example right after adding the samples.
 - Cook mode no longer crashes on a long step whose 60th byte falls inside an accented or other non-ASCII character (#182).
 - On iPad, each window now hides behind the privacy cover on its own when it isn't active, so the app switcher never shows a recipe from a window in the background (#182).
 
 ### Security
+
+- The app and the developer CLI now bundle SQLite 3.54.1 and SQLCipher 4.20.0, fixing CVE-2026-119375 (#219). Existing encrypted libraries open unchanged; there's nothing to migrate.
 
 - Authenticated device-backup archive format `FONDBKP1` (issue #112, ADR-023): a new **self-describing, authenticated archive format** in `fond-store` that wraps a fond install's `.cook` files, content-addressed photos, and authored-overlay sidecars into one portable archive with a manifest of **per-file BLAKE3-256 hashes plus a single archive root**, anchored by an **explicitly named trust anchor** recorded in the header. It is a distinct format from the `FONDENC1` overlay envelope (which only seals a single `OverlayBundle`). Two modes: **plaintext** (default) is an integrity-checked, unencrypted archive whose unkeyed BLAKE3 root needs **no key and no network** to verify or extract (the ownership guarantee that you can always get your recipes back); **encrypted** seals the manifest and body with **XChaCha20-Poly1305** (reusing the existing keychain/passphrase key today, and the ADR-020 Vault Key once it lands), with the cleartext header bound in as AEAD associated data so file paths and titles never leak on untrusted media. Verification **fails closed**: any byte flip, reordered or missing file, wrong key, or truncation is caught before a restore writes anything, and restore rejects unsafe archive paths (absolute or `..` traversal). A restore reconstructs the `.cook`/photo/overlay files losslessly; the derived `fond.db` is not stored and is rebuilt by `fond reindex`. This ships the **format plus its encode/verify/decode implementation** (new `fond-store::backup` module, new `blake3` dependency, generic `seal_blob`/`open_blob` primitives added to `fond-store::crypto`); the user-facing `fond backup create/restore` commands are a follow-up (#113). Plaintext mode has **no dependency on the ADR-020 key hierarchy**. No new migration and no CI change (new dependency only). See [ADR-023](docs/adr/023-backup-and-recovery.md)
 

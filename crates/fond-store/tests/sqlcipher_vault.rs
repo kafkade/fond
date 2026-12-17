@@ -58,13 +58,35 @@ fn assert_wrong_key(result: Result<FondDb, StoreError>) {
 #[test]
 fn engine_is_sqlcipher_on_the_shipped_provider() {
     let info = probe_engine().unwrap();
-    assert!(info.cipher_version.is_some(), "SQLCipher must be linked");
+    let cipher = info
+        .cipher_version
+        .as_deref()
+        .expect("SQLCipher must be linked");
+    assert!(
+        version(cipher) >= vec![4, 20, 0],
+        "SQLCipher {cipher} is affected by CVE-2026-119375 (#219)"
+    );
+    assert!(
+        version(&info.sqlite_version) >= vec![3, 54, 0],
+        "SQLCipher's SQLite {} is affected by CVE-2026-119375 (#219)",
+        info.sqlite_version
+    );
     let provider = info
         .cipher_provider
         .expect("keyed connection reports a provider");
     if cfg!(target_vendor = "apple") {
         assert_eq!(provider, "commoncrypto");
     }
+}
+
+/// `"3.54.1"` or `"4.20.0 community"` as numbers, for version floors (#219).
+fn version(text: &str) -> Vec<u32> {
+    text.split_whitespace()
+        .next()
+        .unwrap_or("")
+        .split('.')
+        .map(|part| part.parse().expect("a numeric version"))
+        .collect()
 }
 
 fn wal_len(path: &Path) -> u64 {

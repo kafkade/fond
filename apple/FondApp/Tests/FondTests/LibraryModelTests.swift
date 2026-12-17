@@ -10,6 +10,18 @@ final class AppStorageEngineTests: XCTestCase {
         XCTAssertNotNil(engine.cipherVersion)
         XCTAssertEqual(engine.cipherProvider, "commoncrypto")
     }
+
+    /// CVE-2026-119375 (#219) is fixed in SQLite 3.54.0 and SQLCipher 4.20.0.
+    func testTheEngineIsPastCVE2026119375() throws {
+        let engine = try storageEngine()
+        func version(_ text: String) -> [Int] {
+            (text.split(separator: " ").first ?? "").split(separator: ".").compactMap { Int($0) }
+        }
+        let cipher = try XCTUnwrap(engine.cipherVersion)
+        XCTAssertTrue(version(cipher).lexicographicallyPrecedes([4, 20, 0]) == false, "SQLCipher \(cipher)")
+        XCTAssertTrue(version(engine.sqliteVersion).lexicographicallyPrecedes([3, 54, 0]) == false,
+                      "SQLite \(engine.sqliteVersion)")
+    }
 }
 
 /// The library on a real keyed vault: sample import, browse, search, scale, and
@@ -117,6 +129,34 @@ final class LibraryModelTests: XCTestCase {
         }
         await eventually("all loaded") { library.totalCount == 40 && library.recipes.count == 40 }
         XCTAssertEqual(mismatches, [], "a superseded load published its count without its list")
+    }
+
+    /// Writes that land while a load is reading (a sample import, a sync apply)
+    /// never leave the count ahead of the list it was published with.
+    func testACountPublishedWhileWritesLandMatchesItsList() async throws {
+        let library = LibraryModel()
+        library.attach(vault)
+        await eventually("ready") { library.phase == .ready }
+        var mismatches: [String] = []
+        let watch = library.$totalCount.dropFirst().sink { count in
+            if library.recipes.count != count { mismatches.append("\(count) vs \(library.recipes.count)") }
+        }
+        defer { watch.cancel() }
+        let vault = self.vault!
+        let writer = Task.detached {
+            for index in 0..<60 {
+                _ = try vault.createRecipe(text: "---\ntitle: Dish \(index)\n---\nCook @rice{}.\n", slug: nil)
+            }
+        }
+        let deadline = Date().addingTimeInterval(10)
+        while try vault.countRecipes() < 60, Date() < deadline {
+            library.reloadAll()
+            try await Task.sleep(for: .milliseconds(1))
+        }
+        try await writer.value
+        library.reloadAll()
+        await eventually("all loaded") { library.totalCount == 60 && library.recipes.count == 60 }
+        XCTAssertEqual(mismatches, [], "a load published a count its list doesn't show")
     }
 
     func testARelockDropsEverythingAndLateResultsAreIgnored() async throws {

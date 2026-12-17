@@ -177,7 +177,12 @@ final class LibraryModel: ObservableObject {
             guard let self else { return }
             do {
                 let loaded = try await self.perform(in: session) { vault, _ in
-                    (try vault.listTags(), try vault.listRecipes(tag: tag), try vault.countRecipes())
+                    // Each call reads on its own, so a write can land between
+                    // them. Unfiltered, the list is every visible recipe: count
+                    // it rather than read a count that could be ahead of it.
+                    let recipes = try vault.listRecipes(tag: tag)
+                    let count = tag == nil ? UInt64(recipes.count) : try vault.countRecipes()
+                    return (try vault.listTags(), recipes, count)
                 }
                 // A newer load read later state: tags, count, and list from
                 // this one would disagree with what it shows.
