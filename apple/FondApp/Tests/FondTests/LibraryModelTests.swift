@@ -131,6 +131,34 @@ final class LibraryModelTests: XCTestCase {
         XCTAssertEqual(mismatches, [], "a superseded load published its count without its list")
     }
 
+    /// Writes that land while a load is reading (a sample import, a sync apply)
+    /// never leave the count ahead of the list it was published with.
+    func testACountPublishedWhileWritesLandMatchesItsList() async throws {
+        let library = LibraryModel()
+        library.attach(vault)
+        await eventually("ready") { library.phase == .ready }
+        var mismatches: [String] = []
+        let watch = library.$totalCount.dropFirst().sink { count in
+            if library.recipes.count != count { mismatches.append("\(count) vs \(library.recipes.count)") }
+        }
+        defer { watch.cancel() }
+        let vault = self.vault!
+        let writer = Task.detached {
+            for index in 0..<60 {
+                _ = try vault.createRecipe(text: "---\ntitle: Dish \(index)\n---\nCook @rice{}.\n", slug: nil)
+            }
+        }
+        let deadline = Date().addingTimeInterval(10)
+        while try vault.countRecipes() < 60, Date() < deadline {
+            library.reloadAll()
+            try await Task.sleep(for: .milliseconds(1))
+        }
+        try await writer.value
+        library.reloadAll()
+        await eventually("all loaded") { library.totalCount == 60 && library.recipes.count == 60 }
+        XCTAssertEqual(mismatches, [], "a load published a count its list doesn't show")
+    }
+
     func testARelockDropsEverythingAndLateResultsAreIgnored() async throws {
         let library = LibraryModel()
         library.attach(vault)
