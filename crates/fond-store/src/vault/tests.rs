@@ -1664,7 +1664,7 @@ fn the_rebuild_guard_denies_writes_outside_the_projection() {
 
     // Direct check of the authorizer on statements run under the guard.
     let tx = v.conn().unchecked_transaction().unwrap();
-    let guard = super::projection::tests_support::guard(&tx);
+    let guard = v.projection_guard().unwrap();
     for sql in [
         "UPDATE recipes SET slug = 'x'",
         "DELETE FROM ops",
@@ -1682,6 +1682,146 @@ fn the_rebuild_guard_denies_writes_outside_the_projection() {
     tx.execute_batch("DELETE FROM proj_tags; DELETE FROM proj_fts;")
         .unwrap();
     drop(guard);
+}
+
+#[test]
+fn a_statement_prepared_before_the_guard_is_reauthorized_when_it_runs() {
+    let v = vault();
+    populate(&v);
+    let before = authored_fingerprint(&v);
+    // Both statements are compiled with the guard off: a direct authored
+    // write, and a projection delete that fires an authored-writing trigger.
+    v.conn()
+        .execute_batch(
+            "CREATE TRIGGER sneaky AFTER DELETE ON proj_tags BEGIN \
+             UPDATE users SET name = 'pwned'; END;",
+        )
+        .unwrap();
+    let mut direct = v.conn().prepare("UPDATE users SET name = 'pwned'").unwrap();
+    let mut through_trigger = v.conn().prepare("DELETE FROM proj_tags").unwrap();
+
+    let tx = v.conn().unchecked_transaction().unwrap();
+    let guard = v.projection_guard().unwrap();
+    assert!(direct.execute([]).is_err(), "re-prepared under the guard");
+    assert!(
+        through_trigger.execute([]).is_err(),
+        "the trigger is re-authorized too"
+    );
+    drop(guard);
+    drop(tx);
+    drop((direct, through_trigger));
+    v.conn().execute_batch("DROP TRIGGER sneaky;").unwrap();
+    assert_eq!(authored_fingerprint(&v), before);
+}
+
+#[test]
+fn a_rebuild_started_while_a_statement_runs_fails_and_writes_nothing() {
+    let v = vault();
+    populate(&v);
+    let before = authored_fingerprint(&v);
+    let projection = projection_dump(&v);
+    let mut stmt = v.conn().prepare("SELECT id FROM recipes").unwrap();
+    let mut rows = stmt.query([]).unwrap();
+    assert!(rows.next().unwrap().is_some(), "the statement is mid-run");
+
+    let err = v.rebuild_projections(&|| false).unwrap_err();
+    assert!(matches!(err, crate::StoreError::Database { .. }), "{err}");
+    assert!(
+        v.projection_guard().is_err(),
+        "no guard while a statement runs"
+    );
+    drop(rows);
+    drop(stmt);
+    assert_eq!(authored_fingerprint(&v), before);
+    assert_eq!(projection_dump(&v), projection);
+    // The guard was never left on.
+    v.create_recipe("after\n", Some("after")).unwrap();
+}
+
+#[test]
+fn the_guard_ends_on_every_exit_and_never_nests() {
+    let v = vault();
+    populate(&v);
+
+    // Cancelled.
+    let err = v.rebuild_projections(&|| true).unwrap_err();
+    assert!(matches!(err, crate::StoreError::Cancelled), "{err}");
+    v.create_recipe("after cancel\n", Some("after-cancel"))
+        .unwrap();
+
+    // Failed by a trigger.
+    v.conn()
+        .execute_batch(
+            "CREATE TRIGGER sneaky AFTER INSERT ON proj_recipes BEGIN \
+             UPDATE users SET name = 'pwned'; END;",
+        )
+        .unwrap();
+    assert!(v.rebuild_projections(&|| false).is_err());
+    v.conn().execute_batch("DROP TRIGGER sneaky;").unwrap();
+    v.create_recipe("after error\n", Some("after-error"))
+        .unwrap();
+
+    // A panic while the guard is held.
+    let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _guard = v.projection_guard().unwrap();
+        panic!("inside the guard");
+    }));
+    assert!(unwound.is_err());
+    v.create_recipe("after panic\n", Some("after-panic"))
+        .unwrap();
+
+    // Never two at once.
+    let guard = v.projection_guard().unwrap();
+    assert!(v.projection_guard().is_err(), "a nested guard is refused");
+    drop(guard);
+    drop(v.projection_guard().unwrap());
+    v.rebuild_projections(&|| false).unwrap();
+}
+
+#[test]
+fn a_restore_whose_rebuild_trips_the_guard_leaves_the_target_fresh() {
+    let (source, _, _) = library_with_history();
+    let bytes = snapshot_of(&source);
+    let target = vault();
+    target
+        .conn()
+        .execute_batch(
+            "CREATE TRIGGER sneaky AFTER INSERT ON proj_recipes BEGIN \
+             INSERT INTO vault_meta (key, value) VALUES ('pwned', '1'); END;",
+        )
+        .unwrap();
+    let err = target
+        .restore_snapshot(&mut bytes.as_slice(), PASS, &|| false)
+        .unwrap_err();
+    assert!(matches!(err, crate::StoreError::Database { .. }), "{err}");
+    super::snapshot::require_fresh(target.conn()).unwrap();
+
+    // Without the trigger the same target restores.
+    target.conn().execute_batch("DROP TRIGGER sneaky;").unwrap();
+    target
+        .restore_snapshot(&mut bytes.as_slice(), PASS, &|| false)
+        .unwrap();
+    assert_eq!(snapshot_fingerprint(&target), snapshot_fingerprint(&source));
+}
+
+#[test]
+fn statements_after_a_rebuild_are_unrestricted() {
+    let v = vault();
+    populate(&v);
+    v.rebuild_projections(&|| false).unwrap();
+    // An authored write prepared right after the guard ends.
+    v.conn()
+        .execute("UPDATE users SET name = name", [])
+        .unwrap();
+    // FTS5's statements, last prepared under the guard, work for an edit and a
+    // search afterwards.
+    let id = v
+        .create_recipe("Toast @bread{}.\n", Some("toast-2"))
+        .unwrap();
+    let base = v.recipe(id).unwrap().unwrap().displayed_rev;
+    v.save_recipe_text(id, base, "Toast @rye bread{}.\n")
+        .unwrap();
+    assert!(!v.search("rye", None).unwrap().is_empty());
 }
 
 // ── format guards ───────────────────────────────────────────────────

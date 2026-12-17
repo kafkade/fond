@@ -5,10 +5,14 @@
 //! [`Vault::rebuild_projections`] recreates every projection from scratch. The
 //! rebuild runs under a SQLite authorizer that allows writes only to the
 //! projection tables, so it cannot modify an authored row even by mistake (or
-//! through a trigger).
+//! through a trigger). The authorizer is installed once when the vault opens
+//! and switched on only for each rebuild (ADR-026).
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
+use rusqlite::functions::FunctionFlags;
 use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
 use rusqlite::{Connection, OptionalExtension, params};
 use uuid::Uuid;
@@ -256,26 +260,72 @@ pub(crate) fn refresh_display_slugs(conn: &Connection) -> Result<(), StoreError>
     Ok(())
 }
 
-/// Restricts the connection to projection writes while alive.
-struct ProjectionGuard<'c> {
-    conn: &'c Connection,
+/// A SQL function that exists only to be redefined: SQLite expires every
+/// prepared statement when an existing user function is redefined (or refuses
+/// with `SQLITE_BUSY` while a statement is running), so each switch of the
+/// authorizer's mode makes every statement, including FTS5's own cached ones,
+/// be authorized again before it next runs.
+const SENTINEL: &str = "fond_projection_epoch";
+
+fn define_sentinel(conn: &Connection) -> Result<(), StoreError> {
+    conn.create_scalar_function(
+        SENTINEL,
+        0,
+        FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+        |_| Ok(0_i64),
+    )?;
+    Ok(())
 }
 
-impl<'c> ProjectionGuard<'c> {
-    fn install(conn: &'c Connection) -> Result<Self, StoreError> {
-        // Statements prepared earlier were authorized without the guard.
+/// Install the vault's one authorizer, off until a [`ProjectionGuard`] turns
+/// it on, and register the sentinel. Returns the mode switch.
+pub(super) fn install_authorizer(conn: &mut Connection) -> Result<Arc<AtomicBool>, StoreError> {
+    let on = Arc::new(AtomicBool::new(false));
+    let mode = Arc::clone(&on);
+    conn.authorizer(Some(move |ctx: AuthContext<'_>| {
+        if mode.load(Ordering::SeqCst) {
+            projection_only(ctx)
+        } else {
+            Authorization::Allow
+        }
+    }))?;
+    define_sentinel(conn)?;
+    Ok(on)
+}
+
+/// Restricts the vault's connection to projection writes while alive.
+pub(crate) struct ProjectionGuard<'v> {
+    vault: &'v Vault,
+}
+
+impl Vault {
+    /// Turn the projection-only authorizer on until the guard drops. Fails
+    /// while another guard is active or while a statement is running; then
+    /// nothing has changed.
+    pub(crate) fn projection_guard(&self) -> Result<ProjectionGuard<'_>, StoreError> {
+        if self.projection_only.swap(true, Ordering::SeqCst) {
+            return Err(StoreError::Database {
+                message: "a projection rebuild is already running".into(),
+            });
+        }
+        let conn = self.conn();
         conn.flush_prepared_statement_cache();
-        conn.authorizer(Some(projection_only))?;
-        Ok(Self { conn })
+        if let Err(e) = define_sentinel(conn) {
+            self.projection_only.store(false, Ordering::SeqCst);
+            return Err(e);
+        }
+        Ok(ProjectionGuard { vault: self })
     }
 }
 
 impl Drop for ProjectionGuard<'_> {
     fn drop(&mut self) {
-        self.conn.flush_prepared_statement_cache();
-        let _ = self
-            .conn
-            .authorizer(None::<fn(AuthContext<'_>) -> Authorization>);
+        self.vault.projection_only.store(false, Ordering::SeqCst);
+        let conn = self.vault.conn();
+        conn.flush_prepared_statement_cache();
+        // Statements prepared during the rebuild were only more restricted;
+        // expire them so they're authorized as ordinary ones next time.
+        let _ = define_sentinel(conn);
     }
 }
 
@@ -308,10 +358,11 @@ fn projection_only(ctx: AuthContext<'_>) -> Authorization {
 /// projection-only authorizer (a snapshot restore validates the projection
 /// before it commits).
 pub(crate) fn rebuild_projections_in(
+    vault: &Vault,
     conn: &Connection,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<RebuildReport, StoreError> {
-    let _guard = ProjectionGuard::install(conn)?;
+    let _guard = vault.projection_guard()?;
     rebuild_unguarded(conn, cancelled)
 }
 
@@ -364,7 +415,7 @@ impl Vault {
         let conn = self.conn();
         let tx = conn.unchecked_transaction()?;
         // The guard covers everything up to and including the commit.
-        let guard = ProjectionGuard::install(conn)?;
+        let guard = self.projection_guard()?;
         let report = rebuild_unguarded(&tx, cancelled)?;
         tx.commit()?;
         drop(guard);
@@ -518,11 +569,3 @@ pub(crate) const ROW_SELECT: &str = "SELECT p.pid, p.recipe, p.slug, p.title, p.
         WHERE ph.recipe = p.recipe AND ph.deleted = 0 \
         AND EXISTS (SELECT 1 FROM photo_asset_bytes b WHERE b.asset = ph.asset) \
         ORDER BY ph.pos, ph.id LIMIT 1)";
-
-#[cfg(test)]
-pub(crate) mod tests_support {
-    /// Install the rebuild guard on `conn` for a direct authorizer test.
-    pub fn guard(conn: &rusqlite::Connection) -> impl Drop + '_ {
-        super::ProjectionGuard::install(conn).expect("guard")
-    }
-}

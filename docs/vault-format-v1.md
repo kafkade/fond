@@ -282,9 +282,14 @@ A device with no authored rows joins an existing library in one step, after it h
   and before commit) and rolls back on cancel.
 - The rebuild runs under a SQLite **authorizer**, from before it reads the recipe list until after it commits, that
   allows writes only to the named projection tables and the `proj_fts` shadow tables, allows only the read-only
-  `data_version` pragma (FTS5 uses it), and denies DDL, `ATTACH`, temp-schema writes, and every other pragma; the
-  statement cache is flushed on entry and exit. A trigger that tried to write an authored row would fail the rebuild. Tests also
-  fingerprint every non-projection table before and after a rebuild.
+  `data_version` pragma (FTS5 uses it), and denies DDL, `ATTACH`, temp-schema writes, and every other pragma. The
+  authorizer is installed once when the vault opens and is off (allows everything) except while a rebuild holds
+  its guard ([ADR-026](adr/026-projection-guard-install-once.md)). Each switch flushes the statement cache and
+  redefines a sentinel SQL function, which makes SQLite expire every prepared statement, FTS5's cached ones
+  included, so each is authorized again under the new mode before it next runs; a rebuild started while a
+  statement is running fails before changing anything, and only one guard can be active. A trigger that tried to
+  write an authored row would fail the rebuild. Tests also fingerprint every non-projection table before and after
+  a rebuild.
 - Browse reads (`list_recipes`, `search`, `list_tags`, `recipe_document`, `browse_photo*`) see only visible
   recipes and live photos: a stale ID of a deleted recipe reads nothing, and a photo under a hidden recipe is
   never shown or thumbnailed. A row's cover is the first live photo whose bytes are present, by `(pos, id)`. A

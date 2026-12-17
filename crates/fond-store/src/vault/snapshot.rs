@@ -1200,7 +1200,7 @@ impl Vault {
                 [k, v],
             )?;
         }
-        rebuild_projections_in(&tx, cancelled)?;
+        rebuild_projections_in(self, &tx, cancelled)?;
         let fk: Option<String> = tx
             .query_row("PRAGMA foreign_key_check", [], |r| r.get(0))
             .optional()?;

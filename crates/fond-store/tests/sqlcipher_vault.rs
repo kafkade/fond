@@ -235,3 +235,137 @@ fn a_plaintext_database_is_not_opened_as_a_vault() {
 fn key_debug_output_is_redacted() {
     assert_eq!(format!("{:?}", key(0xab)), "DbKey(..)");
 }
+
+// ── Cross-build compatibility (#219, spec 002 FR-008) ───────────────
+
+const COMPAT_PASS: &str = "a long kitchen passphrase for compat";
+
+fn compat_dir() -> std::path::PathBuf {
+    std::path::PathBuf::from(
+        std::env::var("FOND_COMPAT_DIR")
+            .expect("set FOND_COMPAT_DIR to a folder outside the repository"),
+    )
+}
+
+/// Every authored value the fixture holds, as text, for exact comparison.
+fn compat_dump(v: &fond_store::Vault, recipe: uuid::Uuid) -> String {
+    let view = v.recipe(recipe).unwrap().expect("the recipe");
+    let photos: Vec<(uuid::Uuid, Vec<u8>)> = v
+        .photos_for_recipe(recipe)
+        .unwrap()
+        .into_iter()
+        .map(|p| (p.id, v.photo_bytes(p.id).unwrap().expect("photo bytes")))
+        .collect();
+    let journal = v.recipe_journal(recipe).unwrap().expect("the journal");
+    let pantry: Vec<_> = v
+        .pantry_items(true)
+        .unwrap()
+        .into_iter()
+        .map(|p| {
+            (
+                p.id, p.name, p.present, p.qty, p.unit, p.par, p.expiry, p.deleted,
+            )
+        })
+        .collect();
+    format!(
+        "text={:?}\nslug={}\nphotos={photos:?}\nnotes={:?}\nrating={:?}\ncooks={:?}\npantry={pantry:?}\n",
+        view.text, view.slug, journal.notes, journal.rating, journal.cooks
+    )
+}
+
+/// Run on the old build: a vault, a snapshot, and the expected dump.
+#[test]
+#[ignore = "writes the compatibility fixture; run with FOND_COMPAT_DIR"]
+fn compat_fixture_write() {
+    use fond_store::vault::{CookLogInput, PantryEdit, TextEdit};
+    let dir = compat_dir();
+    std::fs::create_dir_all(&dir).unwrap();
+    let v = fond_store::Vault::open_keyed(&dir.join("vault.db"), &key(0x2b)).unwrap();
+    let recipe = v
+        .create_recipe(
+            "---\ntitle: Compat Adobo\nservings: 4\n---\nSimmer @chicken thighs{1%kg} with @soy sauce{1/2%cup}.\n",
+            None,
+        )
+        .unwrap();
+    v.attach_photo(recipe, &[0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4, 5])
+        .unwrap();
+    v.add_note(recipe, "Brown the chicken first.").unwrap();
+    v.set_rating(recipe, Some(4)).unwrap();
+    v.log_cook(
+        uuid::Uuid::now_v7(),
+        recipe,
+        &CookLogInput {
+            started: "2026-12-16T10:00:00Z".into(),
+            finished: "2026-12-16T11:00:00Z".into(),
+            steps_done: Some(1),
+            steps_total: Some(1),
+            notes: Some("Good.".into()),
+        },
+    )
+    .unwrap();
+    let soy = v.pantry_add("Soy sauce").unwrap().id;
+    v.pantry_edit(
+        soy,
+        &PantryEdit {
+            qty: TextEdit::Set("1/2".into()),
+            unit: TextEdit::Set("bottle".into()),
+            par: TextEdit::Set("1".into()),
+            expiry: TextEdit::Set("2027-01-31".into()),
+            ..PantryEdit::default()
+        },
+    )
+    .unwrap();
+    let rice = v.pantry_add("Rice").unwrap().id;
+    v.pantry_set_present(rice, false).unwrap();
+    v.pantry_delete(v.pantry_add("Saffron").unwrap().id)
+        .unwrap();
+
+    let mut snapshot = std::fs::File::create(dir.join("library.fondbackup")).unwrap();
+    v.write_snapshot(&mut snapshot, COMPAT_PASS, "compat", &|| false)
+        .unwrap();
+    std::fs::write(dir.join("recipe-id"), recipe.to_string()).unwrap();
+    std::fs::write(dir.join("expected.txt"), compat_dump(&v, recipe)).unwrap();
+    std::fs::write(
+        dir.join("engine.txt"),
+        format!("{:?}", probe_engine().unwrap()),
+    )
+    .unwrap();
+}
+
+/// Run on the new build: the old vault and its snapshot read back exactly.
+#[test]
+#[ignore = "reads the compatibility fixture; run with FOND_COMPAT_DIR"]
+fn compat_fixture_read() {
+    let dir = compat_dir();
+    let expected = std::fs::read_to_string(dir.join("expected.txt")).unwrap();
+    let recipe: uuid::Uuid = std::fs::read_to_string(dir.join("recipe-id"))
+        .unwrap()
+        .parse()
+        .unwrap();
+
+    // Work on copies so the fixture can be read again.
+    let work = tempfile::tempdir().unwrap();
+    for name in ["vault.db", "vault.db-wal", "vault.db-shm"] {
+        if dir.join(name).exists() {
+            std::fs::copy(dir.join(name), work.path().join(name)).unwrap();
+        }
+    }
+    let old = fond_store::Vault::open_keyed(&work.path().join("vault.db"), &key(0x2b)).unwrap();
+    assert_eq!(
+        compat_dump(&old, recipe),
+        expected,
+        "the old vault reads back unchanged"
+    );
+
+    let target =
+        fond_store::Vault::open_keyed(&work.path().join("restored.db"), &key(0x3c)).unwrap();
+    let mut snapshot = std::fs::File::open(dir.join("library.fondbackup")).unwrap();
+    target
+        .restore_snapshot(&mut snapshot, COMPAT_PASS, &|| false)
+        .unwrap();
+    assert_eq!(
+        compat_dump(&target, recipe),
+        expected,
+        "the old snapshot restores unchanged"
+    );
+}

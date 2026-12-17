@@ -22,8 +22,10 @@ fond-sync.workspace = true
 thiserror.workspace = true
 uuid.workspace = true
 chrono.workspace = true
-# `blob`: incremental photo I/O; `hooks`: the projection-rebuild authorizer.
-rusqlite = { workspace = true, features = ["blob", "hooks"] }
+# `blob`: incremental photo I/O; `hooks`: the projection-rebuild authorizer;
+# `functions`: the sentinel function whose redefinition expires prepared
+# statements when that authorizer switches mode (ADR-026).
+rusqlite = { workspace = true, features = ["blob", "hooks", "functions"] }
 serde.workspace = true
 serde_json.workspace = true
 directories.workspace = true
