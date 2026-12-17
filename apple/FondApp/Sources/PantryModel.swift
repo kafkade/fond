@@ -79,10 +79,19 @@ final class PantryModel: ObservableObject {
         try await change { try $0.pantryRename(id: id, newName: name) }
     }
 
-    /// One pantry write in the current session, then the list reloads. The
-    /// change is signalled as soon as it commits, even if the reload fails.
-    private func change<T>(_ work: @escaping @Sendable (FondVault) throws -> T) async throws -> T? {
-        guard let session = library.currentSession else { return nil }
+    /// The reviewed post-cook update, in the session the offer was built in
+    /// (never another vault). `nil` when that session ended.
+    func applyUpdate(_ changes: [PantryChangeDto], in session: LibrarySession) async throws -> PantryUpdateDto? {
+        try await change(in: session) { try $0.pantryApplyUpdate(changes: changes) }
+    }
+
+    /// One pantry write in the current session (or `session`), then the list
+    /// reloads. The change is signalled as soon as it commits, even if the
+    /// reload fails.
+    private func change<T>(
+        in requested: LibrarySession? = nil, _ work: @escaping @Sendable (FondVault) throws -> T
+    ) async throws -> T? {
+        guard let session = requested ?? library.currentSession, library.isLive(session) else { return nil }
         let value = try await library.perform(in: session) { vault, session in
             try session.admit { try work(vault) }
         }

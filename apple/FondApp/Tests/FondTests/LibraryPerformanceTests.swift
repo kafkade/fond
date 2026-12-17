@@ -147,5 +147,37 @@ final class LibraryPerformanceTests: XCTestCase {
             let photo = try XCTUnwrap(try vault.photoBytes(photoId: cover))
             XCTAssertNotNil(PhotoCodec.image(from: photo.bytes, maxPixels: PhotoCodec.thumbnailPixels))
         }
+
+        // The pantry (#189, SC-002): 500 live items, some out of stock, some
+        // with details, plus 20 deleted; the recipe's ingredients among them.
+        // An FFI benchmark on this machine; owner devices are measured by hand.
+        var pantryIDs: [String] = []
+        for i in 0..<517 {
+            let name = i < proteins.count ? proteins[i] : "Pantry item \(i) \(tags[i % tags.count])"
+            let id = try vault.pantryAdd(name: name).id
+            pantryIDs.append(id)
+            if i % 3 == 0 {
+                _ = try vault.pantryEdit(id: id, edit: PantryEditDto(
+                    name: nil, qty: .set(text: "\(1 + i % 4)"), unit: .set(text: "kg"), par: .set(text: "2"), expiry: .keep))
+            }
+            if i % 7 == 0, i >= proteins.count { _ = try vault.pantrySetPresent(id: id, present: false) }
+        }
+        for name in ["salt", "olive oil", "lemon"] { pantryIDs.append(try vault.pantryAdd(name: name).id) }
+        for id in pantryIDs.dropFirst(proteins.count).prefix(20) { _ = try vault.pantryDelete(id: id) }
+        try time("pantry list (500 items)") {
+            XCTAssertEqual(try vault.pantryItems(includeDeleted: false).count, 500)
+        }
+        try time("recipe coverage (500 items)") {
+            guard case .coverage(let found) = try vault.pantryCoverage(recipe: probe, expectedRevision: nil) else {
+                return XCTFail("no coverage")
+            }
+            XCTAssertGreaterThan(found.covered, 0)
+        }
+        var present = true
+        let toggled = pantryIDs[0]
+        try time("pantry action (stock change)") {
+            present.toggle()
+            XCTAssertTrue(try vault.pantrySetPresent(id: toggled, present: present))
+        }
     }
 }

@@ -262,6 +262,15 @@ final class DesignSnapshotTests: XCTestCase {
         try await shoot("\(device)-cook-step-ax", cookShot(), .light, .accessibility2)
         cook.finish()
         try await shoot("\(device)-cook-finish-light", cookShot(), .light, .large)
+        // The pantry offer (#189, US3): Garlic marked out, with what's left.
+        await cook.preparePantryOffer(using: library)
+        if let garlic = cook.pantryOffer?.items.first(where: { $0.name == "Garlic" })?.id {
+            cook.togglePantryItem(garlic)
+            cook.setPantryLeft(garlic, "2 cloves")
+        }
+        try await shoot("\(device)-cook-finish-pantry-light", cookShot(), .light, .large)
+        try await shoot("\(device)-cook-finish-pantry-dark", cookShot(), .dark, .large)
+        try await shoot("\(device)-cook-finish-pantry-ax", cookShot(), .light, .accessibility2)
         cook.dropPlanForLock()
         let lock = AnyView(LockView()
             .environmentObject(VaultController(directory: dir))

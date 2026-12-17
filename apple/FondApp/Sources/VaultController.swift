@@ -102,6 +102,10 @@ final class VaultController: ObservableObject {
     /// Called on the main actor after the vault opens and before it closes.
     var onUnlock: (() -> Void)?
     var onLock: (() -> Void)?
+    /// Called on the main actor when another library replaces this one
+    /// (restore or a fresh library), before `onLock`: anything tied to the
+    /// old library, like a post-cook pantry offer, must not carry over.
+    var onReplace: (() -> Void)?
 
     let directory: URL
     private let keyStore: VaultKeyStore
@@ -522,6 +526,7 @@ final class VaultController: ObservableObject {
         launchPrompt = false
         let wasOpen = vault != nil
         vault?.invalidate()
+        onReplace?()
         if wasOpen { onLock?() }
         if let closing = vault { retire(closing) }
         vault = nil

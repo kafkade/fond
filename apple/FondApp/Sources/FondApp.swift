@@ -181,6 +181,7 @@ struct FondApp: App {
             library?.detach()
             session?.dropPlanForLock()
         }
+        vault.onReplace = { [weak session] in session?.libraryReplaced() }
         // A timer that rings while fond is in front and whose notification
         // can't sound (notifications off, or not scheduled) rings in the app.
         session.timers.onFinish = { [weak session] finished in

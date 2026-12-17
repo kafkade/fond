@@ -749,6 +749,9 @@ private struct FinishScreen: View {
                     .frame(maxWidth: 480)
                     .padding(.top, 12)
                 }
+                PantryOfferSection()
+                    .frame(maxWidth: 480)
+                    .padding(.top, 12)
                 VStack(spacing: 12) {
                     if session.logged {
                         Label("Logged", systemImage: "checkmark")
@@ -785,6 +788,13 @@ private struct FinishScreen: View {
                 }
             }
         }
+        // Built once per cooked version (and again after a relock), so the
+        // owner's choices survive redraws; `nil` plan means no offer.
+        .task(id: plan?.revision) {
+            if plan == nil || session.pantryOffer == nil {
+                await session.preparePantryOffer(using: library)
+            }
+        }
     }
 
     private var detail: String {
@@ -799,6 +809,122 @@ private struct FinishScreen: View {
             }
         }
         return parts.joined(separator: " · ")
+    }
+}
+
+/// "Ran out of anything?" after cooking (#189, US3, mockup A): the pantry
+/// items that went into this version, none selected. A selected item is marked
+/// out of stock, with what's left if the owner types it; nothing changes until
+/// Mark Out.
+private struct PantryOfferSection: View {
+    @EnvironmentObject private var library: LibraryModel
+    @EnvironmentObject private var session: CookSessionModel
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let applied = session.pantryApplied {
+                banner(applied)
+            } else {
+                if let notice = session.pantryNotice {
+                    banner(notice)
+                        .padding(.bottom, session.pantryOffer == nil ? 0 : 12)
+                }
+                if let offer = session.pantryOffer {
+                    offerList(offer)
+                }
+            }
+        }
+        .multilineTextAlignment(.leading)
+    }
+
+    private func banner(_ text: String) -> some View {
+        Text(text)
+            .font(.subheadline)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12)
+            .background(FondTheme.olive.opacity(0.13), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    @ViewBuilder
+    private func offerList(_ offer: CookSessionModel.PantryOffer) -> some View {
+        Text("Ran out of anything?")
+            .font(.headline)
+            .accessibilityAddTraits(.isHeader)
+        Text("From your pantry, used in this recipe. Nothing changes unless you mark it.")
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .padding(.top, 2)
+            .fixedSize(horizontal: false, vertical: true)
+        ForEach(offer.items) { item in
+            row(item)
+            Divider()
+        }
+        let count = offer.items.filter(\.selected).count
+        Button {
+            Task { await session.applyPantryOffer(using: library) }
+        } label: {
+            Text(count == 0 ? "Mark Out" : "Mark \(count) Out")
+                .frame(minWidth: 200)
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.large)
+        .disabled(count == 0 || session.applyingPantry)
+        .frame(maxWidth: .infinity)
+        .padding(.top, 14)
+    }
+
+    @ViewBuilder
+    private func row(_ item: CookSessionModel.PantryOfferItem) -> some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: 10))
+        layout {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(item.name)
+                if let quantity = item.shownQuantity {
+                    Text(quantity).font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+            .accessibilityHidden(true)
+            if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
+            Button {
+                session.togglePantryItem(item.id)
+            } label: {
+                Text(item.selected ? "Out" : "Used up")
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 5)
+                    // White on the dark-mode olive is too faint; dark text reads.
+                    .foregroundStyle(item.selected ? (colorScheme == .dark ? Color.black : Color.white) : Color.secondary)
+                    .background(item.selected ? FondTheme.olive : Color.clear, in: Capsule())
+                    .overlay(Capsule().strokeBorder(item.selected ? Color.clear : Color.secondary.opacity(0.5), lineWidth: 1.5))
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .frame(minHeight: 44)
+            .accessibilityLabel([item.name, item.shownQuantity, "used up"].compactMap { $0 }.joined(separator: ", "))
+            .accessibilityValue(item.selected ? "marked out" : "not marked")
+            .accessibilityAddTraits(item.selected ? [.isSelected] : [])
+            .accessibilityHint("Marks it out of stock when you tap Mark Out")
+        }
+        .padding(.vertical, 6)
+        if item.selected, item.seenQty != nil {
+            HStack(spacing: 8) {
+                Text("Left").font(.footnote).foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                TextField("Optional", text: Binding(
+                    get: { session.pantryOffer?.items.first { $0.id == item.id }?.left ?? "" },
+                    set: { session.setPantryLeft(item.id, $0) }))
+                    .textFieldStyle(.roundedBorder)
+                    .frame(maxWidth: 180)
+                    .accessibilityLabel("What's left of \(item.name), optional")
+                Spacer()
+            }
+            .padding(.bottom, 8)
+        }
     }
 }
 
