@@ -154,24 +154,24 @@ None.
 | FR-005 | `cargo test -p fond-store vault::pantry::tests::readd_revives_in_one_batch_and_restore_keeps_details` | Pass (core) | `readd_revives_in_one_batch_and_restore_keeps_details`; the "see deleted items" screen is pending (T024) |
 | FR-006 | `cargo test -p fond-core pantry` (D1-B cases, tie-break, rounding, empty total) and the recipe screen | Pass | `cargo test -p fond-core pantry` 7 passed; optional ingredients are read since T048; recipe screen per mockup A (T033), `PantryTests` `testShownCoverageFollowsThePantry` (scenario 4) passed on macOS and the iOS Simulator |
 | FR-007 | Same fixture inputs through `fond-core` and `FondVault.pantry_coverage` on macOS and iOS Simulator (`PantryTests.swift`) | Pass | `testCoverageFollowsTheSharedRule` (the T027 table) passed on macOS and the iOS Simulator (2026-12-15) |
-| FR-008 | `CookModeTests.swift`: offer lists matches unselected; skip, confirm one, stale reload, changed recipe → no offer | Pending | |
+| FR-008 | `CookModeTests.swift`: offer lists matches unselected; skip, confirm one, stale reload, changed recipe → no offer | Pass | `CookSessionTests` offer tests (list unselected, skip, confirm one with what's left, stale reload, no match, changed recipe, relock) passed on macOS and the iOS Simulator (2026-12-16) |
 | FR-009 | `cargo test -p fond-store vault::pantry::tests::cooking_logging_importing_never_touch_pantry` | Pass | `cooking_logging_importing_never_touch_pantry` |
 | FR-010 | Shape tests: each action leaves one outbox entry with the expected ops (`vault::pantry::tests`) | Pass | `each_action_is_one_change`, `the_api_writes_the_single_device_fixture_ops` |
 | FR-011 | `cargo test -p fond-store vault::` export and snapshot tests with a deleted pantry item | Pass | `pantry_items_round_trip_through_snapshots_and_open_exports`; FFI coverage ignores deleted items |
-| FR-012 | `PlaintextAtRestTests.swift` pantry markers; review of error messages | Pending | |
+| FR-012 | `PlaintextAtRestTests.swift` pantry markers; review of error messages | Pass (markers) | `testNoJourneyLeavesAuthoredContentReadableInTheContainer` with pantry name, qty, unit, par passed on macOS and the iOS Simulator; error messages name fields and rules (`entity::validate`) |
 | FR-013 | Quickstart step 7 (airplane mode, no Apple Account) | Pending | |
 | FR-014 | VoiceOver and Dynamic Type pass on Pantry screens (manual, both devices) | Pending | |
-| FR-015 | `Fond` scheme tests on macOS and iOS Simulator (CI `apple` job) | Pending | |
+| FR-015 | `Fond` scheme tests on macOS and iOS Simulator (CI `apple` job) | Pass (local) | 130 tests passed (1 skipped) on macOS and the iOS Simulator (2026-12-16); CI runs on the PR |
 | FR-016 | `cargo test -p fond-store --test pantry_ops_model` (fixtures 01–15) | Pass | `cargo test -p fond-store --test pantry_ops_model` 3 passed (15 fixtures) |
-| FR-017 | `cargo test -p fond-ffi --features sqlcipher --test lifecycle` pantry cases | Pass (FFI) | `cargo test -p fond-ffi --features sqlcipher --test lifecycle` 14 passed; app relock and restore cases pending (T042) |
+| FR-017 | `cargo test -p fond-ffi --features sqlcipher --test lifecycle` pantry cases | Pass | `lifecycle` 14 passed; app cases `VaultControllerTests` relock and restore during a pantry update passed on macOS and the iOS Simulator |
 | SC-001 | Quickstart step 1 timed by hand during dogfood | Pending | |
-| SC-002 | `LibraryPerformanceTests.swift` pantry cases (Simulator/macOS) and quickstart step 9 on owner devices | Pending | |
+| SC-002 | `LibraryPerformanceTests.swift` pantry cases (Simulator/macOS) and quickstart step 9 on owner devices | Pass (Simulator, macOS) | 500 items: list 1.6–1.7 ms, coverage 0.7–0.8 ms, one action 0.2–0.3 ms; owner devices pending (T047) |
 | SC-003 | `cargo test -p fond-core pantry` fixture table, and `PantryTests.swift` on both platforms | Pass | `fond-core` table, FFI tests, and `PantryTests` on macOS and the iOS Simulator |
 | SC-004 | FR-009 test plus dogfood log review | Pending | |
 | SC-005 | Snapshot and open-export round-trip tests with pantry rows (`vault::` tests) and quickstart step 8 | Pass (automated) | round-trip test above; owner-device step pending (T047) |
-| SC-006 | `PlaintextAtRestTests.swift` with name, qty, unit, and par markers | Pending | |
+| SC-006 | `PlaintextAtRestTests.swift` with name, qty, unit, and par markers | Pass | journey passed on macOS and the iOS Simulator (2026-12-16) |
 | SC-007 | `cargo test -p fond-store --test pantry_ops_model` (all permutations and duplicates) | Pass | fixture 09 alone: 40,320 delivery orders checked |
-| SC-008 | `cargo test -p fond-ffi --features sqlcipher --test lifecycle` and `VaultControllerTests.swift` relock during a pantry action | Pass (FFI) | three lifecycle tests; app cases pending (T042) |
+| SC-008 | `cargo test -p fond-ffi --features sqlcipher --test lifecycle` and `VaultControllerTests.swift` relock during a pantry action | Pass | three lifecycle tests; `testRelockDuringAPantryUpdateLeavesAllOrNothingAndDropsTheOffer`, `testRestoreDuringAPantryUpdateWaitsForItAndTheRestoredLibraryIsUntouched` |
 
 ## Revisions
 
@@ -200,11 +200,9 @@ None.
   not used. VoiceOver reads the summary as one element and adds "in your pantry as …" or "not in your
   pantry" to each row. When no ingredient counts (none, or only optional ones) there is no summary. Nothing
   shows until a result for the displayed revision lands. Empty pantry: the summary stays ("0 of 4 in stock ·
-  0%") with the line "Your pantry is empty. Add what you have in Pantry to see what's in stock." This is
-  **proposed, awaiting the maintainer**: the maintainer chose the layout but not between the two empty-pantry
-  treatments, so the build uses the one that keeps FR-006 unchanged until the maintainer confirms it; the
-  alternative is to hide coverage while the pantry is empty, which needs an FR-006 revision (both are on
-  `mockups/coverage-states.png`). The line is plain text, not a link, because the recipe screen has no route
+  0%") with the line "Your pantry is empty. Add what you have in Pantry to see what's in stock." Confirmed
+  by the maintainer on 2026-12-16 (option A, the treatment that keeps FR-006 unchanged; hiding coverage while
+  the pantry is empty was the alternative). The line is plain text, not a link, because the recipe screen has no route
   to Pantry at compact width. Mockups:
   [mockups/coverage-a-inline.png](mockups/coverage-a-inline.png),
   [mockups/coverage-states.png](mockups/coverage-states.png).
@@ -232,6 +230,22 @@ None.
   when nothing was saved. Without this, an edit from 4 to 6 servings would rescale the new text back to 4,
   and a saved multiplier on a recipe that gains a serving count would scale it to 1 serving. Tested in
   `PantryTests.testAnEditKeepsTheSavedScaleOrTakesTheNewServings`.
+- 2026-12-16 (T038, maintainer chose mockup A "Inline"): the finish screen shows "Ran out of anything?" between
+  the timers and the buttons, listing the in-stock pantry items that covered the cooked version, in recipe
+  order, each with its quantity; nothing is selected. Each item has a "Used up" control that becomes a filled
+  "Out" (text, not colour, carries the state); a marked item with a quantity gets an optional "Left" field.
+  "Mark N Out" applies the selected items as one change (D2-A): out of stock, with the typed quantity if any.
+  On `Stale`, nothing is saved and the list is read again with "Your pantry changed while this was open, so
+  nothing was saved. Here it is again; check and mark out again." After saving, one line replaces the offer
+  ("Garlic is marked out in your pantry, with 2 cloves left."). No offer when nothing matched or the recipe
+  changed during the cook; logging the cook is unaffected. The offer belongs to the library session it was
+  built in: relock, restore, or replace drops it, and a late apply in an ended session writes nothing. Review
+  (gpt-6.2-sol, four rounds, no blocking issues) added: a restored library never gets the old cook's offer,
+  even with the same recipe and pantry IDs (the vault controller signals a replace, and the cook stops
+  offering until a new cook begins); a reply for a plan that has since changed is dropped; the "changed"
+  notice stays even when nothing is left to offer; a failed save keeps the offer and says to try again.
+  Mockups: [mockups/offer-a-inline.png](mockups/offer-a-inline.png),
+  [mockups/offer-states.png](mockups/offer-states.png).
 - 2026-12-14 (after `/speckit-analyze`, wording only, no design change): the source tree also touches
   `apple/FondApp/Sources/CookSessionModel.swift` (the post-cook offer lives in the cook session, research R5)
   and `crates/fond-store/src/vault/tests.rs` (snapshot and export round-trips with pantry rows, SC-005).

@@ -448,4 +448,211 @@ final class CookSessionTests: XCTestCase {
             CookSessionModel.factor(.init(servings: nil, factor: 1.5, smart: false), originalServings: nil),
             .multiplier(value: 1.5))
     }
+
+    // MARK: - The pantry offer after cooking (#189, US3, FR-008)
+
+    /// Stock the pantry with `names` (Rice gets a quantity); IDs by name.
+    @discardableResult
+    private func stock(_ names: [String]) throws -> [String: String] {
+        var ids: [String: String] = [:]
+        for name in names {
+            let id = try vault.pantryAdd(name: name).id
+            ids[name] = id
+            if name == "Rice" {
+                _ = try vault.pantryEdit(id: id, edit: PantryEditDto(
+                    name: nil, qty: .set(text: "1 1/2"), unit: .set(text: "kg"), par: .keep, expiry: .keep))
+            }
+        }
+        return ids
+    }
+
+    /// Plan, cook every step, and reach the finish.
+    private func cookToTheEnd() async throws {
+        session.begin(recipeID: recipeID, scale: nil, smart: false, scene: nil)
+        await session.load(using: library)
+        session.start(in: library)
+        await session.load(using: library)
+        for _ in 0..<3 { session.next() }
+        XCTAssertEqual(session.phase, .finished)
+    }
+
+    private func item(_ id: String?) throws -> PantryItemDto {
+        let id = try XCTUnwrap(id)
+        return try XCTUnwrap(try vault.pantryItems(includeDeleted: true).first { $0.id == id })
+    }
+
+    func testTheOfferListsTheMatchesUnselectedAndSkippingChangesNothing() async throws {
+        let ids = try stock(["Water", "Rice", "Salt"])
+        try await cookToTheEnd()
+        await session.preparePantryOffer(using: library)
+        let offer = try XCTUnwrap(session.pantryOffer)
+        XCTAssertEqual(offer.items.map(\.name), ["Rice", "Water"], "recipe order; Salt isn't in it")
+        XCTAssertTrue(offer.items.allSatisfy { !$0.selected }, "none selected")
+        XCTAssertEqual(offer.items.first?.shownQuantity, "1½ kg")
+
+        // Logging is unaffected by the offer.
+        let loggedCook = try await session.logCook(note: nil, using: library)
+        XCTAssertTrue(loggedCook)
+        XCTAssertTrue(session.logged)
+        XCTAssertNotNil(session.pantryOffer)
+
+        // Skipping is finishing without marking anything.
+        session.end()
+        XCTAssertNil(session.pantryOffer)
+        for id in ids.values { XCTAssertTrue(try item(id).present) }
+        XCTAssertEqual(try item(ids["Rice"]).qty, "1 1/2")
+    }
+
+    func testConfirmingMarksOutOnlyTheSelectedItemWithWhatIsLeft() async throws {
+        let ids = try stock(["Rice", "Water"])
+        try await cookToTheEnd()
+        await session.preparePantryOffer(using: library)
+        // Nothing is applied without a selection.
+        await session.applyPantryOffer(using: library)
+        XCTAssertTrue(try item(ids["Rice"]).present)
+
+        let rice = try XCTUnwrap(ids["Rice"])
+        session.togglePantryItem(rice)
+        session.setPantryLeft(rice, "1 cup")
+        let before = library.pantry.changeToken
+        await session.applyPantryOffer(using: library)
+        XCTAssertNil(session.pantryOffer)
+        XCTAssertEqual(session.pantryApplied, "Rice is marked out in your pantry, with 1 cup left.")
+        XCTAssertFalse(try item(rice).present)
+        XCTAssertEqual(try item(rice).qty, "1 cup")
+        XCTAssertTrue(try item(ids["Water"]).present, "no other item changes")
+        XCTAssertGreaterThan(library.pantry.changeToken, before, "the pantry list and coverage refresh")
+
+        // Finishing again offers nothing more.
+        session.finish()
+        await session.preparePantryOffer(using: library)
+        XCTAssertNil(session.pantryOffer)
+        XCTAssertNotNil(session.pantryApplied)
+    }
+
+    func testAChangeMeanwhileSavesNothingAndShowsTheOfferAgain() async throws {
+        let ids = try stock(["Rice", "Water"])
+        let rice = try XCTUnwrap(ids["Rice"])
+        try await cookToTheEnd()
+        await session.preparePantryOffer(using: library)
+        session.togglePantryItem(rice)
+        // Another device (or the Pantry screen) changes Rice first.
+        _ = try vault.pantryEdit(id: rice, edit: PantryEditDto(
+            name: nil, qty: .set(text: "2"), unit: .keep, par: .keep, expiry: .keep))
+        await session.applyPantryOffer(using: library)
+
+        let offer = try XCTUnwrap(session.pantryOffer)
+        XCTAssertTrue(offer.reloaded)
+        XCTAssertEqual(session.pantryNotice, CookSessionModel.staleNotice)
+        XCTAssertNil(session.pantryApplied)
+        XCTAssertEqual(offer.items.first { $0.id == rice }?.seenQty, "2", "read again")
+        XCTAssertTrue(offer.items.allSatisfy { !$0.selected }, "the owner reviews again")
+        XCTAssertTrue(try item(rice).present, "nothing was saved")
+        XCTAssertEqual(try item(rice).qty, "2")
+    }
+
+    func testAStaleUpdateThatLeavesNothingToOfferStillSaysNothingWasSaved() async throws {
+        let ids = try stock(["Rice"])
+        let rice = try XCTUnwrap(ids["Rice"])
+        try await cookToTheEnd()
+        await session.preparePantryOffer(using: library)
+        session.togglePantryItem(rice)
+        _ = try vault.pantryDelete(id: rice)
+        await session.applyPantryOffer(using: library)
+        XCTAssertNil(session.pantryOffer, "nothing left to offer")
+        XCTAssertNil(session.pantryApplied, "it never looks saved")
+        XCTAssertEqual(session.pantryNotice, CookSessionModel.staleNotice)
+    }
+
+    func testAnOfferReadWhileThePlanChangesIsNeverShown() async throws {
+        try stock(["Rice"])
+        try await cookToTheEnd()
+        // Whether the read has started or not when the plan changes, its
+        // reply is dropped.
+        let preparing = Task { await session.preparePantryOffer(using: library) }
+        await Task.yield()
+        session.apply(.changed)
+        await preparing.value
+        XCTAssertNil(session.pantryOffer)
+        await session.preparePantryOffer(using: library)
+        XCTAssertNil(session.pantryOffer, "a changed plan offers nothing")
+    }
+
+    func testAReplacedLibraryNeverGetsThisCooksOffer() async throws {
+        let ids = try stock(["Rice"])
+        try await cookToTheEnd()
+        await session.preparePantryOffer(using: library)
+        session.togglePantryItem(try XCTUnwrap(ids["Rice"]))
+        await session.applyPantryOffer(using: library)
+        XCTAssertNotNil(session.pantryApplied)
+
+        // A restore keeps recipe and pantry IDs; the cook is still this one.
+        session.libraryReplaced()
+        XCTAssertNil(session.pantryApplied)
+        XCTAssertNil(session.pantryOffer)
+        _ = try vault.pantrySetPresent(id: try XCTUnwrap(ids["Rice"]), present: true)
+        await session.preparePantryOffer(using: library)
+        XCTAssertNil(session.pantryOffer, "the replacement's pantry isn't the one this cook used")
+
+        // A new cook in the replacement offers again.
+        session.end()
+        try await cookToTheEnd()
+        await session.preparePantryOffer(using: library)
+        XCTAssertNotNil(session.pantryOffer)
+    }
+
+    func testNoOfferWhenNothingMatchesOrTheRecipeChangedDuringTheCook() async throws {
+        try stock(["Salt"])
+        try await cookToTheEnd()
+        await session.preparePantryOffer(using: library)
+        XCTAssertNil(session.pantryOffer, "nothing matched")
+        session.end()
+
+        try stock(["Rice"])
+        session.begin(recipeID: recipeID, scale: nil, smart: false, scene: nil)
+        await session.load(using: library)
+        session.start(in: library)
+        await session.load(using: library)
+        let revision = try plan().revision
+        _ = try vault.saveRecipeText(id: recipeID, baseRev: revision, text: text + "\nServe hot.\n")
+        await session.load(using: library)
+        guard case .changed = session.planState else { return XCTFail("expected changed") }
+        session.finish()
+        await session.preparePantryOffer(using: library)
+        XCTAssertNil(session.pantryOffer, "fond can't tell which version was cooked")
+        let loggedAfterChange = try await session.logCook(note: nil, using: library)
+        XCTAssertTrue(loggedAfterChange, "logging still works")
+    }
+
+    func testRelockDiscardsTheOfferAndALateUpdateNeverLands() async throws {
+        let ids = try stock(["Rice"])
+        let rice = try XCTUnwrap(ids["Rice"])
+        try await cookToTheEnd()
+        await session.preparePantryOffer(using: library)
+        session.togglePantryItem(rice)
+        let offer = try XCTUnwrap(session.pantryOffer)
+
+        library.detach()
+        session.dropPlanForLock()
+        XCTAssertNil(session.pantryOffer)
+        // A write in the ended session (an apply that was in flight) is refused.
+        let late = try await library.pantry.applyUpdate(
+            [PantryChangeDto(id: rice, seenPresent: true, seenQty: "1 1/2", qty: .keep)], in: offer.session)
+        XCTAssertNil(late)
+        XCTAssertTrue(try item(rice).present)
+
+        // After unlock the offer is read again, unselected.
+        library.attach(vault)
+        await settle("the library") { self.library.phase == .ready }
+        await session.load(using: library)
+        await session.preparePantryOffer(using: library)
+        XCTAssertEqual(session.pantryOffer?.items.map(\.selected), [false])
+    }
+
+    func testTheAppliedLineNamesWhatChanged() {
+        typealias Item = CookSessionModel.PantryOfferItem
+        let garlic = Item(id: "a", name: "Garlic", seenPresent: true, seenQty: "1", unit: "head", selected: true, left: "")
+        XCTAssertEqual(CookSessionModel.appliedText([garlic]), "Garlic is marked out in your pantry.")
+        XCTAssertEqual(CookSessionModel.appliedText([garlic, garlic]), "2 items are marked out in your pantry.")
+    }
 }
