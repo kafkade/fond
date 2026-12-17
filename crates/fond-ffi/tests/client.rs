@@ -540,9 +540,25 @@ fn preview_ingredients_parses_inline_markup() {
 #[test]
 fn storage_engine_reports_the_linked_sqlite() {
     let engine = fond_ffi::storage_engine().unwrap();
-    assert!(!engine.sqlite_version.is_empty());
+    // CVE-2026-119375 (#219) is fixed in SQLite 3.54.0 and SQLCipher 4.20.0.
+    let version = |text: &str| -> Vec<u32> {
+        let number = text.split_whitespace().next().unwrap_or("");
+        number
+            .split('.')
+            .map(|p| p.parse().expect("a numeric version"))
+            .collect()
+    };
+    assert!(
+        version(&engine.sqlite_version) >= vec![3, 54, 0],
+        "{}",
+        engine.sqlite_version
+    );
     if cfg!(feature = "sqlcipher") {
-        assert!(engine.cipher_version.is_some());
+        let cipher = engine
+            .cipher_version
+            .as_deref()
+            .expect("SQLCipher is linked");
+        assert!(version(cipher) >= vec![4, 20, 0], "{cipher}");
         if cfg!(target_vendor = "apple") {
             assert_eq!(engine.cipher_provider.as_deref(), Some("commoncrypto"));
         }

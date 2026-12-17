@@ -10,6 +10,18 @@ final class AppStorageEngineTests: XCTestCase {
         XCTAssertNotNil(engine.cipherVersion)
         XCTAssertEqual(engine.cipherProvider, "commoncrypto")
     }
+
+    /// CVE-2026-119375 (#219) is fixed in SQLite 3.54.0 and SQLCipher 4.20.0.
+    func testTheEngineIsPastCVE2026119375() throws {
+        let engine = try storageEngine()
+        func version(_ text: String) -> [Int] {
+            (text.split(separator: " ").first ?? "").split(separator: ".").compactMap { Int($0) }
+        }
+        let cipher = try XCTUnwrap(engine.cipherVersion)
+        XCTAssertTrue(version(cipher).lexicographicallyPrecedes([4, 20, 0]) == false, "SQLCipher \(cipher)")
+        XCTAssertTrue(version(engine.sqliteVersion).lexicographicallyPrecedes([3, 54, 0]) == false,
+                      "SQLite \(engine.sqliteVersion)")
+    }
 }
 
 /// The library on a real keyed vault: sample import, browse, search, scale, and
