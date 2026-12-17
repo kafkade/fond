@@ -32,6 +32,7 @@ mod sync;
 
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 use refinery::embed_migrations;
 use rusqlite::config::DbConfig;
@@ -102,6 +103,9 @@ fn system_clock() -> u64 {
 pub struct Vault {
     conn: Connection,
     clock: Clock,
+    /// The projection authorizer's mode: `true` only while a projection
+    /// rebuild holds the guard (ADR-026).
+    projection_only: Arc<AtomicBool>,
 }
 
 impl Vault {
@@ -120,9 +124,11 @@ impl Vault {
         check_format(&conn)?;
         conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, false)?;
         init(&mut conn)?;
+        let projection_only = projection::install_authorizer(&mut conn)?;
         Ok(Self {
             conn,
             clock: Arc::new(system_clock),
+            projection_only,
         })
     }
 
@@ -131,9 +137,12 @@ impl Vault {
     pub(crate) fn open_in_memory_for_tests() -> Self {
         let mut conn = Connection::open_in_memory().expect("in-memory database");
         init(&mut conn).expect("vault migrations");
+        let projection_only =
+            projection::install_authorizer(&mut conn).expect("projection authorizer");
         Self {
             conn,
             clock: Arc::new(system_clock),
+            projection_only,
         }
     }
 
