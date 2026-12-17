@@ -564,6 +564,175 @@ final class VaultControllerTests: XCTestCase {
         XCTAssertNotNil(store.allKeys[staged.keyID], "the switched-in library keeps its key")
     }
 
+    /// A cook finished on this library, with a pantry offer open and both
+    /// items selected with a typed quantity (#189, SC-008). Returns their IDs.
+    private func finishedCookWithAnOffer(
+        _ c: VaultController, library: LibraryModel, cook: CookSessionModel
+    ) async throws -> [String] {
+        let vault = try XCTUnwrap(c.vault)
+        let recipe = try vault.createRecipe(
+            text: "---\ntitle: Rice\n---\nRinse @rice{1%cup} and add @salt{}.\n", slug: nil)
+        var ids: [String] = []
+        for (name, qty) in [("Rice", "2"), ("Salt", "1")] {
+            let id = try vault.pantryAdd(name: name).id
+            _ = try vault.pantryEdit(id: id, edit: PantryEditDto(
+                name: nil, qty: .set(text: qty), unit: .set(text: "kg"), par: .keep, expiry: .keep))
+            ids.append(id)
+        }
+        library.attach(vault)
+        c.onLock = { [weak library, weak cook] in
+            library?.detach()
+            cook?.dropPlanForLock()
+        }
+        c.onReplace = { [weak cook] in cook?.libraryReplaced() }
+        try await waitFor("the library") {
+            if case .failed = library.phase { return true }
+            return library.phase == .ready
+        }
+        guard library.phase == .ready else {
+            XCTFail("the library failed to load: \(library.phase)")
+            throw CancellationError()
+        }
+        cook.begin(recipeID: recipe, scale: nil, smart: false, scene: nil)
+        await cook.load(using: library)
+        cook.start(in: library)
+        await cook.load(using: library)
+        cook.next()
+        await cook.preparePantryOffer(using: library)
+        for (id, left) in zip(ids, ["1", "0.5"]) {
+            cook.togglePantryItem(id)
+            cook.setPantryLeft(id, left)
+        }
+        guard cook.pantryOffer?.items.map(\.selected) == [true, true] else {
+            XCTFail("the offer wasn't built: \(String(describing: cook.pantryOffer))")
+            throw CancellationError()
+        }
+        return ids
+    }
+
+    /// Wait for `condition` on the main actor, or fail instead of hanging.
+    private func waitFor(_ what: String, _ condition: () -> Bool) async throws {
+        let deadline = Date().addingTimeInterval(10)
+        while !condition() {
+            guard Date() < deadline else {
+                XCTFail("timed out waiting for \(what)")
+                throw CancellationError()
+            }
+            await Task.yield()
+        }
+    }
+
+    /// Hold the library session's write lock until released, so a pantry
+    /// update is queued behind it.
+    private func holdWrites(_ session: LibrarySession) -> DispatchSemaphore {
+        let held = DispatchSemaphore(value: 0)
+        let release = DispatchSemaphore(value: 0)
+        DispatchQueue.global().async {
+            _ = try? session.admit {
+                held.signal()
+                release.wait()
+            }
+        }
+        held.wait()
+        return release
+    }
+
+    private func pantry(_ vault: FondVault?, _ ids: [String]) throws -> [(Bool, String?)] {
+        let items = try XCTUnwrap(vault).pantryItems(includeDeleted: false)
+        return try ids.map { id in
+            let item = try XCTUnwrap(items.first { $0.id == id })
+            return (item.present, item.qty)
+        }
+    }
+
+    func testRelockDuringAPantryUpdateWritesNothingAndDropsTheOffer() async throws {
+        let c = controller()
+        c.evaluate()
+        await c.createVault()
+        let library = LibraryModel(samplesURL: nil)
+        let cook = CookSessionModel()
+        let ids = try await finishedCookWithAnOffer(c, library: library, cook: cook)
+
+        let release = holdWrites(try XCTUnwrap(library.currentSession))
+        defer { release.signal() }
+        let applying = Task { await cook.applyPantryOffer(using: library) }
+        try await waitFor("the update to start") { cook.applyingPantry }
+        c.lock()
+        release.signal()
+        await applying.value
+        await c.drained()
+        XCTAssertNil(cook.pantryOffer, "the offer is gone with the session")
+        XCTAssertNil(cook.pantryApplied)
+
+        await c.unlock()
+        let after = try pantry(c.vault, ids)
+        XCTAssertEqual(after.map(\.0), [true, true], "neither item changed")
+        XCTAssertEqual(after.map(\.1), ["2", "1"])
+    }
+
+    func testAPantryUpdateThatFinishesBeforeRelockChangesBothItems() async throws {
+        let c = controller()
+        c.evaluate()
+        await c.createVault()
+        let library = LibraryModel(samplesURL: nil)
+        let cook = CookSessionModel()
+        let ids = try await finishedCookWithAnOffer(c, library: library, cook: cook)
+        await cook.applyPantryOffer(using: library)
+        c.lock()
+        await c.drained()
+        await c.unlock()
+        let after = try pantry(c.vault, ids)
+        XCTAssertEqual(after.map(\.0), [false, false])
+        XCTAssertEqual(after.map(\.1), ["1", "0.5"], "one change, both items")
+    }
+
+    func testRestoreDuringAPantryUpdateLeavesTheRestoredLibraryUntouched() async throws {
+        let c = controller()
+        c.evaluate()
+        await c.createVault()
+        let library = LibraryModel(samplesURL: nil)
+        let cook = CookSessionModel()
+        let ids = try await finishedCookWithAnOffer(c, library: library, cook: cook)
+        // A backup of this same library: the same recipe, revision, and pantry IDs.
+        let backupDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("fond-same-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: backupDir, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: backupDir) }
+        let file = backupDir.appendingPathComponent("library.fondbackup")
+        _ = try XCTUnwrap(c.vault).writeSnapshot(path: file.path, passphrase: Self.passphrase, cancel: ScanCancel())
+        let staged = try await c.prepareReplacement(from: .snapshot(file, passphrase: Self.passphrase))
+
+        let release = holdWrites(try XCTUnwrap(library.currentSession))
+        defer { release.signal() }
+        let applying = Task { await cook.applyPantryOffer(using: library) }
+        try await waitFor("the update to start") { cook.applyingPantry }
+        let replacing = Task { await c.replaceLibrary(with: staged) }
+        try await waitFor("the switch") { c.state == .switching }
+        release.signal()
+        await applying.value
+        await replacing.value
+        XCTAssertNil(cook.pantryOffer, "an open offer never reaches the restored library")
+
+        await c.unlock()
+        let after = try pantry(c.vault, ids)
+        XCTAssertEqual(after.map(\.0), [true, true], "the restored pantry is untouched")
+        XCTAssertEqual(after.map(\.1), ["2", "1"])
+
+        // The cook goes on in the restored library, but its offer never comes back.
+        library.attach(try XCTUnwrap(c.vault))
+        try await waitFor("the library") {
+            if case .failed = library.phase { return true }
+            return library.phase == .ready
+        }
+        guard library.phase == .ready else {
+            XCTFail("the library failed to load: \(library.phase)")
+            throw CancellationError()
+        }
+        await cook.load(using: library)
+        await cook.preparePantryOffer(using: library)
+        XCTAssertNil(cook.pantryOffer)
+    }
+
     func testEndingASessionNeverWaitsForAWriteInProgress() throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let vault = try FondVault.open(dataDir: directory.path, key: Data(repeating: 6, count: vaultKeyLength))

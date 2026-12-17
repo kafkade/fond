@@ -68,6 +68,57 @@ final class CookSessionModel: ObservableObject {
     /// Bumped by everything that makes an in-flight plan load stale.
     private var request = 0
 
+    // MARK: Pantry offer (#189, US3)
+
+    /// One in-stock pantry item that went into the cooked version, with the
+    /// stock it had when the offer was shown (the update is applied only if
+    /// it still has it).
+    struct PantryOfferItem: Identifiable, Equatable {
+        let id: String
+        let name: String
+        let seenPresent: Bool
+        let seenQty: String?
+        let unit: String?
+        var selected = false
+        /// What's left, typed by the owner; empty keeps the quantity.
+        var left = ""
+
+        /// "1 head", "½ bottle", or `nil` without a quantity.
+        var shownQuantity: String? {
+            guard let seenQty, !seenQty.isEmpty else { return nil }
+            return KitchenNumerals.typographic([seenQty, unit].compactMap { $0 }.joined(separator: " "))
+        }
+    }
+
+    /// The offer after cooking: the items, none selected, built in one
+    /// library session and only ever applied there. Never stored.
+    struct PantryOffer: Equatable {
+        var items: [PantryOfferItem]
+        /// The pantry changed after the offer was shown; it was read again.
+        var reloaded = false
+        let session: LibrarySession
+
+        static func == (a: PantryOffer, b: PantryOffer) -> Bool {
+            a.items == b.items && a.reloaded == b.reloaded && a.session === b.session
+        }
+    }
+
+    @Published var pantryOffer: PantryOffer?
+    /// What the confirmed update changed, for one line on the finish screen.
+    @Published private(set) var pantryApplied: String?
+    /// Why nothing was saved (the pantry changed, or the save failed); shown
+    /// with or without rows until the owner acts again.
+    @Published private(set) var pantryNotice: String?
+    @Published private(set) var applyingPantry = false
+    /// Bumped by everything that makes an in-flight offer stale.
+    private var offerRequest = 0
+    /// Off once another library replaced the one this cook started in: its
+    /// pantry is not the one the cook used.
+    private var pantryEligible = true
+
+    static let staleNotice = "Your pantry changed while this was open, so nothing was saved. Here it is again; check and mark out again."
+    static let failedNotice = "Your pantry couldn’t be updated. Try again."
+
     let alerts: TimerAlerts
     let timers: KitchenTimerModel
     private let clock: () -> Date
@@ -235,6 +286,139 @@ final class CookSessionModel: ObservableObject {
         return try await logCook(ticket, note: note, using: library)
     }
 
+    // MARK: - Pantry offer
+
+    /// Build the pantry offer for the version that was cooked, once the cook
+    /// is finished: the in-stock items that cover its ingredients, in recipe
+    /// order, none selected. No offer when nothing matched, the plan is gone,
+    /// the recipe changed (fond can't tell which version was cooked), or the
+    /// library was replaced since the cook started. The latest call wins; a
+    /// reply for a plan that has since changed is dropped.
+    func preparePantryOffer(using library: LibraryModel, notice: String? = nil) async {
+        offerRequest += 1
+        let current = offerRequest
+        guard pantryEligible, phase == .finished, pantryApplied == nil,
+              let recipeID, let revision, plan?.revision == revision,
+              let session = library.currentSession else {
+            pantryOffer = nil
+            return
+        }
+        let found = try? await library.perform(in: session) { vault, _ -> [PantryOfferItem] in
+            guard case .coverage(let coverage) = try vault.pantryCoverage(recipe: recipeID, expectedRevision: revision)
+            else { return [] }
+            let matched = coverage.ingredients.compactMap(\.matchedId)
+            guard !matched.isEmpty else { return [] }
+            let items = Dictionary(
+                try vault.pantryItems(includeDeleted: false).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            var seen = Set<String>()
+            return matched.compactMap { id in
+                guard seen.insert(id).inserted, let item = items[id], item.present else { return nil }
+                return PantryOfferItem(
+                    id: item.id, name: item.name, seenPresent: item.present, seenQty: item.qty, unit: item.unit)
+            }
+        }
+        guard current == offerRequest, library.isLive(session), stillOffering(recipeID, revision) else { return }
+        if notice != nil { pantryNotice = notice }
+        if let found, !found.isEmpty {
+            pantryOffer = PantryOffer(items: found, reloaded: notice != nil, session: session)
+        } else {
+            pantryOffer = nil
+        }
+    }
+
+    /// The finished cook of `recipeID` at `revision` can still be offered.
+    private func stillOffering(_ recipeID: String, _ revision: String) -> Bool {
+        pantryEligible && phase == .finished && pantryApplied == nil
+            && recipeID == self.recipeID && revision == self.revision && plan?.revision == revision
+    }
+
+    /// Apply the selected items as one change. `Stale` (something changed
+    /// since it was shown) writes nothing and reads the offer again; a failed
+    /// save keeps the offer to try again; an ended session drops it.
+    func applyPantryOffer(using library: LibraryModel) async {
+        guard let offer = pantryOffer, !applyingPantry, let recipeID, let revision,
+              stillOffering(recipeID, revision) else { return }
+        let chosen = offer.items.filter(\.selected)
+        guard !chosen.isEmpty else { return }
+        let changes = chosen.map { item in
+            let left = item.left.trimmingCharacters(in: .whitespacesAndNewlines)
+            return PantryChangeDto(
+                id: item.id, seenPresent: item.seenPresent, seenQty: item.seenQty,
+                qty: left.isEmpty ? .keep : .set(text: left))
+        }
+        offerRequest += 1
+        let current = offerRequest
+        applyingPantry = true
+        pantryNotice = nil
+        defer { applyingPantry = false }
+        let outcome: PantryUpdateDto?
+        do {
+            outcome = try await library.pantry.applyUpdate(changes, in: offer.session)
+        } catch {
+            guard current == offerRequest, library.isLive(offer.session) else { return }
+            pantryNotice = Self.failedNotice
+            return
+        }
+        guard current == offerRequest else { return }
+        switch outcome {
+        case .applied?:
+            pantryOffer = nil
+            pantryApplied = Self.appliedText(chosen)
+        case .stale?:
+            await preparePantryOffer(using: library, notice: Self.staleNotice)
+        case nil:
+            // The library locked or was replaced: the offer is gone with it.
+            pantryOffer = nil
+        }
+    }
+
+    /// "Garlic is marked out in your pantry, with 2 cloves left." or
+    /// "3 items are marked out in your pantry."
+    static func appliedText(_ items: [PantryOfferItem]) -> String {
+        guard items.count == 1, let item = items.first else {
+            return "\(items.count) items are marked out in your pantry."
+        }
+        let left = item.left.trimmingCharacters(in: .whitespacesAndNewlines)
+        return left.isEmpty
+            ? "\(item.name) is marked out in your pantry."
+            : "\(item.name) is marked out in your pantry, with \(left) left."
+    }
+
+    /// Select or unselect an offered item (by ID, so a reloaded offer never
+    /// gets another item's choice).
+    func togglePantryItem(_ id: String) {
+        guard let index = pantryOffer?.items.firstIndex(where: { $0.id == id }) else { return }
+        pantryOffer?.items[index].selected.toggle()
+    }
+
+    func setPantryLeft(_ id: String, _ text: String) {
+        guard let index = pantryOffer?.items.firstIndex(where: { $0.id == id }) else { return }
+        pantryOffer?.items[index].left = text
+    }
+
+    private func dropPantryOffer() {
+        offerRequest += 1
+        pantryOffer = nil
+        pantryApplied = nil
+        pantryNotice = nil
+        applyingPantry = false
+    }
+
+    /// The cooked version is no longer the shown one: no offer, and any
+    /// read in flight is dropped.
+    private func invalidatePantryOffer() {
+        offerRequest += 1
+        pantryOffer = nil
+    }
+
+    /// Another library replaced the one this cook started in (restore or a
+    /// fresh library): its pantry offer, and any later one, would describe a
+    /// pantry the cook didn't use.
+    func libraryReplaced() {
+        dropPantryOffer()
+        pantryEligible = false
+    }
+
     func back() {
         guard let step = currentStep, step > 0 else { return }
         phase = .cooking(step: step - 1)
@@ -255,6 +439,8 @@ final class CookSessionModel: ObservableObject {
         stepsTotal = nil
         logID = nil
         logged = false
+        dropPantryOffer()
+        pantryEligible = true
         phase = .plan
         planState = .loading
         planServe = nil
@@ -282,14 +468,21 @@ final class CookSessionModel: ObservableObject {
         stepsTotal = nil
         logID = nil
         logged = false
+        dropPantryOffer()
+        pantryEligible = true
         request += 1
     }
 
     /// On relock: drop the plan (titles, steps, ingredients); keep the cook.
+    /// The pantry offer belongs to the library session that just ended.
     func dropPlanForLock() {
         planState = .idle
         planServe = nil
         reloading = false
+        offerRequest += 1
+        pantryOffer = nil
+        pantryNotice = nil
+        applyingPantry = false
         request += 1
     }
 
@@ -355,9 +548,11 @@ final class CookSessionModel: ObservableObject {
         case .changed:
             planState = .changed
             timers.detachFromSteps()
+            invalidatePantryOffer()
         case .missing:
             planState = .missing
             timers.detachFromSteps()
+            invalidatePantryOffer()
         }
     }
 

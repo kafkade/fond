@@ -90,13 +90,42 @@ final class PlaintextAtRestTests: XCTestCase {
         _ = await library.photo(photoID, assetID: assetID, maxPixels: 256)
         XCTAssertFalse(try vault.search(query: marker, tag: nil).isEmpty)
 
-        // Cook mode with a typed timer label.
+        // The pantry (#189): an item named after the recipe's ingredient,
+        // with every detail carrying the marker.
+        let pantry = library.pantry
+        try await eventually("pantry") { pantry.loaded }
+        let added = try await pantry.add("\(marker) chicken")
+        let item = try XCTUnwrap(added).id
+        try await pantry.edit(item, PantryEditDto(
+            name: nil, qty: .set(text: "\(marker) qty"), unit: .set(text: "\(marker) unit"),
+            par: .set(text: "\(marker) par"), expiry: .set(text: "2027-01-31")))
+
+        // Cook mode with a typed timer label, then the post-cook pantry offer:
+        // mark the item out with what's left.
         let cook = CookSessionModel()
         cook.begin(recipeID: id, scale: nil, smart: false, scene: nil)
         await cook.load(using: library)
         cook.start(in: library)
         cook.startFreeTimer(seconds: 600, label: "\(marker) timer")
+        await cook.load(using: library)
+        cook.finish()
+        await cook.preparePantryOffer(using: library)
+        XCTAssertEqual(cook.pantryOffer?.items.map(\.id), [item], "the item covers the recipe")
+        cook.togglePantryItem(item)
+        cook.setPantryLeft(item, "\(marker) left")
+        await cook.applyPantryOffer(using: library)
+        XCTAssertNotNil(cook.pantryApplied, "the update was saved")
         cook.end()
+
+        // Rename, delete, and restore it.
+        let renamed = try await pantry.rename(item, to: "\(marker) thighs")
+        guard case .renamed(let thighs)? = renamed else { return XCTFail("renamed: \(String(describing: renamed))") }
+        try await pantry.delete(thighs)
+        try await pantry.restore(thighs)
+        try await eventually("pantry rows") { pantry.item(thighs)?.deleted == false }
+        let stocked = try XCTUnwrap(pantry.item(thighs))
+        XCTAssertEqual([stocked.qty, stocked.unit, stocked.par], ["\(marker) left", "\(marker) unit", "\(marker) par"])
+        XCTAssertFalse(stocked.present)
 
         // Delete and restore.
         _ = try vault.deleteRecipe(id: id)
@@ -158,6 +187,8 @@ final class PlaintextAtRestTests: XCTestCase {
         vault = try XCTUnwrap(controller.vault)
         library.attach(vault)
         try await eventually("restored rows") { library.recipes.count == 3 }
+        let restoredPantry = try vault.pantryItems(includeDeleted: true)
+        XCTAssertEqual(restoredPantry.filter { !$0.deleted }.map(\.name), ["\(marker) thighs"], "the pantry came back")
 
         // Relock, and let every handle close.
         library.detach()
