@@ -241,7 +241,7 @@ Native controls carry their platform shape and states, tinted olive. The compone
 
 ### Navigation
 
-- **Sidebar:** All Recipes (book.closed) and a Tags section (tag symbol per row), each with a count badge, with olive selection.
+- **Sidebar:** All Recipes (book.closed), Pantry (cabinet), and a Tags section (tag symbol per row), each with a count badge, with olive selection.
 - **Recipe row:** a 52pt photo thumbnail or monogram tile, then a title (headline, up to two lines), a meta line (secondary subheadline: total time · source), and up to two tags (olive caption). A "two versions" symbol trails when the recipe is in conflict.
 - **Monogram tile:** the recipe's initial in title3 semibold olive on olive wash, standing in for a missing photo. It is quiet on purpose.
 
@@ -286,6 +286,15 @@ Native controls carry their platform shape and states, tinted olive. The compone
 - **After the method:** two heads in `.title2` bold like Ingredients and Method, **Notes** and **Cooked**, each with a borderless olive "+" action (Add Note, Log a Cook) trailing, stacked under the head at accessibility sizes. Rows are flat with hairline dividers: a note's text in body over its date in secondary footnote; a cook's day ("Thursday, December 3") over a secondary line in middle dots ("6:04 PM · 1 hr, 12 min · 7 of 7 steps", only what was recorded), then its note in secondary body. Empty states are one secondary line ("No notes yet.", "Not cooked yet."). Edit and Delete live in the context menu and as accessibility actions; a deletion shows "Note deleted." with an Undo button for a few seconds.
 - **Sheets:** native grouped forms with Cancel and Save: New/Edit Note (a text editor), Log a Cook (a date-and-time picker and a note), and cook mode's Log This Cook (the cook's summary and a note).
 - **Library rows:** the meta line adds the rating (a star symbol and the digit) and "Cooked Dec 3", joined by middle dots, wrapping to two lines rather than clipping.
+
+### Pantry
+
+- **List:** a plain list under the large title "Pantry" with a secondary subtitle ("11 in stock · 3 out"). **Out · 3** comes first, as a ready shopping list: the name, the par as "need 1 kg" in secondary, and a borderless olive Back in Stock button (`arrow.uturn.backward.circle`, a 44pt target that doesn't make the row taller than an In Stock row). **In Stock · 11** follows: the name, then the quantity in kitchen numerals and a calendar symbol with the use-by date, both secondary. Section headers carry the stock state in words, never a colour. A plain olive Recently Deleted row with its count closes the list. Search is pinned; Add sits in the toolbar and asks only for a name.
+- **No checkmarks:** stock is in or out, never "done"; checkmarks belong to grocery lists. Swipe trailing to Mark Out (grey) or Delete, leading to Back in Stock (olive); the context menu and VoiceOver actions offer the same. At accessibility sizes the details move under the name.
+- **Item editor:** a grouped form: In Stock (switch), then Quantity, Unit, and Par Level as labelled rows with trailing values ("None" placeholders), Use By (a date picker, or Add Use-By Date), and the footer "Quantity, unit, and par are kept exactly as you type them." Rename… and the destructive Delete Item close it. On Mac the form opens with the item's name in `.title2` bold over "In stock" or "Out of stock". Removing a use-by date is reversible, so it stays olive, not red.
+- **Coverage on the card:** under the Ingredients head, "5 of 7 in stock · 71%" (the count semibold) beside a thin olive progress bar. Missing ingredients carry a small outlined "need" capsule in secondary before their quantity; optional ingredients never count as missing.
+- **After cooking:** on the Finish screen, "Ran out of anything?" (headline) and a secondary line saying nothing changes unless you mark it. Each matched item shows its stored quantity and a capsule toggle, outlined "Used up" until chosen and filled olive "Out" once chosen, with an optional "Left" field. Nothing is selected to start with; **Mark Out** (or "Mark 2 Out") changes only the chosen items.
+- No ember, no red or amber states: stock shows through words, order, olive, and secondary text.
 
 ### Ingredient row (signature)
 

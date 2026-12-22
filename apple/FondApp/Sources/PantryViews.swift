@@ -95,6 +95,9 @@ struct PantryList: View {
                         .badge(pantry.deleted.count)
                 }
                 .foregroundStyle(FondTheme.olive)
+                #if os(macOS)
+                .buttonStyle(.plain)
+                #endif
             }
         }
     }
@@ -104,10 +107,10 @@ struct PantryList: View {
         Group {
             if selection == nil {
                 NavigationLink { PantryItemEditor(pantry: pantry, id: item.id) } label: {
-                    PantryRow(item: item) { setPresent(item, true) }
+                    PantryRow(item: item, restock: { setPresent(item, true) }, markOut: { setPresent(item, false) })
                 }
             } else {
-                PantryRow(item: item) { setPresent(item, true) }
+                PantryRow(item: item, restock: { setPresent(item, true) }, markOut: { setPresent(item, false) })
                     .tag(item.id)
             }
         }
@@ -179,58 +182,91 @@ struct PantryList: View {
 
 /// One pantry row. Out: the name, the par as "need …", and Back in Stock.
 /// In stock: the name, its quantity in kitchen numerals, and its use-by date.
+/// At accessibility sizes any details move under the name.
 struct PantryRow: View {
     let item: PantryItemDto
     let restock: () -> Void
+    let markOut: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var quantity: String? {
         let text = [item.qty, item.unit].compactMap { $0 }.joined(separator: " ")
         return text.isEmpty ? nil : KitchenNumerals.typographic(text)
     }
 
+    private var hasDetails: Bool {
+        item.present ? quantity != nil || item.useByText != nil : item.par != nil
+    }
+
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text(item.name)
-                .lineLimit(2)
-            Spacer(minLength: 8)
-            if item.present {
-                if let quantity {
-                    Text(quantity).foregroundStyle(.secondary)
-                }
-                if let useBy = item.useByText {
-                    HStack(spacing: 3) {
-                        Image(systemName: "calendar").imageScale(.small)
-                        Text(useBy)
+        Group {
+            if typeSize.isAccessibilitySize, hasDetails {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(item.name)
+                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                        details
+                        Spacer(minLength: 0)
+                        if !item.present { restockButton }
                     }
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("Use by \(useBy)")
                 }
             } else {
-                if let par = item.par {
-                    Text("need \(KitchenNumerals.typographic(par))").foregroundStyle(.secondary)
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Text(item.name)
+                        .lineLimit(2)
+                    Spacer(minLength: 8)
+                    details
+                    if !item.present { restockButton }
                 }
-                Button(action: restock) {
-                    Image(systemName: "arrow.uturn.backward.circle")
-                        .imageScale(.large)
-                        #if os(iOS)
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
-                        #endif
-                }
-                .buttonStyle(.borderless)
-                .foregroundStyle(FondTheme.olive)
-                .help("Back in Stock")
-                .accessibilityLabel("Back in Stock")
             }
         }
         .monospacedDigit()
         .accessibilityElement(children: .combine)
         .accessibilityValue(item.present ? "In stock" : "Out of stock")
-        .accessibilityAction(named: item.present ? "Mark Out" : "Back in Stock") {
-            if !item.present { restock() }
+        .accessibilityActions {
+            if item.present {
+                Button("Mark Out", action: markOut)
+            } else {
+                Button("Back in Stock", action: restock)
+            }
         }
+    }
+
+    @ViewBuilder
+    private var details: some View {
+        if item.present {
+            if let quantity {
+                Text(quantity).foregroundStyle(.secondary)
+            }
+            if let useBy = item.useByText {
+                HStack(spacing: 3) {
+                    Image(systemName: "calendar").imageScale(.small)
+                    Text(useBy)
+                }
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Use by \(useBy)")
+            }
+        } else if let par = item.par {
+            Text("need \(KitchenNumerals.typographic(par))").foregroundStyle(.secondary)
+        }
+    }
+
+    private var restockButton: some View {
+        Button(action: restock) {
+            Image(systemName: "arrow.uturn.backward.circle")
+                .imageScale(.large)
+                #if os(iOS)
+                // A 44 pt target that doesn't make Out rows taller than In Stock rows.
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+                .padding(.vertical, -10)
+                #endif
+        }
+        .buttonStyle(.borderless)
+        .foregroundStyle(FondTheme.olive)
+        .help("Back in Stock")
+        .accessibilityLabel("Back in Stock")
     }
 }
 
@@ -280,6 +316,18 @@ struct PantryItemEditor: View {
                         do { try await pantry.setPresent(id, value) } catch { problem = "That change couldn’t be saved." }
                     }
                 }))
+            } header: {
+                #if os(macOS)
+                // The Mac's detail column has no title bar of its own: name the item.
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.name).font(.title2.bold()).foregroundStyle(.primary)
+                    Text(item.present ? "In stock" : "Out of stock").font(.body).foregroundStyle(.secondary)
+                }
+                .textCase(nil)
+                .padding(.bottom, 6)
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isHeader)
+                #endif
             }
             Section {
                 field("Quantity", $qty, .qty)
@@ -288,7 +336,7 @@ struct PantryItemEditor: View {
                 if let date = item.useByDate {
                     DatePicker("Use By", selection: Binding(get: { date }, set: { saveExpiry($0) }),
                                displayedComponents: .date)
-                    Button("Remove Use-By Date", role: .destructive) { saveExpiry(nil) }
+                    Button("Remove Use-By Date") { saveExpiry(nil) }
                 } else {
                     Button("Add Use-By Date") {
                         saveExpiry(Calendar.current.date(byAdding: .day, value: 7, to: .now))
@@ -300,6 +348,10 @@ struct PantryItemEditor: View {
             Section {
                 Button("Rename…") { renaming = item }
                 Button("Delete Item", role: .destructive) { delete() }
+                    #if os(macOS)
+                    // The olive tint otherwise wins over the destructive role.
+                    .tint(.red)
+                    #endif
             }
         }
         .formStyle(.grouped)
