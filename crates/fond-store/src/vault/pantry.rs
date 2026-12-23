@@ -142,7 +142,7 @@ fn write(name: &str, value: FieldValue) -> Result<FieldWrite, StoreError> {
     validate(spec, &value)
 }
 
-fn deleted_write(deleted: bool) -> FieldWrite {
+pub(super) fn deleted_write(deleted: bool) -> FieldWrite {
     FieldWrite {
         name: "deleted",
         json: Json::Bool(deleted),
@@ -155,7 +155,7 @@ fn static_name(name: &str) -> &'static str {
 }
 
 /// The text an edit leaves, or `None` to clear; `Keep` keeps `current`.
-fn edited(edit: &TextEdit, current: Option<&str>) -> Option<String> {
+pub(super) fn edited(edit: &TextEdit, current: Option<&str>) -> Option<String> {
     match edit {
         TextEdit::Keep => current.map(str::to_owned),
         TextEdit::Set(s) if s.is_empty() => None,

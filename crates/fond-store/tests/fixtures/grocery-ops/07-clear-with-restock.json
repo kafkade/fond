@@ -1,0 +1,187 @@
+{
+  "batches": [
+    {
+      "frontier": {},
+      "ops": [
+        {
+          "eid": "61875370-dc1a-8588-bf72-c775af446eef",
+          "entity": "pantry_item",
+          "hlc": {
+            "c": 0,
+            "w": 1764633600001
+          },
+          "id": "0190a000-0000-7000-8000-000000000001",
+          "op": "put",
+          "schema": 1,
+          "scope": "household",
+          "set": {
+            "deleted": false,
+            "name": "Milk",
+            "present": true
+          }
+        }
+      ],
+      "seq": 1,
+      "stream": "0190a000-0000-7000-8000-00000000000a"
+    },
+    {
+      "frontier": {},
+      "ops": [
+        {
+          "eid": "61875370-dc1a-8588-bf72-c775af446eef",
+          "entity": "pantry_item",
+          "hlc": {
+            "c": 0,
+            "w": 1764633600002
+          },
+          "id": "0190a000-0000-7000-8000-000000000002",
+          "op": "put",
+          "schema": 1,
+          "scope": "household",
+          "set": {
+            "present": false
+          }
+        }
+      ],
+      "seq": 2,
+      "stream": "0190a000-0000-7000-8000-00000000000a"
+    },
+    {
+      "frontier": {},
+      "ops": [
+        {
+          "eid": "0190c000-0000-7000-8000-0000000000f1",
+          "entity": "grocery_list",
+          "hlc": {
+            "c": 0,
+            "w": 1764633600003
+          },
+          "id": "0190a000-0000-7000-8000-000000000003",
+          "op": "put",
+          "schema": 1,
+          "scope": "household",
+          "set": {
+            "deleted": false,
+            "name": "Groceries"
+          }
+        },
+        {
+          "eid": "0190c000-0000-7000-8000-000000000001",
+          "entity": "grocery_item",
+          "hlc": {
+            "c": 1,
+            "w": 1764633600003
+          },
+          "id": "0190a000-0000-7000-8000-000000000004",
+          "op": "put",
+          "schema": 1,
+          "scope": "household",
+          "set": {
+            "aisle": "dairy_eggs",
+            "checked": false,
+            "deleted": false,
+            "list": "0190c000-0000-7000-8000-0000000000f1",
+            "name": "Milk"
+          }
+        }
+      ],
+      "seq": 3,
+      "stream": "0190a000-0000-7000-8000-00000000000a"
+    },
+    {
+      "frontier": {},
+      "ops": [
+        {
+          "eid": "0190c000-0000-7000-8000-000000000001",
+          "entity": "grocery_item",
+          "hlc": {
+            "c": 0,
+            "w": 1764633600004
+          },
+          "id": "0190a000-0000-7000-8000-000000000005",
+          "op": "put",
+          "schema": 1,
+          "scope": "household",
+          "set": {
+            "checked": true
+          }
+        }
+      ],
+      "seq": 4,
+      "stream": "0190a000-0000-7000-8000-00000000000a"
+    },
+    {
+      "frontier": {},
+      "ops": [
+        {
+          "eid": "0190c000-0000-7000-8000-000000000001",
+          "entity": "grocery_item",
+          "hlc": {
+            "c": 0,
+            "w": 1764633600005
+          },
+          "id": "0190a000-0000-7000-8000-000000000006",
+          "op": "put",
+          "schema": 1,
+          "scope": "household",
+          "set": {
+            "deleted": true
+          }
+        },
+        {
+          "eid": "61875370-dc1a-8588-bf72-c775af446eef",
+          "entity": "pantry_item",
+          "hlc": {
+            "c": 1,
+            "w": 1764633600005
+          },
+          "id": "0190a000-0000-7000-8000-000000000007",
+          "op": "put",
+          "schema": 1,
+          "scope": "household",
+          "set": {
+            "present": true
+          }
+        }
+      ],
+      "seq": 5,
+      "stream": "0190a000-0000-7000-8000-00000000000a"
+    }
+  ],
+  "description": "Clear a checked item and mark the matching pantry item in stock, in one change.",
+  "expect": {
+    "0190c000-0000-7000-8000-000000000001": {
+      "conflicts": [],
+      "fields": {
+        "aisle": "dairy_eggs",
+        "checked": true,
+        "deleted": true,
+        "list": "0190c000-0000-7000-8000-0000000000f1",
+        "name": "Milk",
+        "qty": null,
+        "recipe": null,
+        "unit": null
+      }
+    },
+    "0190c000-0000-7000-8000-0000000000f1": {
+      "conflicts": [],
+      "fields": {
+        "deleted": false,
+        "name": "Groceries"
+      }
+    },
+    "61875370-dc1a-8588-bf72-c775af446eef": {
+      "conflicts": [],
+      "fields": {
+        "deleted": false,
+        "expiry": null,
+        "name": "Milk",
+        "par": null,
+        "present": true,
+        "qty": null,
+        "unit": null
+      }
+    }
+  },
+  "name": "07-clear-with-restock"
+}

@@ -17,6 +17,9 @@ readme = "README.md"
 sqlcipher = ["rusqlite/bundled-sqlcipher"]
 
 [dependencies]
+# Pure rules the vault's grocery actions share with the app: aisles, name
+# normalization, and pantry matching.
+fond-core.workspace = true
 fond-domain.workspace = true
 fond-sync.workspace = true
 thiserror.workspace = true

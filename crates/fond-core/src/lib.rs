@@ -5,7 +5,9 @@
 //! network access are provided via trait implementations in
 //! downstream crates.
 
+pub mod grocery;
 pub mod ingredient_class;
+pub mod name;
 pub mod pantry;
 pub mod quantity;
 pub mod scale;

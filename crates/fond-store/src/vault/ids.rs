@@ -1,6 +1,7 @@
 //! Derived entity IDs, normalized names, and import source keys
 //! (ADR-025 §6.3).
 
+pub use fond_core::name::normalized_name;
 use uuid::Uuid;
 
 use super::jcs::Json;
@@ -20,13 +21,6 @@ pub fn derive_eid(material: &[&str]) -> Uuid {
     b[6] = (b[6] & 0x0f) | 0x80;
     b[8] = (b[8] & 0x3f) | 0x80;
     Uuid::from_bytes(b)
-}
-
-/// Trim characters with the Unicode `White_Space` property from both ends,
-/// then apply the default full lowercase mapping (including final sigma). No
-/// other normalization (no NFC).
-pub fn normalized_name(name: &str) -> String {
-    name.trim_matches(char::is_whitespace).to_lowercase()
 }
 
 /// Lowercase hyphenated text form of a UUID (ADR-025 §2).

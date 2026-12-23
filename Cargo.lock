@@ -1415,6 +1415,7 @@ dependencies = [
  "chrono",
  "cooklang",
  "directories",
+ "fond-core",
  "fond-domain",
  "fond-sync",
  "libc",

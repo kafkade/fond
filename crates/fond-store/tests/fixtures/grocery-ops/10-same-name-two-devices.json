@@ -1,0 +1,152 @@
+{
+  "batches": [
+    {
+      "frontier": {},
+      "ops": [
+        {
+          "eid": "0190c000-0000-7000-8000-0000000000f1",
+          "entity": "grocery_list",
+          "hlc": {
+            "c": 0,
+            "w": 1764633600001
+          },
+          "id": "0190a000-0000-7000-8000-000000000001",
+          "op": "put",
+          "schema": 1,
+          "scope": "household",
+          "set": {
+            "deleted": false,
+            "name": "Groceries"
+          }
+        },
+        {
+          "eid": "0190c000-0000-7000-8000-000000000001",
+          "entity": "grocery_item",
+          "hlc": {
+            "c": 1,
+            "w": 1764633600001
+          },
+          "id": "0190a000-0000-7000-8000-000000000002",
+          "op": "put",
+          "schema": 1,
+          "scope": "household",
+          "set": {
+            "aisle": "dairy_eggs",
+            "checked": false,
+            "deleted": false,
+            "list": "0190c000-0000-7000-8000-0000000000f1",
+            "name": "Milk"
+          }
+        }
+      ],
+      "seq": 1,
+      "stream": "0190a000-0000-7000-8000-00000000000a"
+    },
+    {
+      "frontier": {
+        "0190a000-0000-7000-8000-00000000000a": 1
+      },
+      "ops": [
+        {
+          "eid": "0190c000-0000-7000-8000-000000000002",
+          "entity": "grocery_item",
+          "hlc": {
+            "c": 0,
+            "w": 1764633600005
+          },
+          "id": "0190b000-0000-7000-8000-000000000001",
+          "op": "put",
+          "schema": 1,
+          "scope": "household",
+          "set": {
+            "aisle": "dairy_eggs",
+            "checked": false,
+            "deleted": false,
+            "list": "0190c000-0000-7000-8000-0000000000f1",
+            "name": "milk",
+            "qty": "1",
+            "unit": "l"
+          }
+        }
+      ],
+      "seq": 1,
+      "stream": "0190b000-0000-7000-8000-00000000000b"
+    },
+    {
+      "frontier": {},
+      "ops": [
+        {
+          "eid": "0190c000-0000-7000-8000-000000000003",
+          "entity": "grocery_item",
+          "hlc": {
+            "c": 0,
+            "w": 1764633600006
+          },
+          "id": "0190a000-0000-7000-8000-000000000003",
+          "op": "put",
+          "schema": 1,
+          "scope": "household",
+          "set": {
+            "aisle": "dairy_eggs",
+            "checked": false,
+            "deleted": false,
+            "list": "0190c000-0000-7000-8000-0000000000f1",
+            "name": "MILK"
+          }
+        }
+      ],
+      "seq": 2,
+      "stream": "0190a000-0000-7000-8000-00000000000a"
+    }
+  ],
+  "description": "Both devices add milk to a shared list: two items (one line), no conflict.",
+  "expect": {
+    "0190c000-0000-7000-8000-000000000001": {
+      "conflicts": [],
+      "fields": {
+        "aisle": "dairy_eggs",
+        "checked": false,
+        "deleted": false,
+        "list": "0190c000-0000-7000-8000-0000000000f1",
+        "name": "Milk",
+        "qty": null,
+        "recipe": null,
+        "unit": null
+      }
+    },
+    "0190c000-0000-7000-8000-000000000002": {
+      "conflicts": [],
+      "fields": {
+        "aisle": "dairy_eggs",
+        "checked": false,
+        "deleted": false,
+        "list": "0190c000-0000-7000-8000-0000000000f1",
+        "name": "milk",
+        "qty": "1",
+        "recipe": null,
+        "unit": "l"
+      }
+    },
+    "0190c000-0000-7000-8000-000000000003": {
+      "conflicts": [],
+      "fields": {
+        "aisle": "dairy_eggs",
+        "checked": false,
+        "deleted": false,
+        "list": "0190c000-0000-7000-8000-0000000000f1",
+        "name": "MILK",
+        "qty": null,
+        "recipe": null,
+        "unit": null
+      }
+    },
+    "0190c000-0000-7000-8000-0000000000f1": {
+      "conflicts": [],
+      "fields": {
+        "deleted": false,
+        "name": "Groceries"
+      }
+    }
+  },
+  "name": "10-same-name-two-devices"
+}

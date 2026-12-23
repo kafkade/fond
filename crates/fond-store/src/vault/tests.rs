@@ -3103,3 +3103,56 @@ fn pantry_items_round_trip_through_snapshots_and_open_exports() {
         "an open export carries live items only"
     );
 }
+
+#[test]
+fn grocery_items_round_trip_through_snapshots_and_open_exports() {
+    let v = vault();
+    let text = "---\ntitle: Adobo\n---\nMix @soy sauce{1/2%cup}.\n";
+    let adobo = v.create_recipe(text, None).unwrap();
+    let new = |name: &str, qty: &str| GroceryNew {
+        name: name.into(),
+        qty: Some(qty.into()),
+        unit: None,
+    };
+    let milk = v.grocery_add(&new("Milk", "2")).unwrap();
+    let tea = v.grocery_add(&new("Tea", "")).unwrap();
+    v.grocery_add_from_recipe(adobo, &[new("soy sauce", "1/2")])
+        .unwrap();
+    v.grocery_set_checked(&[milk], true).unwrap();
+    v.grocery_delete(&[tea]).unwrap();
+    let live = v.grocery_items().unwrap();
+    assert_eq!(live.items.len(), 2);
+
+    let restored = vault();
+    restored
+        .restore_snapshot(&mut snapshot_of(&v).as_slice(), PASS, &|| false)
+        .unwrap();
+    assert_eq!(restored.grocery_items().unwrap(), live);
+    // Snapshots keep deleted items too.
+    assert_eq!(restored.grocery_restore(&[tea]).unwrap(), 1);
+
+    let dir = tempfile::tempdir().unwrap();
+    let report = v.write_open_export(dir.path(), &|| false).unwrap();
+    let imported = vault();
+    imported
+        .import_open_export(&mut DirFiles(report.folder.clone()), &|| false)
+        .unwrap();
+    let without_time = |view: GroceryView| -> Vec<GroceryRow> {
+        view.items
+            .into_iter()
+            .map(|r| GroceryRow {
+                updated: String::new(),
+                ..r
+            })
+            .collect()
+    };
+    assert_eq!(
+        without_time(imported.grocery_items().unwrap()),
+        without_time(live)
+    );
+    assert_eq!(
+        imported.grocery_restore(&[tea]).unwrap(),
+        0,
+        "an open export carries live items only"
+    );
+}

@@ -186,6 +186,28 @@ needs), with rows read inside that transaction:
 
 Op shapes match the fixtures in `crates/fond-store/tests/fixtures/pantry-ops/`.
 
+## Grocery lists
+
+Grocery lists (#190, R-12) use the household `grocery_list` and `grocery_item` entities of ADR-025 §6.3 unchanged;
+this adds no table, field, or version. Writes go through typed actions in `vault/grocery.rs`, each one change:
+
+- **One list.** The app shows every live list as one and adds to the live list with the smallest ID. The first add
+  creates a list named "Groceries" in the same batch. Two devices that each create one offline end up with two rows
+  that read as one list.
+- **Add** (by hand, or the reviewed rows of a recipe, each with its `recipe`) writes `checked:false` and an `aisle`
+  key: the aisle of a live unchecked item with the same normalized name, else the shared rule in
+  `fond_core::grocery`. Keys: `produce`, `meat_seafood`, `dairy_eggs`, `bakery`, `grains_pasta`, `canned`,
+  `oils_vinegars`, `spices`, `condiments`, `baking`, `frozen`, `beverages`, `other`. Other text is kept as stored and
+  shown under Other.
+- **Edit** writes `name`, `qty`, `unit`; **check** and **move** write `checked` and `aisle` on each item the owner
+  saw; **delete**, **clear checked**, and **remove recipe** write `deleted:true`, and **Undo** `deleted:false`.
+- **Clear with a confirmed restock** also writes `present:true` on the chosen pantry items in the same batch, or
+  nothing at all if one is no longer out of stock (`Stale`). No other grocery action writes to the pantry.
+- Items of a recipe that isn't visible are hidden and counted, not deleted (ADR-025 §6.6).
+
+Lines (same normalized name and checked state) and their combined quantities are computed for display, never stored.
+Op shapes match the fixtures in `crates/fond-store/tests/fixtures/grocery-ops/`.
+
 ## Op log and outbox
 
 Every mutation runs in **one** SQLite transaction that writes the entity state, the op drafts, one `outbox` row, the
