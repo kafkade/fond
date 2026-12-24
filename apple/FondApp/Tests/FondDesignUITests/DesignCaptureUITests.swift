@@ -34,6 +34,8 @@ final class DesignCaptureUITests: XCTestCase {
         Shot(name: "mac-versions-light", scene: "versions", dark: false, size: "1280x860", waitFor: "Compare Versions"),
         Shot(name: "mac-pantry-light", scene: "pantry", dark: false, size: "1280x820", waitFor: "Par Level"),
         Shot(name: "mac-pantry-dark", scene: "pantry", dark: true, size: "1280x820", waitFor: "Par Level"),
+        Shot(name: "mac-groceries-light", scene: "groceries", dark: false, size: "1280x820", waitFor: "In Cart"),
+        Shot(name: "mac-groceries-dark", scene: "groceries", dark: true, size: "1280x820", waitFor: "In Cart"),
         Shot(name: "mac-recipe-coverage-light", scene: "coverage", dark: false, size: "1280x820",
              waitFor: "Pantry has 5 of 7 ingredients in stock, 71 percent"),
         Shot(name: "mac-recipe-coverage-dark", scene: "coverage", dark: true, size: "1280x820",

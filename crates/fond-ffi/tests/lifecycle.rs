@@ -729,4 +729,88 @@ mod encrypted {
         let reopened = FondVault::open(data_dir, vec![7; 32]).unwrap();
         assert_eq!(reopened.pantry_items(false).unwrap()[0].id, id);
     }
+
+    fn grocery(name: String) -> fond_ffi::GroceryNewDto {
+        fond_ffi::GroceryNewDto {
+            name,
+            qty: None,
+            unit: None,
+        }
+    }
+
+    /// #190 (FR-018, SC-009): relock while recipes' items are added and
+    /// cleared with a restock. Each add is five items, and each clear removes
+    /// them and restocks the pantry item together, so a partial change would
+    /// show.
+    #[test]
+    fn relock_during_grocery_writes_leaves_no_partial_change() {
+        let dir = TempDir::new().unwrap();
+        let data_dir = dir.path().to_string_lossy().into_owned();
+        let vault = FondVault::open(data_dir.clone(), vec![7; 32]).unwrap();
+        let recipe = vault
+            .create_recipe("Boil @water{1%l}.\n".into(), None)
+            .unwrap();
+        let salt = vault.pantry_add("salt".into()).unwrap().id;
+        let writer = {
+            let (vault, salt) = (Arc::clone(&vault), salt.clone());
+            thread::spawn(move || {
+                let step = || -> Result<(), FondError> {
+                    vault.pantry_set_present(salt.clone(), false)?;
+                    let rows = (0..5).map(|i| grocery(format!("salt {i}"))).collect();
+                    let ids = vault.grocery_add_from_recipe(recipe.clone(), rows)?;
+                    vault.grocery_set_checked(ids.clone(), true)?;
+                    vault.grocery_clear_checked(ids, vec![salt.clone()])?;
+                    Ok(())
+                };
+                loop {
+                    match step() {
+                        Ok(()) => {}
+                        Err(FondError::Closed | FondError::Cancelled) => return,
+                        Err(other) => panic!("unexpected error: {other}"),
+                    }
+                }
+            })
+        };
+        thread::sleep(Duration::from_millis(30));
+        vault.close();
+        writer.join().unwrap();
+        assert!(matches!(vault.grocery_list(), Err(FondError::Closed)));
+
+        let reopened = FondVault::open(data_dir, vec![7; 32]).unwrap();
+        let list = reopened.grocery_list().unwrap();
+        let to_buy: usize = list.to_buy.iter().map(|a| a.lines.len()).sum();
+        let state = (to_buy, list.in_cart.len());
+        assert!([(0, 0), (5, 0), (0, 5)].contains(&state), "{state:?}");
+        if state != (0, 0) {
+            assert!(!reopened.pantry_items(false).unwrap()[0].present);
+        }
+    }
+
+    /// #190 (SC-009): reviews racing a relock end in a result or
+    /// `Closed`/`Cancelled`, never a crash.
+    #[test]
+    fn relock_during_a_grocery_review_ends_cleanly() {
+        let dir = TempDir::new().unwrap();
+        let vault =
+            FondVault::open(dir.path().to_string_lossy().into_owned(), vec![7; 32]).unwrap();
+        let recipe = vault
+            .create_recipe("Whisk @eggs{3} with @milk{} and @salt{}.\n".into(), None)
+            .unwrap();
+        vault.pantry_add("eggs".into()).unwrap();
+        let reader = {
+            let vault = Arc::clone(&vault);
+            thread::spawn(move || {
+                loop {
+                    match vault.grocery_review(recipe.clone(), None, None, false) {
+                        Ok(_) => {}
+                        Err(FondError::Closed | FondError::Cancelled) => return,
+                        Err(other) => panic!("unexpected error: {other}"),
+                    }
+                }
+            })
+        };
+        thread::sleep(Duration::from_millis(20));
+        vault.close();
+        reader.join().unwrap();
+    }
 }

@@ -127,6 +127,26 @@ final class PlaintextAtRestTests: XCTestCase {
         XCTAssertEqual([stocked.qty, stocked.unit, stocked.par], ["\(marker) left", "\(marker) unit", "\(marker) par"])
         XCTAssertFalse(stocked.present)
 
+        // Groceries (#190): one typed by hand and the recipe's own, cleared with
+        // a restock and brought back.
+        let groceries = library.groceries
+        try await groceries.add(name: "\(marker) list", quantity: "\(marker) amount", unit: "\(marker) measure")
+        let review = GroceryReviewModel(
+            library: library, recipeID: id, revision: try XCTUnwrap(try vault.getRecipe(id: id)).displayedRev,
+            scale: nil, rules: false)
+        await review.load()
+        let joined = await review.add()
+        XCTAssertEqual(joined, 1)
+        try await eventually("groceries") { groceries.toBuyCount == 2 }
+        for line in groceries.list.toBuy.flatMap(\.lines) { try await groceries.setChecked(line, true) }
+        try await eventually("the cart") { groceries.list.inCart.count == 2 }
+        let clearing = GroceryClearFlow()
+        await clearing.start(groceries, in: library.currentSession)
+        await clearing.dismissed()
+        try await eventually("cleared") { groceries.isEmpty }
+        try await groceries.undoLast()
+        try await eventually("back in the cart") { groceries.list.inCart.count == 2 }
+
         // Delete and restore.
         _ = try vault.deleteRecipe(id: id)
         _ = try vault.restoreRecipeWithPhotos(id: id)

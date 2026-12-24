@@ -156,37 +156,37 @@ None.
 | Criterion | Command or procedure | Result | Evidence |
 | --- | --- | --- | --- |
 | FR-001 | `cargo test -p fond-store vault::grocery` (add with name only; quantity and unit kept as typed) | Pass (core) | `the_first_add_creates_the_list_and_later_adds_reuse_it` (2026-12-23) |
-| FR-002 | `cargo test -p fond-core grocery` (aisle table, Other, determinism) and the move test in `vault::grocery` | Pass (core) | `names_go_to_the_expected_aisle`, `line_actions_touch_only_seen_items_that_differ`; app pending (2026-12-23) |
-| FR-003 | `cargo test -p fond-core grocery` (line order, In Cart) and `GroceryTests` list view | Pending | |
-| FR-004 | `vault::grocery` check/uncheck tests; `GroceryTests` relaunch and relock; snapshot round trip | Pending | |
-| FR-005 | `vault::grocery` edit, delete, clear, restore tests; `GroceryTests` Undo | Pass (core) | edit, delete, clear, and Undo tests in `vault::grocery`; app Undo pending (2026-12-23) |
+| FR-002 | `cargo test -p fond-core grocery` (aisle table, Other, determinism) and the move test in `vault::grocery` | Pass | `names_go_to_the_expected_aisle`, `line_actions_touch_only_seen_items_that_differ`, `GroceryTests` move (2026-12-23) |
+| FR-003 | `cargo test -p fond-core grocery` (line order, In Cart) and `GroceryTests` list view | Pass | `items_group_by_name_and_checked_state_in_shop_order`; `testItemsGroupByAisleAndCombineAndCheckingMovesALineToTheCart` (2026-12-23) |
+| FR-004 | `vault::grocery` check/uncheck tests; `GroceryTests` relaunch and relock; snapshot round trip | Pass | `testTheListAndCheckedStateSurviveRelaunchAndRelockForgetsThem`; snapshot round-trip test (2026-12-23) |
+| FR-005 | `vault::grocery` edit, delete, clear, restore tests; `GroceryTests` Undo | Pass | `vault::grocery`; `testDeleteAndClearCanBeUndone` (2026-12-23) |
 | FR-006 | `cargo test -p fond-core grocery` lines table (sums, side by side, checked split, recipes) | Pass (core) | `exact_quantities_in_one_unit_are_added_exactly`, `items_group_by_name_and_checked_state_in_shop_order` (2026-12-23) |
-| FR-007 | `cargo test -p fond-ffi --features sqlcipher --test grocery` review cases; `GroceryTests` confirm and cancel | Pending | |
-| FR-008 | Same fixture recipe and pantry through `pantry_coverage` and `grocery_review`: equal matches | Pending | |
+| FR-007 | `cargo test -p fond-ffi --features sqlcipher --test grocery` review cases; `GroceryTests` confirm and cancel | Pass | `crates/fond-ffi/tests/grocery.rs` review cases; `testTheReviewSelectsWhatThePantryLacksAndAddsOnlyWhatIsConfirmed` (2026-12-23) |
+| FR-008 | Same fixture recipe and pantry through `pantry_coverage` and `grocery_review`: equal matches | Pass | review cases compared with `pantry_coverage` in `crates/fond-ffi/tests/grocery.rs` (2026-12-23) |
 | FR-009 | `vault::grocery` remove-recipe test (hand-added and other recipes' items stay) | Pass (core) | `a_recipes_items_are_added_and_removed_together` (2026-12-23) |
-| FR-010 | `vault::grocery` clear-with-restock, skip, and `Stale` tests; test that no other grocery action writes pantry ops | Pass (core) | four restock tests in `vault::grocery`; app offer pending (2026-12-23) |
+| FR-010 | `vault::grocery` clear-with-restock, skip, and `Stale` tests; test that no other grocery action writes pantry ops | Pass | restock tests in `vault::grocery`; three restock-offer tests in `GroceryTests` (2026-12-23) |
 | FR-011 | Shape tests: each action leaves one outbox entry with the expected ops (`vault::grocery`) | Pass | `the_api_writes_the_single_device_fixture_ops` (fixtures 01–09) (2026-12-23) |
 | FR-012 | `cargo test -p fond-store vault::` export and snapshot tests with deleted grocery items | Pass | `grocery_items_round_trip_through_snapshots_and_open_exports` (2026-12-23) |
-| FR-013 | `PlaintextAtRestTests.swift` grocery markers; review of error messages | Pending | |
+| FR-013 | `PlaintextAtRestTests.swift` grocery markers; review of error messages | Pass | `PlaintextAtRestTests` on macOS and iOS Simulator (2026-12-23) |
 | FR-014 | Quickstart step 8 (airplane mode, no Apple Account) | Pending | |
 | FR-015 | VoiceOver and Dynamic Type pass on grocery screens (quickstart step 11, both devices) | Pending | |
-| FR-016 | `Fond` scheme tests on macOS and iOS Simulator (CI `apple` job) | Pending | |
+| FR-016 | `Fond` scheme tests on macOS and iOS Simulator (CI `apple` job) | Pass (local) | 143 passed on macOS, 144 on iOS Simulator, 0 failed; CI runs on the pull request (2026-12-23) |
 | FR-017 | `cargo test -p fond-store --test grocery_ops_model` (fixtures 01–15) | Pass | 15 fixtures passed (2026-12-23) |
-| FR-018 | `cargo test -p fond-ffi --features sqlcipher --test lifecycle` grocery cases; `VaultControllerTests` relock and restore during a grocery action | Pending | |
+| FR-018 | `cargo test -p fond-ffi --features sqlcipher --test lifecycle` grocery cases; `VaultControllerTests` relock and restore during a grocery action | Pass | `tests/lifecycle.rs` grocery cases; two `VaultControllerTests` grocery cases (2026-12-23) |
 | SC-001 | Quickstart steps 1–2 timed by hand | Pending | |
 | SC-002 | Quickstart step 4 timed by hand (12-ingredient recipe) | Pending | |
-| SC-003 | `LibraryPerformanceTests.swift` grocery cases (Simulator, macOS) and quickstart step 10 on owner devices | Pending | |
-| SC-004 | `cargo test -p fond-core grocery` aisle table; FFI review fixture; `GroceryTests` on both platforms | Pending | |
+| SC-003 | `LibraryPerformanceTests.swift` grocery cases (Simulator, macOS) and quickstart step 10 on owner devices | Pass (Simulator, macOS) | slowest warm median 7.2 ms (clear 150 items, Simulator), measured at the FFI; owner devices pending (2026-12-23) |
+| SC-004 | `cargo test -p fond-core grocery` aisle table; FFI review fixture; `GroceryTests` on both platforms | Pass | aisle table, FFI review fixture, and `GroceryTests` on both platforms (2026-12-23) |
 | SC-005 | `cargo test -p fond-core grocery` lines table | Pass (core) | `exact_quantities_in_one_unit_are_added_exactly`, `anything_inexact_is_listed_side_by_side_as_typed` (2026-12-23) |
 | SC-006 | Snapshot and open-export round-trip tests with grocery rows (`vault::` tests) and quickstart step 9 | Pass (automated) | round-trip test above; owner-device step pending (2026-12-23) |
-| SC-007 | `PlaintextAtRestTests.swift` with name, quantity, and unit markers | Pending | |
+| SC-007 | `PlaintextAtRestTests.swift` with name, quantity, and unit markers | Pass | `PlaintextAtRestTests` with name, quantity, and unit markers (2026-12-23) |
 | SC-008 | `cargo test -p fond-store --test grocery_ops_model` (all permutations and duplicates) | Pass | every permutation and duplicate delivery, up to 720 orders per fixture (2026-12-23) |
-| SC-009 | `cargo test -p fond-ffi --features sqlcipher --test lifecycle` and `VaultControllerTests.swift` | Pending | |
+| SC-009 | `cargo test -p fond-ffi --features sqlcipher --test lifecycle` and `VaultControllerTests.swift` | Pass | as FR-018 (2026-12-23) |
 | SC-010 | FR-010 tests plus dogfood review | Pending | |
 
 ## Revisions
 
-- **Proposed 2026-12-23 (T014), implemented, awaiting the maintainer's approval:** sums are exact fractions
+- **Approved 2026-12-23 (T014; proposed the same day):** sums are exact fractions
   written by `fond_core::grocery`, not by `quantity::format_quantity` (research R4). That function rounds to the
   nearest kitchen fraction, so 1.1 kg + 0.25 kg would read "1 1/3 kg" and 1/5 + 1/5 "5/12", which SC-005 and D2-A
   rule out. A sum is a decimal when any part was typed as one ("1.35 kg"), otherwise a mixed fraction ("1 1/2").
@@ -200,13 +200,35 @@ None.
 - 2026-12-23 (contract details): `grocery_delete`, `grocery_remove_recipe`, and a clear return the IDs removed, for
   Undo; restock candidates are listed once per pantry item with the checked items that match it. Fixture 13's
   concurrent write is an uncheck, because clear only removes checked items.
-- 2026-12-23 (T022, maintainer's choice; rendering awaiting confirmation): the list is mockup A, "Aisle walk", by
+- 2026-12-23 (T022, maintainer's choice; rendering accepted the same day): the list is mockup A, "Aisle walk", by
   default, and on iPhone a **Store Mode** toggle in the toolbar switches it to mockup D (bigger rows and aisle
-  heads, "3 in cart" and Clear in a bar at the bottom). The Mac has only A and no toggle. Proposed details: iPad
+  heads, "3 in cart" and Clear in a bar at the bottom). The Mac has only A and no toggle. iPad
   behaves like the Mac; the toggle is remembered on the device until it's turned off, as a setting (never synced,
   no list content); both modes show the same list and actions. Mockups:
   [list](mockups/groceries-list.png), [Store Mode](mockups/groceries-store-mode.png),
   [states](mockups/groceries-states.png).
+- 2026-12-23 (T034, maintainer chose mockup A "Sorted sheet"): Add to Groceries is a borderless olive button beside
+  the Ingredients heading, as Add Note is beside Notes. It opens a sheet with Cancel and "Add 2" (the number
+  selected), the recipe and its servings, then To Buy (selected), In Your Pantry (unselected, "as Rice" when the
+  pantry name differs), and Optional (unselected), each with its count. A row already to buy says "Already on your
+  list" and keeps its selection. With an empty pantry everything but optional items is selected; when the pantry
+  covers everything, nothing is, and Add is disabled until a row is chosen. After adding, the recipe shows "2 items
+  added." with Show List. Mockups: [button](mockups/add-entry.png), [sheet](mockups/add-a-sorted-sheet.png),
+  [states](mockups/add-states.png).
+- 2026-12-23 (T042, maintainer chose mockup A "Sheet when you clear"): when a checked item matches an out-of-stock
+  pantry item, Clear opens "Back in stock?" ("These are out in your pantry. Select what you bought."), a half-height
+  sheet on iPhone and a small sheet on Mac and iPad, listing the pantry items with none selected. Its one button
+  reads **Clear**, or **Clear and Restock 2** with the number selected. Dismissing the sheet clears without
+  restocking (spec US3 scenario 2), so there is no Cancel. The list then shows "5 items cleared." with Undo, which
+  brings back the grocery items and not the restock (research R6). With no match, Clear runs at once. Mockups:
+  [iPhone](mockups/restock-a-sheet.png), [Mac](mockups/restock-a-mac.png).
+- 2026-12-23 (implementation): the list's DTOs carry each recipe's title, so `GroceryView` gained `titles`. The item
+  editor shows one row per stored amount, as drawn; choosing one opens Edit Item with its name, quantity, and unit,
+  saved in one transaction, and Remove when the line has others. Messages count list rows, not stored amounts. The
+  Add alert takes an optional quantity and unit. At compact width, Show List opens the list as a sheet with Done.
+- 2026-12-23 (T049 finish review): the Store Mode bar and Undo notice are solid instead of glass, so list text never
+  shows through; Store Mode rows are 56 pt as drawn; More is a menu with Remove Recipe at the trailing edge; Store
+  Mode is hidden while the list is empty.
 
 ## Approval
 
@@ -214,3 +236,4 @@ None.
 | --- | --- | --- |
 | 2026-12-23 | Plan | Accepted by the maintainer ("accept plan") |
 | 2026-12-23 | Implementation | Authorized by the maintainer (ran `/speckit-implement`) |
+| 2026-12-23 | Revisions (exact sums and the plan as revised) | Accepted by the maintainer ("approve plan and exact sums") |

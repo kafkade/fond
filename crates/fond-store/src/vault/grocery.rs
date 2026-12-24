@@ -56,6 +56,8 @@ pub struct GroceryView {
     pub items: Vec<GroceryRow>,
     /// Live items hidden because their recipe isn't visible (ADR-025 §6.6).
     pub hidden: usize,
+    /// The titles of the items' recipes.
+    pub titles: BTreeMap<Uuid, String>,
 }
 
 /// An item to add. Empty quantity or unit text means none.
@@ -178,12 +180,28 @@ fn view(conn: &Connection) -> Result<GroceryView, StoreError> {
             },
         };
         if shown {
+            if let Some(recipe) = row.recipe
+                && !out.titles.contains_key(&recipe)
+            {
+                out.titles.insert(recipe, title(conn, recipe)?);
+            }
             out.items.push(row);
         } else {
             out.hidden += 1;
         }
     }
     Ok(out)
+}
+
+fn title(conn: &Connection, recipe: Uuid) -> Result<String, StoreError> {
+    Ok(conn
+        .query_row(
+            "SELECT title FROM proj_recipes WHERE recipe = ?1",
+            [uuid_text(recipe)],
+            |r| r.get(0),
+        )
+        .optional()?
+        .unwrap_or_default())
 }
 
 /// The IDs without repeats, in the order given.
