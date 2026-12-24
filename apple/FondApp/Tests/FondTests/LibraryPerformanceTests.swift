@@ -179,5 +179,48 @@ final class LibraryPerformanceTests: XCTestCase {
             present.toggle()
             XCTAssertTrue(try vault.pantrySetPresent(id: toggled, present: present))
         }
+
+        // Groceries (#190, SC-003): 300 items, half in the cart, some sharing
+        // lines, some from recipes; a 30-ingredient recipe to add.
+        let long = "---\ntitle: Everything Stew\nservings: 4\n---\n"
+            + (0..<30).map { "Add @stew item \($0){\(1 + $0 % 5)%cups}." }.joined(separator: "\n\n") + "\n"
+        let stew = try vault.createRecipe(text: long, slug: nil)
+        var groceryIDs: [String] = []
+        for i in 0..<250 {
+            groceryIDs.append(try vault.groceryAdd(item: GroceryNewDto(
+                name: "Grocery \(i % 200) \(tags[i % tags.count])", qty: "\(1 + i % 3)", unit: "kg")))
+        }
+        groceryIDs += try vault.groceryAddFromRecipe(recipe: probe, rows: (0..<50).map {
+            GroceryNewDto(name: "Probe item \($0)", qty: "1/2", unit: "cup")
+        })
+        let cart = Array(groceryIDs.prefix(150))
+        _ = try vault.grocerySetChecked(ids: cart, checked: true)
+        try time("grocery list (300 items)") {
+            XCTAssertGreaterThan(try vault.groceryList().inCart.count, 100)
+        }
+        var checked = false
+        try time("grocery check") {
+            checked.toggle()
+            XCTAssertEqual(try vault.grocerySetChecked(ids: [groceryIDs[200]], checked: checked), 1)
+        }
+        try time("add to groceries (30 ingredients)") {
+            guard case .review(_, let rows) = try vault.groceryReview(
+                recipe: stew, expectedRevision: nil, scale: .toServings(servings: 6), rules: true) else {
+                return XCTFail("no review")
+            }
+            let added = try vault.groceryAddFromRecipe(recipe: stew, rows: rows.map {
+                GroceryNewDto(name: $0.name, qty: $0.qty, unit: $0.unit)
+            })
+            XCTAssertEqual(added.count, 30)
+            _ = try vault.groceryDelete(ids: added)
+        }
+        try time("clear the cart (150 items)") {
+            _ = try vault.groceryRestockCandidates(seen: cart)
+            guard case .cleared(let ids) = try vault.groceryClearChecked(seen: cart, restock: []) else {
+                return XCTFail("stale")
+            }
+            XCTAssertEqual(ids.count, 150)
+            XCTAssertEqual(try vault.groceryRestore(ids: ids), 150)
+        }
     }
 }

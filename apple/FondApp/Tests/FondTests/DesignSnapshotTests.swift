@@ -198,6 +198,52 @@ final class DesignSnapshotTests: XCTestCase {
         try await shoot("\(device)-recipe-coverage-dark", recipe(), .dark, .large)
         try await shoot("\(device)-recipe-coverage-ax", recipe(), .light, .accessibility2)
 
+        // Groceries (#190): the list, Store Mode (iPhone), the line editor,
+        // the add-from-recipe review, and the restock offer.
+        try await shoot("\(device)-groceries-empty-light",
+                        AnyView(screen(NavigationStack { GroceryList(groceries: library.groceries) }.tint(FondTheme.olive))),
+                        .light, .large)
+        let onions = try await DesignFixture.populateGroceries(vault, library: library, adobo: adobo)
+        func groceryList() -> AnyView {
+            AnyView(screen(NavigationStack { GroceryList(groceries: library.groceries) }.tint(FondTheme.olive)))
+        }
+        for (name, scheme, size) in [
+            ("light", UIUserInterfaceStyle.light, DynamicTypeSize.large), ("dark", .dark, .large), ("ax", .light, .accessibility2),
+        ] {
+            try await shoot("\(device)-groceries-\(name)", groceryList(), scheme, size)
+            guard device == "iphone" else { continue }
+            UserDefaults.standard.set(true, forKey: "fond.groceries.storeMode")
+            try await shoot("iphone-groceries-store-\(name)", groceryList(), scheme, size)
+            UserDefaults.standard.removeObject(forKey: "fond.groceries.storeMode")
+        }
+        try await shoot("\(device)-groceries-item-light",
+                        AnyView(screen(NavigationStack { GroceryLineEditor(groceries: library.groceries, itemID: onions) }
+                            .tint(FondTheme.olive))), .light, .large)
+        if device == "ipad" {
+            try await shoot("ipad-groceries-split-light",
+                            AnyView(screen(LibraryView(showingGroceries: true, grocerySelection: onions))), .light, .large)
+        }
+        let shown = try XCTUnwrap(try vault.getRecipe(id: adobo)).displayedRev
+        func reviewSheet() -> AnyView {
+            AnyView(screen(GroceryReviewSheet(library: library, request: GroceryReviewRequest(
+                recipeID: adobo, revision: shown, title: "Classic Chicken Adobo", amount: "4 servings",
+                scale: nil, rules: false)) { _ in }))
+        }
+        try await shoot("\(device)-groceries-review-light", reviewSheet(), .light, .large)
+        try await shoot("\(device)-groceries-review-dark", reviewSheet(), .dark, .large)
+        try await shoot("\(device)-groceries-review-ax", reviewSheet(), .light, .accessibility2)
+        let bought = library.groceries.list.toBuy.flatMap(\.lines).filter { ["Milk", "Chicken thighs"].contains($0.name) }
+        for line in bought { try await library.groceries.setChecked(line, true) }
+        try await DesignFixture.waitUntil { library.groceries.list.inCart.count == 5 }
+        let restock = GroceryClearFlow()
+        await restock.start(library.groceries, in: library.currentSession)
+        restock.toggle(try XCTUnwrap(restock.candidates.first).pantryId)
+        try await shoot("\(device)-groceries-restock-light", AnyView(screen(groceryList().sheet(isPresented: .constant(true)) { RestockSheet(flow: restock) })), .light, .large)
+        restock.offer = nil
+        await restock.dismissed()
+        try await DesignFixture.waitUntil { library.groceries.undo != nil && library.groceries.list.inCart.isEmpty }
+        try await shoot("\(device)-groceries-undo-light", groceryList(), .light, .large)
+
         // Notes, rating, and cooks (#183): the header stars, the section after
         // the method, its sheets, and library rows with rating and last cook.
         _ = try vault.setRating(recipe: adobo, score: 4)

@@ -62,7 +62,7 @@ chosen, why, and what else was considered. Facts cite the code as of `main` at `
   The combined quantity:
   - every item has a quantity, all units are equal after trim and lowercase (or all empty), and every
     quantity parses as an exact number (integer, decimal, fraction, mixed fraction, or Unicode fraction) →
-    the sum, formatted with `quantity::format_quantity`, plus the unit;
+    the exact sum (plan Revisions, T014; first planned with `quantity::format_quantity`, which rounds), plus the unit;
   - otherwise → each item's own quantity and unit, in item-ID order, joined with " · " (the Middle Dot Rule),
     with items without a quantity contributing nothing; a line with no quantities shows none.
   - Ranges ("2–3"), approximations ("about 1"), and words ("a handful") never sum. `quantity::parse_quantity`

@@ -30,6 +30,7 @@ struct LibraryActions {
     var edit: (String) -> Void = { _ in }
     var compare: (CompareRequest) -> Void = { _ in }
     var showDeleted: () -> Void = {}
+    var showGroceries: () -> Void = {}
 }
 
 private struct LibraryActionsKey: EnvironmentKey {

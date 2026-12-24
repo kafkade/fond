@@ -67,6 +67,8 @@ final class LibraryModel: ObservableObject {
     private(set) lazy var olderCopy = OlderCopyModel(library: self)
     /// The household pantry (#189); reset on every relock.
     private(set) lazy var pantry = PantryModel(library: self)
+    /// The grocery list (#190); reset on every relock.
+    private(set) lazy var groceries = GroceryModel(library: self)
 
     init(samplesURL: URL? = Bundle.main.url(forResource: "recipes", withExtension: nil)) {
         self.samplesURL = samplesURL
@@ -95,6 +97,7 @@ final class LibraryModel: ObservableObject {
         folderImport.lockDown()
         olderCopy.lockDown()
         pantry.lockDown()
+        groceries.lockDown()
         searchTask?.cancel()
         searchTask = nil
         tasks.values.forEach { $0.cancel() }
@@ -167,6 +170,8 @@ final class LibraryModel: ObservableObject {
 
     func reloadAll() {
         changeToken += 1
+        // A recipe that is deleted, restored, or renamed changes the list.
+        groceries.reload()
         track { [weak self] _ in await self?.loadDeleted() }
         listRequest += 1
         loadRequest += 1

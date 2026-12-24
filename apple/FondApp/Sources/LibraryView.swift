@@ -28,13 +28,19 @@ struct LibraryView: View {
     /// The content column shows the pantry (#189), with its own selection.
     @State private var showingPantry = false
     @State private var pantrySelection: String?
+    /// The content column shows the grocery list (#190), with its own selection.
+    @State private var showingGroceries = false
+    @State private var grocerySelection: String?
+    /// The list over a recipe at compact width (Show List after adding).
+    @State private var presentingGroceries = false
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
 
     init(
         selection: String? = nil, editor: EditorRequest? = nil, compare: String? = nil,
-        showingDeleted: Bool = false, showingPantry: Bool = false, pantrySelection: String? = nil
+        showingDeleted: Bool = false, showingPantry: Bool = false, pantrySelection: String? = nil,
+        showingGroceries: Bool = false, grocerySelection: String? = nil
     ) {
         _selection = State(initialValue: selection)
         _editorRequest = State(initialValue: editor)
@@ -42,6 +48,8 @@ struct LibraryView: View {
         _showingDeleted = State(initialValue: showingDeleted)
         _showingPantry = State(initialValue: showingPantry)
         _pantrySelection = State(initialValue: pantrySelection)
+        _showingGroceries = State(initialValue: showingGroceries)
+        _grocerySelection = State(initialValue: grocerySelection)
     }
 
     private var actions: LibraryActions {
@@ -49,7 +57,20 @@ struct LibraryView: View {
             newRecipe: { if library.phase == .ready { editorRequest = .new } },
             edit: { id in editorRequest = .edit(recipeID: id) },
             compare: { request in comparing = request },
-            showDeleted: { presentingDeleted = true })
+            showDeleted: { presentingDeleted = true },
+            showGroceries: showGroceries)
+    }
+
+    private func showGroceries() {
+        #if os(iOS)
+        if sizeClass == .compact {
+            presentingGroceries = true
+            return
+        }
+        #endif
+        showingPantry = false
+        showingDeleted = false
+        showingGroceries = true
     }
 
     var body: some View {
@@ -119,6 +140,13 @@ struct LibraryView: View {
                 .frame(minWidth: 460, minHeight: 480)
                 #endif
         }
+        .sheet(isPresented: $presentingGroceries) {
+            NavigationStack {
+                GroceryList(groceries: library.groceries, inSheet: true)
+            }
+            .environmentObject(library)
+            .tint(FondTheme.olive)
+        }
         // A recipe that left the list (deleted, or filtered out) is deselected.
         .onChange(of: library.recipes) { _, recipes in
             if let id = selection, library.results == nil, !recipes.contains(where: { $0.id == id }) {
@@ -134,13 +162,16 @@ struct LibraryView: View {
 
     private var threeColumns: some View {
         NavigationSplitView(columnVisibility: $columns) {
-            LibrarySidebar(showingDeleted: $showingDeleted, showingPantry: $showingPantry)
+            LibrarySidebar(
+                showingDeleted: $showingDeleted, showingPantry: $showingPantry, showingGroceries: $showingGroceries)
                 .navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 300)
                 .tint(FondTheme.olive)
         } content: {
             Group {
                 if showingPantry {
                     PantryList(pantry: library.pantry, selection: $pantrySelection)
+                } else if showingGroceries {
+                    GroceryList(groceries: library.groceries, selection: $grocerySelection)
                 } else if showingDeleted {
                     RecentlyDeletedView()
                 } else {
@@ -166,6 +197,10 @@ struct LibraryView: View {
                         "Choose an item", systemImage: "cabinet",
                         description: Text("Its stock, quantity, par level, and use-by date appear here."))
                 }
+            } else if showingGroceries {
+                GroceryLineEditor(groceries: library.groceries, itemID: grocerySelection)
+                    .id(grocerySelection)
+                    .tint(FondTheme.olive)
             } else if let id = selection {
                 RecipeView(recipeID: id)
                     .id(id)
@@ -185,6 +220,7 @@ struct LibraryView: View {
 enum SidebarItem: Hashable {
     case all
     case pantry
+    case groceries
     case tag(String)
     case deleted
 }
@@ -195,6 +231,8 @@ struct LibrarySidebar: View {
     var showingDeleted: Binding<Bool> = .constant(false)
     /// The content column shows the pantry.
     var showingPantry: Binding<Bool> = .constant(false)
+    /// The content column shows the grocery list.
+    var showingGroceries: Binding<Bool> = .constant(false)
     #if os(iOS)
     @EnvironmentObject private var vault: VaultController
     @EnvironmentObject private var sync: SyncController
@@ -205,15 +243,17 @@ struct LibrarySidebar: View {
         Binding(
             get: {
                 if showingPantry.wrappedValue { return .pantry }
+                if showingGroceries.wrappedValue { return .groceries }
                 if showingDeleted.wrappedValue { return .deleted }
                 return library.selectedTag.map(SidebarItem.tag) ?? .all
             },
             set: { item in
                 showingDeleted.wrappedValue = item == .deleted
                 showingPantry.wrappedValue = item == .pantry
+                showingGroceries.wrappedValue = item == .groceries
                 switch item {
                 case .tag(let name): library.selectedTag = name
-                case .all, .pantry, .deleted, nil: library.selectedTag = nil
+                case .all, .pantry, .groceries, .deleted, nil: library.selectedTag = nil
                 }
             }
         )
@@ -226,6 +266,8 @@ struct LibrarySidebar: View {
                 .tag(SidebarItem.all)
             PantrySidebarLabel(pantry: library.pantry)
                 .tag(SidebarItem.pantry)
+            GrocerySidebarLabel(groceries: library.groceries)
+                .tag(SidebarItem.groceries)
             if !library.tags.isEmpty {
                 Section("Tags") {
                     ForEach(library.tags) { tag in
@@ -273,6 +315,7 @@ struct RecipeList: View {
     @EnvironmentObject private var sync: SyncController
     @State private var showingSettings = false
     @State private var showingPantry = false
+    @State private var showingGroceries = false
     #endif
 
     private var rows: [VaultRecipeSummaryDto] { library.results ?? library.recipes }
@@ -322,6 +365,9 @@ struct RecipeList: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Pantry", systemImage: "cabinet") { showingPantry = true }
                 }
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Groceries", systemImage: "cart") { showingGroceries = true }
+                }
             }
             #endif
             ToolbarItem(placement: .primaryAction) {
@@ -357,6 +403,9 @@ struct RecipeList: View {
         }
         .navigationDestination(isPresented: $showingPantry) {
             PantryList(pantry: library.pantry)
+        }
+        .navigationDestination(isPresented: $showingGroceries) {
+            GroceryList(groceries: library.groceries)
         }
         #endif
     }
@@ -681,5 +730,15 @@ private struct PantrySidebarLabel: View {
     var body: some View {
         Label("Pantry", systemImage: "cabinet")
             .badge(pantry.items.count)
+    }
+}
+
+/// The Groceries row in the sidebar, counting lines still to buy.
+private struct GrocerySidebarLabel: View {
+    @ObservedObject var groceries: GroceryModel
+
+    var body: some View {
+        Label("Groceries", systemImage: "cart")
+            .badge(groceries.toBuyCount)
     }
 }

@@ -14,7 +14,7 @@ import AppKit
 /// scheme's UI tests use it to grab real on-screen Mac windows.
 struct DesignCapture {
     enum Scene: String {
-        case split, empty, scaled, rule, importPreview, importResult, editor, deleted, versions, pantry, coverage
+        case split, empty, scaled, rule, importPreview, importResult, editor, deleted, versions, pantry, coverage, groceries
     }
 
     let scene: Scene
@@ -197,6 +197,40 @@ enum DesignFixture {
         return eggs
     }
 
+    /// A grocery list (#190) from two recipes and by hand: nine lines to buy,
+    /// three in the cart. Returns an item of the Onions line.
+    static func populateGroceries(_ vault: FondVault, library: LibraryModel, adobo: String) async throws -> String {
+        func recipe(_ slug: String) throws -> String {
+            guard let id = library.recipes.first(where: { $0.slug == slug })?.id else {
+                throw Failure(description: "the sample \(slug) is missing")
+            }
+            return id
+        }
+        func rows(_ items: [(String, String, String?)]) -> [GroceryNewDto] {
+            items.map { GroceryNewDto(name: $0.0, qty: $0.1, unit: $0.2) }
+        }
+        let onions = try vault.groceryAddFromRecipe(recipe: adobo, rows: rows([
+            ("Onions", "1", nil), ("Garlic", "6", "cloves"), ("Chicken thighs", "2", "lbs"),
+            ("White vinegar", "1/2", "cup"),
+        ]))[0]
+        _ = try vault.groceryAddFromRecipe(recipe: try recipe("thai-green-curry"), rows: rows([
+            ("Onions", "1/2", nil), ("Garlic", "2", "cloves"), ("Thai basil", "1", "bunch"),
+            ("Coconut milk", "2", "cans"),
+        ]))
+        _ = try vault.groceryAddFromRecipe(recipe: try recipe("chocolate-chip-cookies"), rows: rows([
+            ("Butter", "200", "g"),
+        ]))
+        for item in rows([("Butter", "1", "stick"), ("Lemons", "2", nil), ("Milk", "1", "l")]) {
+            _ = try vault.groceryAdd(item: item)
+        }
+        let cart = try rows([("Eggs", "12", nil), ("Coffee", "", nil), ("Rice", "1", "kg")])
+            .map { try vault.groceryAdd(item: $0) }
+        _ = try vault.grocerySetChecked(ids: cart, checked: true)
+        library.groceries.reload()
+        try await waitUntil { library.groceries.toBuyCount == 9 && library.groceries.list.inCart.count == 3 }
+        return onions
+    }
+
     static func waitUntil(_ condition: () -> Bool) async throws {
         let deadline = Date().addingTimeInterval(15)
         while !condition() {
@@ -217,6 +251,7 @@ struct DesignCaptureRoot: View {
     @State private var initialCompare: String?
     @State private var initialShowingDeleted = false
     @State private var initialPantry: String?
+    @State private var initialGrocery: String?
     @State private var failure: String?
 
     var body: some View {
@@ -224,7 +259,8 @@ struct DesignCaptureRoot: View {
             if let controller {
                 LibraryView(selection: adobo, editor: initialEditor, compare: initialCompare,
                             showingDeleted: initialShowingDeleted,
-                            showingPantry: initialPantry != nil, pantrySelection: initialPantry)
+                            showingPantry: initialPantry != nil, pantrySelection: initialPantry,
+                            showingGroceries: initialGrocery != nil, grocerySelection: initialGrocery)
                     .environment(\.scalePreview, capture.preview)
                     .environmentObject(library)
                     .environmentObject(session)
@@ -278,6 +314,11 @@ struct DesignCaptureRoot: View {
             if capture.scene == .coverage {
                 // Adobo with the kitchen's pantry: 5 of 7 in stock.
                 _ = try await DesignFixture.populatePantry(vault, library: library)
+            }
+            if capture.scene == .groceries, let adobo {
+                try await DesignFixture.waitUntil { library.recipes.count > 4 }
+                _ = try await DesignFixture.populatePantry(vault, library: library)
+                initialGrocery = try await DesignFixture.populateGroceries(vault, library: library, adobo: adobo)
             }
             if capture.scene == .versions,
                let curry = library.recipes.first(where: { $0.slug == "thai-green-curry" })?.id,
