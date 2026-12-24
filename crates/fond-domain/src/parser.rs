@@ -160,10 +160,10 @@ pub fn parse_cook_with_step_ingredients(
                     step_ingredients.push(mentioned);
                     order += 1;
                 }
-                cooklang::Content::Text(text) => {
+                cooklang::Content::Text(note) => {
                     steps.push(Step {
                         section: section_name.clone(),
-                        body: text.clone(),
+                        body: note_text(note),
                         timers: Vec::new(),
                         order,
                     });
@@ -196,4 +196,29 @@ pub fn parse_cook_with_step_ingredients(
         raw_source: Some(content.to_string()),
     };
     Ok((recipe, step_ingredients))
+}
+
+/// A note's text without its emphasis marks. A link keeps its address after its
+/// text, "the video (https://…)", because `Note::text` would drop it.
+fn note_text(note: &cooklang::model::Note) -> String {
+    let mut out = String::new();
+    let mut runs = note.items.iter().peekable();
+    let mut link_text = String::new();
+    while let Some(run) = runs.next() {
+        out.push_str(&run.value);
+        let Some(link) = &run.link else { continue };
+        // Formatting inside a link splits it into several runs.
+        link_text.push_str(&run.value);
+        if runs
+            .peek()
+            .is_some_and(|next| next.link.as_ref() == Some(link))
+        {
+            continue;
+        }
+        if !link.is_empty() && link_text != *link {
+            out.push_str(&format!(" ({link})"));
+        }
+        link_text.clear();
+    }
+    out
 }

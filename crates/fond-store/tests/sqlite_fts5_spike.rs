@@ -224,7 +224,7 @@ fn parse_cook_file(content: &str, file_stem: &str) -> Option<IndexedRecipe> {
                 cooklang::Content::Text(text) => {
                     steps.push(StepRow {
                         section_name: section_name.clone(),
-                        body: text.clone(),
+                        body: text.to_string(),
                     });
                 }
             }

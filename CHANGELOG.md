@@ -55,6 +55,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Notes in a recipe's method (`>` lines) show without their `*` and `_` formatting marks, and a link shows as its text followed by its address. The recipe's own text is unchanged.
 - Recipes mark ingredients written as optional in Cooklang (`@?chives{}`) with the "optional" label on the recipe card and in cook mode (#189).
 - After you edit a recipe, its card rescales the new text right away: it keeps the servings or multiplier you chose, or shows the edited recipe's own servings if you hadn't changed them (#189).
 - Cook mode follows the app's design: olive only, no coloured cards, large type for reading at arm's length, and labelled Back and Next buttons (#182).
