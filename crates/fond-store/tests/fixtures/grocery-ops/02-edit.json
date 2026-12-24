@@ -1,0 +1,119 @@
+{
+  "batches": [
+    {
+      "frontier": {},
+      "ops": [
+        {
+          "eid": "0190c000-0000-7000-8000-0000000000f1",
+          "entity": "grocery_list",
+          "hlc": {
+            "c": 0,
+            "w": 1764633600001
+          },
+          "id": "0190a000-0000-7000-8000-000000000001",
+          "op": "put",
+          "schema": 1,
+          "scope": "household",
+          "set": {
+            "deleted": false,
+            "name": "Groceries"
+          }
+        },
+        {
+          "eid": "0190c000-0000-7000-8000-000000000001",
+          "entity": "grocery_item",
+          "hlc": {
+            "c": 1,
+            "w": 1764633600001
+          },
+          "id": "0190a000-0000-7000-8000-000000000002",
+          "op": "put",
+          "schema": 1,
+          "scope": "household",
+          "set": {
+            "aisle": "dairy_eggs",
+            "checked": false,
+            "deleted": false,
+            "list": "0190c000-0000-7000-8000-0000000000f1",
+            "name": "Milk"
+          }
+        }
+      ],
+      "seq": 1,
+      "stream": "0190a000-0000-7000-8000-00000000000a"
+    },
+    {
+      "frontier": {},
+      "ops": [
+        {
+          "eid": "0190c000-0000-7000-8000-000000000001",
+          "entity": "grocery_item",
+          "hlc": {
+            "c": 0,
+            "w": 1764633600002
+          },
+          "id": "0190a000-0000-7000-8000-000000000003",
+          "op": "put",
+          "schema": 1,
+          "scope": "household",
+          "set": {
+            "qty": "2",
+            "unit": "l"
+          }
+        }
+      ],
+      "seq": 2,
+      "stream": "0190a000-0000-7000-8000-00000000000a"
+    },
+    {
+      "frontier": {},
+      "ops": [
+        {
+          "eid": "0190c000-0000-7000-8000-000000000001",
+          "entity": "grocery_item",
+          "hlc": {
+            "c": 0,
+            "w": 1764633600003
+          },
+          "id": "0190a000-0000-7000-8000-000000000004",
+          "op": "put",
+          "schema": 1,
+          "scope": "household",
+          "set": {
+            "name": "Whole milk",
+            "qty": "3"
+          },
+          "unset": [
+            "unit"
+          ]
+        }
+      ],
+      "seq": 3,
+      "stream": "0190a000-0000-7000-8000-00000000000a"
+    }
+  ],
+  "description": "Set the quantity and unit, then rename and clear the unit.",
+  "expect": {
+    "0190c000-0000-7000-8000-000000000001": {
+      "conflicts": [],
+      "fields": {
+        "aisle": "dairy_eggs",
+        "checked": false,
+        "deleted": false,
+        "list": "0190c000-0000-7000-8000-0000000000f1",
+        "name": "Whole milk",
+        "qty": "3",
+        "recipe": null,
+        "unit": null
+      }
+    },
+    "0190c000-0000-7000-8000-0000000000f1": {
+      "conflicts": [],
+      "fields": {
+        "deleted": false,
+        "name": "Groceries"
+      }
+    }
+  },
+  "name": "02-edit"
+}

@@ -1,0 +1,140 @@
+{
+  "batches": [
+    {
+      "frontier": {},
+      "ops": [
+        {
+          "eid": "0190c000-0000-7000-8000-0000000000f1",
+          "entity": "grocery_list",
+          "hlc": {
+            "c": 0,
+            "w": 1764633600001
+          },
+          "id": "0190a000-0000-7000-8000-000000000001",
+          "op": "put",
+          "schema": 1,
+          "scope": "household",
+          "set": {
+            "deleted": false,
+            "name": "Groceries"
+          }
+        },
+        {
+          "eid": "0190c000-0000-7000-8000-000000000001",
+          "entity": "grocery_item",
+          "hlc": {
+            "c": 1,
+            "w": 1764633600001
+          },
+          "id": "0190a000-0000-7000-8000-000000000002",
+          "op": "put",
+          "schema": 1,
+          "scope": "household",
+          "set": {
+            "aisle": "dairy_eggs",
+            "checked": false,
+            "deleted": false,
+            "list": "0190c000-0000-7000-8000-0000000000f1",
+            "name": "Milk"
+          }
+        }
+      ],
+      "seq": 1,
+      "stream": "0190a000-0000-7000-8000-00000000000a"
+    },
+    {
+      "frontier": {},
+      "ops": [
+        {
+          "eid": "0190c000-0000-7000-8000-000000000001",
+          "entity": "grocery_item",
+          "hlc": {
+            "c": 0,
+            "w": 1764633600010
+          },
+          "id": "0190a000-0000-7000-8000-000000000003",
+          "op": "put",
+          "schema": 1,
+          "scope": "household",
+          "set": {
+            "qty": "2"
+          }
+        }
+      ],
+      "seq": 2,
+      "stream": "0190a000-0000-7000-8000-00000000000a"
+    },
+    {
+      "frontier": {
+        "0190a000-0000-7000-8000-00000000000a": 1
+      },
+      "ops": [
+        {
+          "eid": "0190c000-0000-7000-8000-000000000001",
+          "entity": "grocery_item",
+          "hlc": {
+            "c": 0,
+            "w": 1764633600011
+          },
+          "id": "0190b000-0000-7000-8000-000000000001",
+          "op": "put",
+          "schema": 1,
+          "scope": "household",
+          "set": {
+            "deleted": true
+          }
+        }
+      ],
+      "seq": 1,
+      "stream": "0190b000-0000-7000-8000-00000000000b"
+    },
+    {
+      "frontier": {
+        "0190a000-0000-7000-8000-00000000000a": 2
+      },
+      "ops": [
+        {
+          "eid": "0190c000-0000-7000-8000-000000000001",
+          "entity": "grocery_item",
+          "hlc": {
+            "c": 0,
+            "w": 1764633600020
+          },
+          "id": "0190b000-0000-7000-8000-000000000002",
+          "op": "put",
+          "schema": 1,
+          "scope": "household",
+          "set": {
+            "deleted": false
+          }
+        }
+      ],
+      "seq": 2,
+      "stream": "0190b000-0000-7000-8000-00000000000b"
+    }
+  ],
+  "description": "A edits while B deletes: the item is deleted and keeps the edit, which B's later Undo reveals.",
+  "expect": {
+    "0190c000-0000-7000-8000-000000000001": {
+      "conflicts": [],
+      "fields": {
+        "aisle": "dairy_eggs",
+        "checked": false,
+        "deleted": false,
+        "list": "0190c000-0000-7000-8000-0000000000f1",
+        "name": "Milk",
+        "qty": "2",
+        "recipe": null,
+        "unit": null
+      }
+    },
+    "0190c000-0000-7000-8000-0000000000f1": {
+      "conflicts": [],
+      "fields": {
+        "deleted": false,
+        "name": "Groceries"
+      }
+    }
+  },
+  "name": "12-edit-vs-delete"
+}

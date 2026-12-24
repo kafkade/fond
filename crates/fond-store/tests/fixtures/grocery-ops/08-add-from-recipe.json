@@ -1,0 +1,107 @@
+{
+  "batches": [
+    {
+      "frontier": {},
+      "ops": [
+        {
+          "eid": "0190c000-0000-7000-8000-0000000000f1",
+          "entity": "grocery_list",
+          "hlc": {
+            "c": 0,
+            "w": 1764633600001
+          },
+          "id": "0190a000-0000-7000-8000-000000000001",
+          "op": "put",
+          "schema": 1,
+          "scope": "household",
+          "set": {
+            "deleted": false,
+            "name": "Groceries"
+          }
+        },
+        {
+          "eid": "0190c000-0000-7000-8000-000000000001",
+          "entity": "grocery_item",
+          "hlc": {
+            "c": 1,
+            "w": 1764633600001
+          },
+          "id": "0190a000-0000-7000-8000-000000000002",
+          "op": "put",
+          "schema": 1,
+          "scope": "household",
+          "set": {
+            "aisle": "condiments",
+            "checked": false,
+            "deleted": false,
+            "list": "0190c000-0000-7000-8000-0000000000f1",
+            "name": "soy sauce",
+            "qty": "1/2",
+            "recipe": "0190d000-0000-7000-8000-000000000001",
+            "unit": "cup"
+          }
+        },
+        {
+          "eid": "0190c000-0000-7000-8000-000000000002",
+          "entity": "grocery_item",
+          "hlc": {
+            "c": 2,
+            "w": 1764633600001
+          },
+          "id": "0190a000-0000-7000-8000-000000000003",
+          "op": "put",
+          "schema": 1,
+          "scope": "household",
+          "set": {
+            "aisle": "spices",
+            "checked": false,
+            "deleted": false,
+            "list": "0190c000-0000-7000-8000-0000000000f1",
+            "name": "bay leaves",
+            "qty": "3",
+            "recipe": "0190d000-0000-7000-8000-000000000001"
+          }
+        }
+      ],
+      "seq": 1,
+      "stream": "0190a000-0000-7000-8000-00000000000a"
+    }
+  ],
+  "description": "Add the reviewed ingredients of a recipe in one change.",
+  "expect": {
+    "0190c000-0000-7000-8000-000000000001": {
+      "conflicts": [],
+      "fields": {
+        "aisle": "condiments",
+        "checked": false,
+        "deleted": false,
+        "list": "0190c000-0000-7000-8000-0000000000f1",
+        "name": "soy sauce",
+        "qty": "1/2",
+        "recipe": "0190d000-0000-7000-8000-000000000001",
+        "unit": "cup"
+      }
+    },
+    "0190c000-0000-7000-8000-000000000002": {
+      "conflicts": [],
+      "fields": {
+        "aisle": "spices",
+        "checked": false,
+        "deleted": false,
+        "list": "0190c000-0000-7000-8000-0000000000f1",
+        "name": "bay leaves",
+        "qty": "3",
+        "recipe": "0190d000-0000-7000-8000-000000000001",
+        "unit": null
+      }
+    },
+    "0190c000-0000-7000-8000-0000000000f1": {
+      "conflicts": [],
+      "fields": {
+        "deleted": false,
+        "name": "Groceries"
+      }
+    }
+  },
+  "name": "08-add-from-recipe"
+}

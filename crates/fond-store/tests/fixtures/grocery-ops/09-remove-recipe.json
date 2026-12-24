@@ -1,0 +1,224 @@
+{
+  "batches": [
+    {
+      "frontier": {},
+      "ops": [
+        {
+          "eid": "0190c000-0000-7000-8000-0000000000f1",
+          "entity": "grocery_list",
+          "hlc": {
+            "c": 0,
+            "w": 1764633600001
+          },
+          "id": "0190a000-0000-7000-8000-000000000001",
+          "op": "put",
+          "schema": 1,
+          "scope": "household",
+          "set": {
+            "deleted": false,
+            "name": "Groceries"
+          }
+        },
+        {
+          "eid": "0190c000-0000-7000-8000-000000000001",
+          "entity": "grocery_item",
+          "hlc": {
+            "c": 1,
+            "w": 1764633600001
+          },
+          "id": "0190a000-0000-7000-8000-000000000002",
+          "op": "put",
+          "schema": 1,
+          "scope": "household",
+          "set": {
+            "aisle": "produce",
+            "checked": false,
+            "deleted": false,
+            "list": "0190c000-0000-7000-8000-0000000000f1",
+            "name": "Onion"
+          }
+        }
+      ],
+      "seq": 1,
+      "stream": "0190a000-0000-7000-8000-00000000000a"
+    },
+    {
+      "frontier": {},
+      "ops": [
+        {
+          "eid": "0190c000-0000-7000-8000-000000000002",
+          "entity": "grocery_item",
+          "hlc": {
+            "c": 0,
+            "w": 1764633600002
+          },
+          "id": "0190a000-0000-7000-8000-000000000003",
+          "op": "put",
+          "schema": 1,
+          "scope": "household",
+          "set": {
+            "aisle": "produce",
+            "checked": false,
+            "deleted": false,
+            "list": "0190c000-0000-7000-8000-0000000000f1",
+            "name": "onion",
+            "qty": "1",
+            "recipe": "0190d000-0000-7000-8000-000000000001"
+          }
+        },
+        {
+          "eid": "0190c000-0000-7000-8000-000000000003",
+          "entity": "grocery_item",
+          "hlc": {
+            "c": 1,
+            "w": 1764633600002
+          },
+          "id": "0190a000-0000-7000-8000-000000000004",
+          "op": "put",
+          "schema": 1,
+          "scope": "household",
+          "set": {
+            "aisle": "produce",
+            "checked": false,
+            "deleted": false,
+            "list": "0190c000-0000-7000-8000-0000000000f1",
+            "name": "garlic",
+            "qty": "6",
+            "recipe": "0190d000-0000-7000-8000-000000000001",
+            "unit": "cloves"
+          }
+        }
+      ],
+      "seq": 2,
+      "stream": "0190a000-0000-7000-8000-00000000000a"
+    },
+    {
+      "frontier": {},
+      "ops": [
+        {
+          "eid": "0190c000-0000-7000-8000-000000000004",
+          "entity": "grocery_item",
+          "hlc": {
+            "c": 0,
+            "w": 1764633600003
+          },
+          "id": "0190a000-0000-7000-8000-000000000005",
+          "op": "put",
+          "schema": 1,
+          "scope": "household",
+          "set": {
+            "aisle": "produce",
+            "checked": false,
+            "deleted": false,
+            "list": "0190c000-0000-7000-8000-0000000000f1",
+            "name": "onion",
+            "qty": "2",
+            "recipe": "0190d000-0000-7000-8000-000000000002"
+          }
+        }
+      ],
+      "seq": 3,
+      "stream": "0190a000-0000-7000-8000-00000000000a"
+    },
+    {
+      "frontier": {},
+      "ops": [
+        {
+          "eid": "0190c000-0000-7000-8000-000000000002",
+          "entity": "grocery_item",
+          "hlc": {
+            "c": 0,
+            "w": 1764633600004
+          },
+          "id": "0190a000-0000-7000-8000-000000000006",
+          "op": "put",
+          "schema": 1,
+          "scope": "household",
+          "set": {
+            "deleted": true
+          }
+        },
+        {
+          "eid": "0190c000-0000-7000-8000-000000000003",
+          "entity": "grocery_item",
+          "hlc": {
+            "c": 1,
+            "w": 1764633600004
+          },
+          "id": "0190a000-0000-7000-8000-000000000007",
+          "op": "put",
+          "schema": 1,
+          "scope": "household",
+          "set": {
+            "deleted": true
+          }
+        }
+      ],
+      "seq": 4,
+      "stream": "0190a000-0000-7000-8000-00000000000a"
+    }
+  ],
+  "description": "Remove one recipe's items; hand-added and other recipes' items stay.",
+  "expect": {
+    "0190c000-0000-7000-8000-000000000001": {
+      "conflicts": [],
+      "fields": {
+        "aisle": "produce",
+        "checked": false,
+        "deleted": false,
+        "list": "0190c000-0000-7000-8000-0000000000f1",
+        "name": "Onion",
+        "qty": null,
+        "recipe": null,
+        "unit": null
+      }
+    },
+    "0190c000-0000-7000-8000-000000000002": {
+      "conflicts": [],
+      "fields": {
+        "aisle": "produce",
+        "checked": false,
+        "deleted": true,
+        "list": "0190c000-0000-7000-8000-0000000000f1",
+        "name": "onion",
+        "qty": "1",
+        "recipe": "0190d000-0000-7000-8000-000000000001",
+        "unit": null
+      }
+    },
+    "0190c000-0000-7000-8000-000000000003": {
+      "conflicts": [],
+      "fields": {
+        "aisle": "produce",
+        "checked": false,
+        "deleted": true,
+        "list": "0190c000-0000-7000-8000-0000000000f1",
+        "name": "garlic",
+        "qty": "6",
+        "recipe": "0190d000-0000-7000-8000-000000000001",
+        "unit": "cloves"
+      }
+    },
+    "0190c000-0000-7000-8000-000000000004": {
+      "conflicts": [],
+      "fields": {
+        "aisle": "produce",
+        "checked": false,
+        "deleted": false,
+        "list": "0190c000-0000-7000-8000-0000000000f1",
+        "name": "onion",
+        "qty": "2",
+        "recipe": "0190d000-0000-7000-8000-000000000002",
+        "unit": null
+      }
+    },
+    "0190c000-0000-7000-8000-0000000000f1": {
+      "conflicts": [],
+      "fields": {
+        "deleted": false,
+        "name": "Groceries"
+      }
+    }
+  },
+  "name": "09-remove-recipe"
+}

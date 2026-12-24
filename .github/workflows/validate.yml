@@ -27,7 +27,33 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       code: ${{ steps.classify.outputs.code }}
+      # Labels of the self-hosted Mac for this run, or empty for GitHub's macOS images.
+      local-mac: ${{ steps.runner.outputs.labels }}
     steps:
+      # Temporary fallback when GitHub's macOS runners are short of capacity (see
+      # docs/ci-self-hosted-mac.md): with the repository variable MACOS_RUNNER set to a JSON
+      # list of runner labels, the macOS jobs run there instead. Only pushes to main and pull
+      # requests from this repository's own branches go to it; a fork's pull request runs
+      # its code on GitHub's machines, never on the maintainer's Mac.
+      - name: Choose the macOS runner
+        id: runner
+        env:
+          MACOS_RUNNER: ${{ vars.MACOS_RUNNER }}
+          TRUSTED: ${{ github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository }}
+        run: |
+          if [ -z "$MACOS_RUNNER" ]; then
+            exit 0
+          fi
+          if ! labels=$(jq -ce 'select(type == "array" and length > 0 and all(.[]; type == "string"))' <<<"$MACOS_RUNNER"); then
+            echo "::error::MACOS_RUNNER must be a JSON list of runner labels, for example [\"self-hosted\", \"fond-mac\"]"
+            exit 1
+          fi
+          if [ "$TRUSTED" != true ]; then
+            echo "::notice::A fork's pull request: the macOS jobs run on GitHub's runners."
+            exit 0
+          fi
+          echo "::notice::The macOS jobs run on the self-hosted runner $labels."
+          echo "labels=$labels" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v7
         with:
           fetch-depth: 2
@@ -79,7 +105,8 @@ jobs:
     name: Rust (${{ matrix.os }})
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: ${{ matrix.os }}
+    # The macOS leg runs on the self-hosted Mac when `changes` chose it; its name stays.
+    runs-on: ${{ matrix.os == 'macos-latest' && needs.changes.outputs.local-mac && fromJSON(needs.changes.outputs.local-mac) || matrix.os }}
     strategy:
       matrix:
         os: [ubuntu-latest, macos-latest]
@@ -88,7 +115,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
+      # Not on the self-hosted Mac: the cache would prune that machine's cargo registry and
+      # upload its builds for GitHub's runners to restore (docs/ci-self-hosted-mac.md).
       - uses: Swatinem/rust-cache@v2
+        if: runner.environment != 'self-hosted'
       # Formatting stays workspace-wide, dormant crates included.
       - run: cargo fmt --all --check
       - name: Clippy (active crates)
@@ -137,21 +167,32 @@ jobs:
     name: Apple app (iOS + macOS, SQLCipher)
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: macos-26
+    runs-on: ${{ fromJSON(needs.changes.outputs.local-mac || '"macos-26"') }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
+      - name: Wait for other UI test runs (self-hosted Mac)
+        if: runner.environment == 'self-hosted'
+        run: .github/scripts/wait-for-xcodebuild.sh
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
           targets: aarch64-apple-ios,aarch64-apple-ios-sim
       - uses: Swatinem/rust-cache@v2
+        if: runner.environment != 'self-hosted'
         with:
           key: apple
+      # GitHub's runners must use Xcode 26. The self-hosted Mac runs whatever Xcode it has;
+      # a different one is reported, not refused.
       - name: Require Xcode 26
+        env:
+          SELF_HOSTED: ${{ runner.environment == 'self-hosted' }}
         run: |
           xcodebuild -version
-          xcodebuild -version | head -1 | grep -Eq '^Xcode 26\.'
+          if ! xcodebuild -version | head -1 | grep -Eq '^Xcode 26\.'; then
+            if [[ "$SELF_HOSTED" != true ]]; then exit 1; fi
+            echo "::warning::The self-hosted Mac runs $(xcodebuild -version | head -1), not Xcode 26."
+          fi
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Clippy and tests with SQLCipher
@@ -179,9 +220,12 @@ jobs:
         # Scale the N-09 budget by this runner's speed (#245); locally it stays 100 ms.
         env:
           TEST_RUNNER_FOND_PERF_NORMALIZE: "1"
+          # On the self-hosted Mac, a simulator only fond's tests use: other projects' UI tests
+          # share the stock iPhone 17 Pro and interrupt each other.
+          SIMULATOR_NAME: ${{ runner.environment == 'self-hosted' && vars.MACOS_RUNNER_SIMULATOR || 'iPhone 17 Pro' }}
         run: |
           xcodebuild -project FondApp.xcodeproj -scheme Fond \
-            -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
+            -destination "platform=iOS Simulator,name=${SIMULATOR_NAME}" \
             -derivedDataPath "${RUNNER_TEMP}/dd" test CODE_SIGNING_ALLOWED=NO
       - name: Build for an iOS device (unsigned)
         working-directory: apple/FondApp

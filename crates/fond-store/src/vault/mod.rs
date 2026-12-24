@@ -16,6 +16,7 @@
 mod edit;
 mod entity;
 mod export;
+mod grocery;
 mod hlc;
 mod ids;
 mod jcs;
@@ -45,6 +46,9 @@ pub use edit::{
 };
 pub use entity::FieldValue;
 pub use export::{DirFiles, ExportFiles, ExportImportReport, ExportReport};
+pub use grocery::{
+    GroceryClear, GroceryEdit, GroceryNew, GroceryRow, GroceryView, RestockCandidate,
+};
 pub use hlc::Hlc;
 pub use ids::{SourceKey, SourceNamespace, derive_eid, normalized_name};
 pub use jcs::Json;
