@@ -396,3 +396,35 @@ fn the_optional_modifier_marks_an_ingredient_optional() {
         .collect();
     assert_eq!(flags, [("eggs", false), ("salt", false), ("chives", true)]);
 }
+
+#[test]
+fn note_formatting_is_read_and_link_addresses_are_kept() {
+    let note = |line: &str| {
+        let text = format!("---\ntitle: T\n---\nBoil @eggs{{2}}.\n\n> {line}\n");
+        let recipe = parse_cook(&text, "t").unwrap();
+        assert_eq!(recipe.raw_source.as_deref(), Some(text.as_str()));
+        recipe.steps[1].body.clone()
+    };
+    for (line, shown) in [
+        (
+            "Rest 5 * 2 minutes, snake_case.",
+            "Rest 5 * 2 minutes, snake_case.",
+        ),
+        ("Do **not** stir, *ever*.", "Do not stir, ever."),
+        (
+            "See [the video](https://example.com/v) first.",
+            "See the video (https://example.com/v) first.",
+        ),
+        (
+            "See [the **long** video](https://example.com/v).",
+            "See the long video (https://example.com/v).",
+        ),
+        (
+            "[https://a.example](https://a.example)",
+            "https://a.example",
+        ),
+        ("[one](x)[two](y)", "one (x)two (y)"),
+    ] {
+        assert_eq!(note(line), shown, "{line}");
+    }
+}
