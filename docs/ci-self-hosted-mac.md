@@ -1,20 +1,23 @@
 # CI on a self-hosted Mac (temporary)
 
-When GitHub's hosted macOS runners are short of capacity, the macOS jobs of
+When GitHub's hosted macOS runners are short of capacity, the Apple job of
 `.github/workflows/validate.yml` can run on the maintainer's own Mac instead. It's a switch, not a second CI: the
 jobs, their names, and the `CI` gate stay the same, so branch protection
 (`kafkade/github-infra`) needs no change. Turn it off again once hosted runners recover.
 
 | Job | Hosted runner | On the self-hosted Mac |
 |---|---|---|
-| Rust (macos-latest) | `macos-latest` | fmt, clippy, and tests of the active crates |
-| Apple app (iOS + macOS, SQLCipher) | `macos-26` | SQLCipher checks, app tests on the Mac and a simulator only fond uses |
+| Apple app (iOS + macOS, SQLCipher) | `macos-26` | Clippy and tests of the active crates with SQLCipher, app tests on the Mac and a simulator only fond uses |
 
 ## How the switch works
 
 - The repository variable `MACOS_RUNNER` holds the runner's labels as a JSON list. When it's
-  unset, the macOS jobs run on GitHub's images as before.
-- The `Classify changes` job decides once per run and logs its choice as a notice. Only pushes to `main` and pull requests from this repository's own branches go to the self-hosted Mac.
+  unset, the Apple job runs on GitHub's images as before.
+- The `Classify changes` job decides once per run and logs its choice as a notice. Only pull
+  requests from this repository's own branches and runs started by hand go to the self-hosted
+  Mac.
+- **The nightly run always uses GitHub's runners**, and a merge to `main` doesn't run the Apple
+  job ([which jobs run when](ci-jobs.md)).
 - **A fork's pull request always runs on GitHub's runners**, because the repository is public
   and a self-hosted runner runs a pull request's code on the maintainer's Mac, as the
   maintainer's user.
@@ -25,7 +28,8 @@ jobs, their names, and the `CI` gate stay the same, so branch protection
   fail each other.
 - The Rust build cache (`Swatinem/rust-cache`) is skipped on the self-hosted Mac. It would
   prune the runner's cargo registry and upload builds made with the Mac's Xcode for GitHub's
-  runners to restore. Builds there start from scratch each run.
+  runners to restore. Builds there start from scratch each run, except that `Fond.xcframework`
+  is reused when nothing in it changed (its cache is kept apart by Xcode and Rust version).
 
 ## Set up the runner
 
@@ -96,9 +100,9 @@ jobs, their names, and the `CI` gate stay the same, so branch protection
 
 ## While it runs
 
-- UI tests move the pointer and type into the app: leave the Mac alone, awake, and unlocked
-  while they run (`caffeinate -dims` in another Terminal window keeps it awake).
-- One runner runs one job at a time, so the macOS jobs run one after another. Runners of other
+- fond's tests open the app but don't use the pointer or keyboard, so you can keep working.
+  Keep the Mac awake and logged in while they run (`caffeinate -dims` in another Terminal window keeps it awake).
+- One runner runs one job at a time, so pull requests wait for each other. Runners of other
   repositories on the same Mac run in parallel with it; the wait step above keeps their UI test
   runs apart.
 - GitHub's runners must use Xcode 26. The self-hosted Mac runs the Xcode it has; *Require

@@ -5,6 +5,18 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  # Everything, at night (10:23 UTC) when main changed. Failures open an issue ("Nightly
+  # report" below). By hand, for a branch or a release commit:
+  # `gh workflow run validate.yml --ref <branch>`. See docs/ci-jobs.md.
+  schedule:
+    - cron: "23 10 * * *"
+  workflow_dispatch:
+
+# A newer push to a pull request supersedes its running checks. Other runs get their own group
+# (event and commit), so none is cancelled or replaced while pending.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   # The active crates of the iPhone + Mac alpha; must match `default-members` in
@@ -16,32 +28,38 @@ env:
     -p fond-sync -p fond-timeline -p fond-ffi
 
 jobs:
-  # Classifies a pull request as documentation-only when every changed file is
-  # on a path no build or test reads (root Markdown, docs/, Spec Kit's specs/,
-  # .specify/ and .claude/, the PR template, issue forms, and the Markdown lint
-  # config). Those PRs skip the Rust, Apple, and devtool jobs; `CI` accepts the
-  # skip only then. Pushes to main always run everything. The required context
-  # is still `CI`, so kafkade/github-infra needs no update.
+  # Decides which jobs run (.github/scripts/plan-ci.sh, docs/ci-jobs.md). `CI` accepts a
+  # skipped job only when this says so. The required context is still `CI`, so
+  # kafkade/github-infra needs no update.
   changes:
     name: Classify changes
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
     outputs:
-      code: ${{ steps.classify.outputs.code }}
+      # Each is exactly "true" or "false"; anything else fails `CI`.
+      rust: ${{ steps.plan.outputs.rust }}
+      devtool: ${{ steps.plan.outputs.devtool }}
+      apple: ${{ steps.plan.outputs.apple }}
+      apple-rust: ${{ steps.plan.outputs.apple-rust }}
       # Labels of the self-hosted Mac for this run, or empty for GitHub's macOS images.
       local-mac: ${{ steps.runner.outputs.labels }}
     steps:
       # Temporary fallback when GitHub's macOS runners are short of capacity (see
       # docs/ci-self-hosted-mac.md): with the repository variable MACOS_RUNNER set to a JSON
-      # list of runner labels, the macOS jobs run there instead. Only pushes to main and pull
+      # list of runner labels, the Apple job runs there instead. Only manual runs and pull
       # requests from this repository's own branches go to it; a fork's pull request runs
-      # its code on GitHub's machines, never on the maintainer's Mac.
+      # its code on GitHub's machines, never on the maintainer's Mac. The nightly run stays
+      # on GitHub's machines too.
       - name: Choose the macOS runner
         id: runner
         env:
           MACOS_RUNNER: ${{ vars.MACOS_RUNNER }}
-          TRUSTED: ${{ github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository }}
+          EVENT: ${{ github.event_name }}
+          TRUSTED: ${{ github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository }}
         run: |
-          if [ -z "$MACOS_RUNNER" ]; then
+          if [ -z "$MACOS_RUNNER" ] || [ "$EVENT" = push ] || [ "$EVENT" = schedule ]; then
             exit 0
           fi
           if ! labels=$(jq -ce 'select(type == "array" and length > 0 and all(.[]; type == "string"))' <<<"$MACOS_RUNNER"); then
@@ -49,41 +67,45 @@ jobs:
             exit 1
           fi
           if [ "$TRUSTED" != true ]; then
-            echo "::notice::A fork's pull request: the macOS jobs run on GitHub's runners."
+            echo "::notice::A fork's pull request: the Apple job runs on GitHub's runners."
             exit 0
           fi
-          echo "::notice::The macOS jobs run on the self-hosted runner $labels."
+          echo "::notice::The Apple job runs on the self-hosted runner $labels."
           echo "labels=$labels" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v7
         with:
           fetch-depth: 2
-      - id: classify
+      # A nightly run of a commit that a nightly or manual run already passed has nothing new
+      # to test. (A push run doesn't count: it leaves out the Apple job.)
+      - name: Look for an earlier full run of this commit
+        id: earlier
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          passed=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/validate.yml/runs" \
+            -f head_sha="$GITHUB_SHA" -f status=success -f per_page=100 \
+            --jq '[.workflow_runs[] | select(.event == "schedule" or .event == "workflow_dispatch")][0].html_url // ""')
+          if [ -n "$passed" ]; then
+            echo "::notice::main hasn't changed since the full run $passed; nothing to test."
+            echo "passed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Decide which jobs run
+        id: plan
         env:
           EVENT: ${{ github.event_name }}
+          PASSED: ${{ steps.earlier.outputs.passed }}
         run: |
-          if [[ "$EVENT" != "pull_request" ]]; then
-            echo "code=true" >> "$GITHUB_OUTPUT"
-            exit 0
+          set -euo pipefail
+          changed=""
+          if [ "$EVENT" = pull_request ]; then
+            # The checkout is the PR's merge commit; its first parent is the base. A moved file
+            # counts as both paths.
+            changed=$(git diff --name-only --no-renames HEAD^1 HEAD)
+            echo "$changed"
           fi
-          # The checkout is the PR's merge commit; its first parent is the base.
-          changed="$(git diff --name-only HEAD^1 HEAD)"
-          code=false
-          [[ -z "$changed" ]] && code=true
-          while IFS= read -r f; do
-            [[ -z "$f" ]] && continue
-            case "$f" in
-              specs/* | .specify/* | .claude/* | docs/* \
-                | .github/ISSUE_TEMPLATE/* | .github/pull_request_template.md \
-                | .github/.markdownlint.json | .markdownlint-cli2.jsonc)
-                continue ;;
-              */*) ;;
-              *.md) continue ;;
-            esac
-            echo "Not documentation-only: $f"
-            code=true
-            break
-          done <<< "$changed"
-          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+          .github/scripts/plan-ci.sh <<<"$changed" | tee -a "$GITHUB_OUTPUT"
 
   validate:
     name: Validate
@@ -96,29 +118,25 @@ jobs:
         with:
           globs: "**/*.md"
 
-  # NOTE: The Rust job uses a matrix that produces check names like
-  # "Rust (ubuntu-latest)" and "Rust (macos-latest)". Windows is not a target
-  # (the alpha ships on iPhone + Mac, ADR-024), so it is not in the matrix.
-  # Adding any of these as required status checks requires updating
-  # kafkade/github-infra → repos/fond/main.tf (required_status_checks).
+  # Plain SQLite, on Linux. The same tests run on a Mac, with SQLCipher as the app ships it, in
+  # the `apple` job, so one Mac is enough per run. Windows is not a target (the alpha ships on
+  # iPhone + Mac, ADR-024).
   rust:
-    name: Rust (${{ matrix.os }})
+    name: Rust (ubuntu-latest)
     needs: changes
-    if: needs.changes.outputs.code == 'true'
-    # The macOS leg runs on the self-hosted Mac when `changes` chose it; its name stays.
-    runs-on: ${{ matrix.os == 'macos-latest' && needs.changes.outputs.local-mac && fromJSON(needs.changes.outputs.local-mac) || matrix.os }}
-    strategy:
-      matrix:
-        os: [ubuntu-latest, macos-latest]
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
-      # Not on the self-hosted Mac: the cache would prune that machine's cargo registry and
-      # upload its builds for GitHub's runners to restore (docs/ci-self-hosted-mac.md).
+      # Only main saves the caches, and every pull request reads them. Each pull request used
+      # to save its own 2 GB, which pushed main's out of GitHub's 10 GB.
       - uses: Swatinem/rust-cache@v2
-        if: runner.environment != 'self-hosted'
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       # Formatting stays workspace-wide, dormant crates included.
       - run: cargo fmt --all --check
       - name: Clippy (active crates)
@@ -139,8 +157,9 @@ jobs:
   devtool:
     name: CLI and dormant crates (non-gating)
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.devtool == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -149,24 +168,24 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: devtool
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo clippy -p fond -p fond-web -p fond-voice -- -D warnings
       - run: cargo test -p fond -p fond-web -p fond-voice
 
   # The iPhone + Mac app (#173, ADR-024 D-03) and its SQLCipher linkage (#171).
-  # Runs on macos-26 so the toolchain is Xcode 26. Proves the keyed-open tests,
+  # Runs on macos-26 so the toolchain is Xcode 26. Proves the active crates with SQLCipher,
   # the XCFramework slices (scripts/check-sqlcipher-linkage.sh), and the single
   # multiplatform `Fond` scheme: app unit tests plus FondKit's tests on macOS and
   # the iOS Simulator, an iOS device build, and that the app binaries run
   # SQLCipher (commoncrypto) with no system libsqlite3. iOS builds unsigned;
   # macOS is ad-hoc signed with the sandbox-only entitlements, because the
-  # Keychain group needs a provisioning profile (#218). Runs on every PR that
-  # isn't documentation-only (see `changes`). Gated
-  # through `CI` below; the required context name is unchanged, so
-  # kafkade/github-infra needs no update.
+  # Keychain group needs a provisioning profile (#218). Runs on every PR that touches
+  # the app or its crates (see `changes`), nightly, and by hand, not on merges. Gated through
+  # `CI` below.
   apple:
     name: Apple app (iOS + macOS, SQLCipher)
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.apple == 'true'
     runs-on: ${{ fromJSON(needs.changes.outputs.local-mac || '"macos-26"') }}
     timeout-minutes: 60
     steps:
@@ -174,17 +193,23 @@ jobs:
       - name: Wait for other UI test runs (self-hosted Mac)
         if: runner.environment == 'self-hosted'
         run: .github/scripts/wait-for-xcodebuild.sh
+      - name: Boot the iOS Simulator (background)
+        env:
+          # On the self-hosted Mac, a simulator only fond's tests use: other projects' UI tests
+          # share the stock iPhone 17 Pro and interrupt each other.
+          SIMULATOR_NAME: ${{ runner.environment == 'self-hosted' && vars.MACOS_RUNNER_SIMULATOR || 'iPhone 17 Pro' }}
+        run: |
+          udid=$(.github/scripts/boot-simulator.sh "$SIMULATOR_NAME")
+          echo "SIMULATOR_UDID=$udid" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@stable
+        id: toolchain
         with:
           components: clippy
           targets: aarch64-apple-ios,aarch64-apple-ios-sim
-      - uses: Swatinem/rust-cache@v2
-        if: runner.environment != 'self-hosted'
-        with:
-          key: apple
       # GitHub's runners must use Xcode 26. The self-hosted Mac runs whatever Xcode it has;
       # a different one is reported, not refused.
       - name: Require Xcode 26
+        id: xcode
         env:
           SELF_HOSTED: ${{ runner.environment == 'self-hosted' }}
         run: |
@@ -193,14 +218,42 @@ jobs:
             if [[ "$SELF_HOSTED" != true ]]; then exit 1; fi
             echo "::warning::The self-hosted Mac runs $(xcodebuild -version | head -1), not Xcode 26."
           fi
+          echo "build=$(xcodebuild -version | tail -1 | awk '{print $NF}')" >> "$GITHUB_OUTPUT"
+      # Building the framework takes 6 to 8 minutes. The same sources, script, and compilers
+      # give the same one, so a change to the app alone reuses it. The CLI's crates aren't in it.
+      - name: Reuse Fond.xcframework if its sources haven't changed
+        id: framework
+        uses: actions/cache@v6
+        with:
+          path: |
+            apple/FondKit/xcframework
+            apple/FondKit/Sources/FondKit/fond_ffi.swift
+          key: >-
+            fond-xcframework-arm64-xcode${{ steps.xcode.outputs.build }}-rust${{ steps.toolchain.outputs.cachekey
+            }}-${{ hashFiles('crates/**', '!crates/fond/**', '!crates/fond-web/**', '!crates/fond-voice/**', 'data/**',
+            'Cargo.toml', 'Cargo.lock', 'apple/build-xcframework.sh', 'apple/scripts/**') }}
+      # Not on the self-hosted Mac: the cache would prune that machine's cargo registry and
+      # upload its builds for GitHub's runners to restore (docs/ci-self-hosted-mac.md).
+      - uses: Swatinem/rust-cache@v2
+        if: >-
+          runner.environment != 'self-hosted' &&
+          (needs.changes.outputs.apple-rust == 'true' || steps.framework.outputs.cache-hit != 'true')
+        with:
+          key: apple
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Install XcodeGen
         run: brew install xcodegen
-      - name: Clippy and tests with SQLCipher
-        run: |
+      - name: Clippy and tests with SQLCipher (active crates)
+        if: needs.changes.outputs.apple-rust == 'true'
+        run: | # ACTIVE_PACKAGES is split into -p flags on purpose
           source apple/scripts/sqlcipher-env.sh
           cargo clippy -p fond-store -p fond-ffi --features sqlcipher --all-targets -- -D warnings
-          cargo test -p fond-store -p fond-ffi --features sqlcipher
+          # shellcheck disable=SC2086
+          cargo clippy $ACTIVE_PACKAGES --features fond-ffi/sqlcipher -- -D warnings
+          # shellcheck disable=SC2086
+          cargo test $ACTIVE_PACKAGES --features fond-ffi/sqlcipher
       - name: Build Fond.xcframework (SQLCipher, linkage checked)
+        if: steps.framework.outputs.cache-hit != 'true'
         run: ARCHS=arm64 apple/build-xcframework.sh
       - name: Generate the Xcode project
         working-directory: apple/FondApp
@@ -220,12 +273,10 @@ jobs:
         # Scale the N-09 budget by this runner's speed (#245); locally it stays 100 ms.
         env:
           TEST_RUNNER_FOND_PERF_NORMALIZE: "1"
-          # On the self-hosted Mac, a simulator only fond's tests use: other projects' UI tests
-          # share the stock iPhone 17 Pro and interrupt each other.
-          SIMULATOR_NAME: ${{ runner.environment == 'self-hosted' && vars.MACOS_RUNNER_SIMULATOR || 'iPhone 17 Pro' }}
         run: |
+          time xcrun simctl bootstatus "$SIMULATOR_UDID" -b
           xcodebuild -project FondApp.xcodeproj -scheme Fond \
-            -destination "platform=iOS Simulator,name=${SIMULATOR_NAME}" \
+            -destination "platform=iOS Simulator,id=${SIMULATOR_UDID}" \
             -derivedDataPath "${RUNNER_TEMP}/dd" test CODE_SIGNING_ALLOWED=NO
       - name: Build for an iOS device (unsigned)
         working-directory: apple/FondApp
@@ -261,18 +312,56 @@ jobs:
     if: always()
     needs: [changes, validate, rust, apple]
     steps:
+      # Fails closed. `changes` must succeed, and a job may be skipped only when its own output
+      # of `changes` is "false": a failed, cancelled, or missing result, or a renamed output,
+      # fails the gate. `devtool` is left out on purpose.
       - name: Check results
         env:
-          CODE: ${{ needs.changes.outputs.code }}
-          CHANGES: ${{ needs.changes.result }}
-          VALIDATE: ${{ needs.validate.result }}
-          RUST: ${{ needs.rust.result }}
-          APPLE: ${{ needs.apple.result }}
+          NEEDS: ${{ toJSON(needs) }}
         run: |
-          # Rust and Apple may be skipped only for a documentation-only PR.
-          ok() { [[ "$1" == "success" || ( "$1" == "skipped" && "$CODE" == "false" ) ]]; }
-          if [[ "$CHANGES" != "success" || "$VALIDATE" != "success" ]] || ! ok "$RUST" || ! ok "$APPLE"; then
-            echo "One or more jobs failed (changes=$CHANGES validate=$VALIDATE rust=$RUST apple=$APPLE code=$CODE)"
-            exit 1
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
+          jq -e '
+            . as $needs
+            | def ran($job): $needs[$job].result == "success";
+              def allowed($job): $needs[$job].result == "skipped" and $needs.changes.outputs[$job] == "false";
+            ($needs | keys) == ["apple", "changes", "rust", "validate"]
+            and ran("changes") and ran("validate")
+            and (["rust", "apple"] | all(. as $job | ran($job) or allowed($job)))
+          ' <<<"$NEEDS" > /dev/null
+
+  # Nobody watches the nightly run: a failure opens an issue (or adds to the open one), and
+  # the next night that passes closes it. Not a gate.
+  nightly-report:
+    name: Nightly report
+    if: always() && github.event_name == 'schedule'
+    needs: [ci, rust, apple, devtool]
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Open, update or close the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RESULT: ${{ needs.ci.result }}
+          JOBS: "Rust: ${{ needs.rust.result }}, Apple app: ${{ needs.apple.result }}, CLI (non-gating): ${{ needs.devtool.result }}"
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
+          TITLE: "Nightly CI failed on main"
+        run: |
+          set -euo pipefail
+          issue=$(gh issue list --state open --label ci --limit 100 --json number,title \
+            --jq "[.[] | select(.title == \"$TITLE\")][0].number // \"\"")
+          if [ "$RESULT" = success ]; then
+            if [ -n "$issue" ]; then
+              gh issue close "$issue" --comment "Passed on \`${GITHUB_SHA:0:7}\`: $RUN"
+            fi
+            exit 0
           fi
-          echo "All checks passed"
+          body="The full run failed on \`${GITHUB_SHA:0:7}\` ($JOBS): $RUN
+
+          Pull requests run only the jobs their changes can affect, so the cause can be any change merged since the last nightly run that passed, or a new Rust or Xcode version. \"cancelled\" usually means that no Mac was free; those jobs are retried up to twice, and this issue closes by itself when a run passes. See docs/ci-jobs.md."
+          if [ -n "$issue" ]; then
+            gh issue comment "$issue" --body "$body"
+          else
+            gh issue create --title "$TITLE" --label ci --body "$body"
+          fi
