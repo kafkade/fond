@@ -208,6 +208,26 @@ this adds no table, field, or version. Writes go through typed actions in `vault
 Lines (same normalized name and checked state) and their combined quantities are computed for display, never stored.
 Op shapes match the fixtures in `crates/fond-store/tests/fixtures/grocery-ops/`.
 
+## Meal plans
+
+Meal planning (#191, R-13) uses the household `meal_plan` and `meal_entry` entities of ADR-025 §6.3 unchanged; this
+adds no table, field, or version. Writes go through typed actions in `vault/plan.rs`, each one change:
+
+- **One plan.** The app shows every live plan as one calendar and adds to the live plan with the smallest ID. The
+  first add creates a plan named "Meal Plan", with no `start`, in the same batch.
+- **Add** writes an entry with its `plan`, `date`, `meal`, and `recipe`. A date is a Gregorian calendar day with no time
+  zone. The app writes `breakfast`, `lunch`, `dinner`, or `snack`; other text is kept as stored and shown under its own
+  name after them. The same recipe can be planned any number of times.
+- **Move** always writes both `date` and `meal`, even when only one changes, so two concurrent moves resolve to one
+  whole move. **Undo** of a move writes the previous `date` and `meal`.
+- **Remove** writes `deleted:true`, and its **Undo** `deleted:false`.
+- **Add to Groceries** writes one `grocery_item` per chosen ingredient and planned entry, each with its `recipe`, in
+  one batch, or nothing at all if a reviewed recipe or its entries changed (`Stale`). It writes no plan entity. No
+  plan action writes to the pantry.
+- Entries of a recipe that isn't visible are hidden and counted, not deleted (ADR-025 §6.6).
+
+Op shapes match the fixtures in `crates/fond-store/tests/fixtures/plan-ops/`.
+
 ## Op log and outbox
 
 Every mutation runs in **one** SQLite transaction that writes the entity state, the op drafts, one `outbox` row, the

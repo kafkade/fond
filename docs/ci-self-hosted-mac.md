@@ -72,7 +72,7 @@ jobs, their names, and the `CI` gate stay the same, so branch protection
 4. **Let UI tests run without prompts** (once per Mac):
 
    ```bash
-   sudo automationmodetool enable-automationmode-without-authentication
+   automationmodetool enable-automationmode-without-authentication
    ```
 
 5. **Start the runner in your logged-in session.** UI tests need a desktop session, so run it

@@ -1,0 +1,91 @@
+{
+  "batches": [
+    {
+      "frontier": {},
+      "ops": [
+        {
+          "eid": "0190c000-0000-7000-8000-0000000000f1",
+          "entity": "meal_plan",
+          "hlc": {
+            "c": 0,
+            "w": 1764633600001
+          },
+          "id": "0190a000-0000-7000-8000-000000000001",
+          "op": "put",
+          "schema": 1,
+          "scope": "household",
+          "set": {
+            "deleted": false,
+            "name": "Meal Plan"
+          }
+        },
+        {
+          "eid": "0190c000-0000-7000-8000-000000000001",
+          "entity": "meal_entry",
+          "hlc": {
+            "c": 1,
+            "w": 1764633600001
+          },
+          "id": "0190a000-0000-7000-8000-000000000002",
+          "op": "put",
+          "schema": 1,
+          "scope": "household",
+          "set": {
+            "date": "2026-12-02",
+            "deleted": false,
+            "meal": "dinner",
+            "plan": "0190c000-0000-7000-8000-0000000000f1",
+            "recipe": "0190d000-0000-7000-8000-000000000001"
+          }
+        }
+      ],
+      "seq": 1,
+      "stream": "0190a000-0000-7000-8000-00000000000a"
+    },
+    {
+      "frontier": {},
+      "ops": [
+        {
+          "eid": "0190c000-0000-7000-8000-000000000001",
+          "entity": "meal_entry",
+          "hlc": {
+            "c": 0,
+            "w": 1764633600010
+          },
+          "id": "0190a000-0000-7000-8000-000000000003",
+          "op": "put",
+          "schema": 1,
+          "scope": "household",
+          "set": {
+            "date": "2026-12-04",
+            "meal": "dinner"
+          }
+        }
+      ],
+      "seq": 2,
+      "stream": "0190a000-0000-7000-8000-00000000000a"
+    }
+  ],
+  "description": "A move to another day writes both the date and the meal.",
+  "expect": {
+    "0190c000-0000-7000-8000-000000000001": {
+      "conflicts": [],
+      "fields": {
+        "date": "2026-12-04",
+        "deleted": false,
+        "meal": "dinner",
+        "plan": "0190c000-0000-7000-8000-0000000000f1",
+        "recipe": "0190d000-0000-7000-8000-000000000001"
+      }
+    },
+    "0190c000-0000-7000-8000-0000000000f1": {
+      "conflicts": [],
+      "fields": {
+        "deleted": false,
+        "name": "Meal Plan",
+        "start": null
+      }
+    }
+  },
+  "name": "03-move"
+}

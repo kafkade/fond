@@ -25,6 +25,7 @@ mod journal;
 mod ops;
 mod pantry;
 mod photo;
+mod plan;
 mod projection;
 mod recipe;
 mod schema;
@@ -61,6 +62,9 @@ pub use pantry::{
     PantryAdd, PantryAddOutcome, PantryChange, PantryEdit, PantryRename, PantryRow, PantryUpdate,
 };
 pub use photo::{MAX_PHOTO_BYTES, MAX_THUMBNAIL_BYTES, PhotoInfo, StoredThumbnail, Thumbnail};
+pub use plan::{
+    PlanGroceries, PlanGroceriesResult, PlanGroceryItem, PlanRow, PlanSlot, PlanView, PlannedRecipe,
+};
 pub use projection::{ProjectedRecipe, RebuildReport, TagCount};
 pub use recipe::{
     CookImportOutcome, CookImportStatus, ImportOutcome, MAX_IMPORT_PHOTO_BYTES, MAX_IMPORT_PHOTOS,
