@@ -3156,3 +3156,53 @@ fn grocery_items_round_trip_through_snapshots_and_open_exports() {
         "an open export carries live items only"
     );
 }
+
+#[test]
+fn meal_plans_round_trip_through_snapshots_and_open_exports() {
+    use fond_core::plan::{Meal, parse_date};
+    let v = vault();
+    let day = |text: &str| parse_date(text).unwrap();
+    let (from, to) = (day("2027-01-03"), day("2027-01-09"));
+    let recipe = |title: &str| {
+        let text = format!("---\ntitle: {title}\n---\nSimmer @chicken{{1%kg}}.\n");
+        v.create_recipe(&text, None).unwrap()
+    };
+    let (adobo, stew) = (recipe("Adobo"), recipe("Stew"));
+    v.plan_add(adobo, day("2027-01-05"), Meal::Dinner).unwrap();
+    let hidden = v.plan_add(stew, day("2027-01-06"), Meal::Lunch).unwrap();
+    let removed = v.plan_add(adobo, day("2027-01-07"), Meal::Snack).unwrap();
+    v.plan_remove(&[removed]).unwrap();
+    v.delete_recipe(stew).unwrap();
+    let live = v.plan_entries(from, to).unwrap();
+    assert_eq!((live.entries.len(), live.hidden), (1, 1));
+
+    let restored = vault();
+    restored
+        .restore_snapshot(&mut snapshot_of(&v).as_slice(), PASS, &|| false)
+        .unwrap();
+    assert_eq!(restored.plan_entries(from, to).unwrap(), live);
+    // Snapshots keep removed entries, and those of deleted recipes.
+    assert_eq!(restored.plan_restore(&[removed]).unwrap(), 1);
+    restored.restore_recipe(stew).unwrap();
+    let ids: Vec<Uuid> = restored
+        .plan_entries(from, to)
+        .unwrap()
+        .entries
+        .iter()
+        .map(|e| e.id)
+        .collect();
+    assert_eq!(ids[1..], [hidden, removed]);
+
+    let dir = tempfile::tempdir().unwrap();
+    let report = v.write_open_export(dir.path(), &|| false).unwrap();
+    let imported = vault();
+    imported
+        .import_open_export(&mut DirFiles(report.folder.clone()), &|| false)
+        .unwrap();
+    assert_eq!(imported.plan_entries(from, to).unwrap(), live);
+    assert_eq!(
+        imported.plan_restore(&[removed]).unwrap(),
+        0,
+        "an open export carries live entries only"
+    );
+}

@@ -193,7 +193,7 @@ fn view(conn: &Connection) -> Result<GroceryView, StoreError> {
     Ok(out)
 }
 
-fn title(conn: &Connection, recipe: Uuid) -> Result<String, StoreError> {
+pub(super) fn title(conn: &Connection, recipe: Uuid) -> Result<String, StoreError> {
     Ok(conn
         .query_row(
             "SELECT title FROM proj_recipes WHERE recipe = ?1",
@@ -205,7 +205,7 @@ fn title(conn: &Connection, recipe: Uuid) -> Result<String, StoreError> {
 }
 
 /// The IDs without repeats, in the order given.
-fn distinct(ids: &[Uuid]) -> Vec<Uuid> {
+pub(super) fn distinct(ids: &[Uuid]) -> Vec<Uuid> {
     let mut seen = BTreeSet::new();
     ids.iter().copied().filter(|id| seen.insert(*id)).collect()
 }
@@ -232,15 +232,15 @@ fn target_list(batch: &mut Batch<'_>) -> Result<Uuid, StoreError> {
     Ok(id)
 }
 
-/// Create one item per entry in `batch`. A name still to buy keeps its line's
+/// Create one item per entry in `batch`, each recording the recipe it came
+/// from, if any. A name still to buy keeps its line's
 /// aisle, so a line the owner moved stays together; other names are placed by
 /// the aisle rule.
-fn insert(
+pub(super) fn insert(
     batch: &mut Batch<'_>,
-    new: &[GroceryNew],
-    recipe: Option<Uuid>,
+    new: &[(Option<Uuid>, &GroceryNew)],
 ) -> Result<Vec<Uuid>, StoreError> {
-    for entry in new {
+    for (_, entry) in new {
         check_name(&entry.name)?;
     }
     let mut aisles: HashMap<String, Aisle> = HashMap::new();
@@ -252,7 +252,7 @@ fn insert(
     }
     let list = target_list(batch)?;
     let mut ids = Vec::with_capacity(new.len());
-    for entry in new {
+    for (recipe, entry) in new {
         let aisle = aisles
             .get(&normalized_name(&entry.name))
             .copied()
@@ -270,7 +270,7 @@ fn insert(
             }
         }
         if let Some(recipe) = recipe {
-            fields.push(text("recipe", &uuid_text(recipe))?);
+            fields.push(text("recipe", &uuid_text(*recipe))?);
         }
         let id = Uuid::now_v7();
         write_put(batch, ITEM, id, fields, Vec::new(), true)?;
@@ -289,7 +289,7 @@ impl Vault {
     /// Add one item to buy, creating the list on first use.
     pub fn grocery_add(&self, new: &GroceryNew) -> Result<Uuid, StoreError> {
         let mut batch = Batch::begin(self)?;
-        let ids = insert(&mut batch, std::slice::from_ref(new), None)?;
+        let ids = insert(&mut batch, &[(None, new)])?;
         batch.commit()?;
         ids.first()
             .copied()
@@ -310,7 +310,8 @@ impl Vault {
         if rows.is_empty() {
             return Ok(Vec::new());
         }
-        let ids = insert(&mut batch, rows, Some(recipe))?;
+        let rows: Vec<_> = rows.iter().map(|row| (Some(recipe), row)).collect();
+        let ids = insert(&mut batch, &rows)?;
         batch.commit()?;
         Ok(ids)
     }

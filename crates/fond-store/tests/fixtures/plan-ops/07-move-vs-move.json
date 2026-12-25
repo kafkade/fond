@@ -1,0 +1,125 @@
+{
+  "batches": [
+    {
+      "frontier": {},
+      "ops": [
+        {
+          "eid": "0190c000-0000-7000-8000-0000000000f1",
+          "entity": "meal_plan",
+          "hlc": {
+            "c": 0,
+            "w": 1764633600001
+          },
+          "id": "0190a000-0000-7000-8000-000000000001",
+          "op": "put",
+          "schema": 1,
+          "scope": "household",
+          "set": {
+            "deleted": false,
+            "name": "Meal Plan"
+          }
+        },
+        {
+          "eid": "0190c000-0000-7000-8000-000000000001",
+          "entity": "meal_entry",
+          "hlc": {
+            "c": 1,
+            "w": 1764633600001
+          },
+          "id": "0190a000-0000-7000-8000-000000000002",
+          "op": "put",
+          "schema": 1,
+          "scope": "household",
+          "set": {
+            "date": "2026-12-02",
+            "deleted": false,
+            "meal": "dinner",
+            "plan": "0190c000-0000-7000-8000-0000000000f1",
+            "recipe": "0190d000-0000-7000-8000-000000000001"
+          }
+        }
+      ],
+      "seq": 1,
+      "stream": "0190a000-0000-7000-8000-00000000000a"
+    },
+    {
+      "frontier": {},
+      "ops": [
+        {
+          "eid": "0190c000-0000-7000-8000-000000000001",
+          "entity": "meal_entry",
+          "hlc": {
+            "c": 0,
+            "w": 1764633600020
+          },
+          "id": "0190a000-0000-7000-8000-000000000003",
+          "op": "put",
+          "schema": 1,
+          "scope": "household",
+          "set": {
+            "date": "2026-12-04",
+            "meal": "dinner"
+          }
+        }
+      ],
+      "seq": 2,
+      "stream": "0190a000-0000-7000-8000-00000000000a"
+    },
+    {
+      "frontier": {
+        "0190a000-0000-7000-8000-00000000000a": 1
+      },
+      "ops": [
+        {
+          "eid": "0190c000-0000-7000-8000-000000000001",
+          "entity": "meal_entry",
+          "hlc": {
+            "c": 0,
+            "w": 1764633600030
+          },
+          "id": "0190b000-0000-7000-8000-000000000001",
+          "op": "put",
+          "schema": 1,
+          "scope": "household",
+          "set": {
+            "date": "2026-12-02",
+            "meal": "lunch"
+          }
+        }
+      ],
+      "seq": 1,
+      "stream": "0190b000-0000-7000-8000-00000000000b"
+    }
+  ],
+  "description": "A changes only the day while B changes only the meal: the later move wins whole, never one device's day with the other's meal.",
+  "expect": {
+    "0190c000-0000-7000-8000-000000000001": {
+      "conflicts": [
+        {
+          "field": "date",
+          "op": "0190a000-0000-7000-8000-000000000003"
+        },
+        {
+          "field": "meal",
+          "op": "0190a000-0000-7000-8000-000000000003"
+        }
+      ],
+      "fields": {
+        "date": "2026-12-02",
+        "deleted": false,
+        "meal": "lunch",
+        "plan": "0190c000-0000-7000-8000-0000000000f1",
+        "recipe": "0190d000-0000-7000-8000-000000000001"
+      }
+    },
+    "0190c000-0000-7000-8000-0000000000f1": {
+      "conflicts": [],
+      "fields": {
+        "deleted": false,
+        "name": "Meal Plan",
+        "start": null
+      }
+    }
+  },
+  "name": "07-move-vs-move"
+}

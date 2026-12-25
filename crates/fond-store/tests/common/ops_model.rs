@@ -5,7 +5,8 @@
 //! §6.1 (same stream by `(seq, index)`, other streams by the batch
 //! `frontier`), causal closure on delivery, and §6.6's field rule (the value
 //! is the maximal write with the highest HLC order, ties by op `id`; every
-//! other maximal write is a conflict row). It is test code, not the
+//! other maximal write is a conflict row). A recipe's `rev` and `del` ops are
+//! delivered but write no field. It is test code, not the
 //! production merge: remote apply is #195, which must pass the fixtures too.
 //!
 //! Every fixture is delivered in every permutation of its batches, and each
@@ -69,6 +70,11 @@ impl Device {
         let (stream, seq) = key(batch);
         let frontier = frontier(batch);
         for (idx, op) in batch["ops"].as_array().unwrap().iter().enumerate() {
+            if op["op"] == "rev" || op["op"] == "del" {
+                // Recipe text has its own rules (§6.6) and writes no field.
+                assert_eq!(op["entity"], "recipe");
+                continue;
+            }
             assert_eq!(op["op"], "put");
             let eid = op["eid"].as_str().unwrap().to_owned();
             let mut writes: Vec<(String, Value)> = op["set"]
