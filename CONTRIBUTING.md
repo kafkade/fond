@@ -38,7 +38,8 @@ Be respectful, constructive, and inclusive. We're building a tool for home cooks
 
 Pull requests that change only documentation (root Markdown, `docs/`, `specs/`, `.specify/`, `.claude/`,
 the PR template, or issue forms) run only the Markdown lint; `CI` accepts the skipped Rust and Apple jobs.
-Any other change runs everything.
+Changes to the app alone skip the Rust jobs, and most others run everything: see
+[`docs/ci-jobs.md`](docs/ci-jobs.md).
 
 ### Specs
 
