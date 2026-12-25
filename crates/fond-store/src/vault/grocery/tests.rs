@@ -250,6 +250,8 @@ fn a_recipes_items_are_added_and_removed_together() {
     assert_eq!(txns(&v), before + 1);
     assert!(ids.iter().all(|id| row(&v, *id).recipe == Some(adobo)));
     assert_eq!(row(&v, ids[0]).qty.as_deref(), Some("1/2"));
+    let titles = v.grocery_items().unwrap().titles;
+    assert_eq!(titles, BTreeMap::from([(adobo, "Adobo".to_owned())]));
     let other = v
         .grocery_add_from_recipe(stew, &[new("garlic", "2", "cloves")])
         .unwrap();

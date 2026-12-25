@@ -62,6 +62,14 @@ public extension StepDurationDto {
 extension VaultRecipeSummaryDto: Identifiable {}
 extension VaultPhotoDto: Identifiable {}
 extension PantryItemDto: Identifiable {}
+extension GroceryItemDto: Identifiable {}
+extension GroceryRecipeDto: Identifiable {}
+
+extension GroceryLineDto: Identifiable {
+    /// The first item's ID: it stays when the line is checked or moved.
+    public var id: String { items.first?.id ?? name }
+}
+
 
 extension VaultTagDto: Identifiable {
     public var id: String { name }

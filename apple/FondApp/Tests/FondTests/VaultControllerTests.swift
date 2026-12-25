@@ -733,6 +733,100 @@ final class VaultControllerTests: XCTestCase {
         XCTAssertNil(cook.pantryOffer)
     }
 
+    // MARK: - Groceries (#190, SC-009)
+
+    /// A cart with Milk, which is out in the pantry, and the open restock
+    /// offer with it selected.
+    private func groceryOffer(_ c: VaultController, library: LibraryModel) async throws -> GroceryClearFlow {
+        let vault = try XCTUnwrap(c.vault)
+        let milk = try vault.pantryAdd(name: "Milk").id
+        _ = try vault.pantrySetPresent(id: milk, present: false)
+        let item = try vault.groceryAdd(item: GroceryNewDto(name: "Milk", qty: nil, unit: nil))
+        _ = try vault.grocerySetChecked(ids: [item], checked: true)
+        library.attach(vault)
+        try await waitFor("the list") { library.groceries.list.inCart.count == 1 }
+        let flow = GroceryClearFlow()
+        await flow.start(library.groceries, in: library.currentSession)
+        XCTAssertEqual(flow.candidates.map(\.pantryId), [milk])
+        flow.toggle(milk)
+        return flow
+    }
+
+    private func groceryState(_ vault: FondVault?) throws -> (cart: Int, milkInStock: Bool) {
+        let vault = try XCTUnwrap(vault)
+        return (try vault.groceryList().inCart.count,
+                try XCTUnwrap(vault.pantryItems(includeDeleted: false).first).present)
+    }
+
+    func testRelockDuringAGroceryClearWritesNothingAndDropsTheOffer() async throws {
+        let c = controller()
+        c.evaluate()
+        await c.createVault()
+        let library = LibraryModel(samplesURL: nil)
+        c.onLock = { library.detach() }
+        let flow = try await groceryOffer(c, library: library)
+        // A review sheet is open too.
+        let soup = try XCTUnwrap(c.vault).createRecipe(text: "---\ntitle: Soup\n---\nBoil @leeks{2}.\n", slug: nil)
+        let review = GroceryReviewModel(
+            library: library, recipeID: soup, revision: try XCTUnwrap(c.vault?.getRecipe(id: soup)).displayedRev,
+            scale: nil, rules: false)
+        await review.load()
+        XCTAssertEqual(review.selected.count, 1)
+        let release = holdWrites(try XCTUnwrap(library.currentSession))
+        defer { release.signal() }
+        let clearing = Task { await flow.confirm() }
+        try await waitFor("the clear to start") { flow.working }
+        c.lock()
+        release.signal()
+        await clearing.value
+        await c.drained()
+        XCTAssertNil(flow.offer)
+        XCTAssertTrue(library.groceries.isEmpty)
+
+        await c.unlock()
+        // The sheet going away late must not clear the next unlock's list.
+        library.attach(try XCTUnwrap(c.vault))
+        await flow.dismissed()
+        let added = await review.add()
+        XCTAssertNil(added)
+        XCTAssertTrue(try XCTUnwrap(c.vault).groceryList().toBuy.isEmpty)
+        let after = try groceryState(c.vault)
+        XCTAssertEqual(after.cart, 1)
+        XCTAssertFalse(after.milkInStock)
+    }
+
+    func testRestoreDuringAGroceryClearLeavesTheRestoredLibraryUntouched() async throws {
+        let c = controller()
+        c.evaluate()
+        await c.createVault()
+        let library = LibraryModel(samplesURL: nil)
+        c.onLock = { library.detach() }
+        let flow = try await groceryOffer(c, library: library)
+        let backupDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("fond-grocery-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: backupDir, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: backupDir) }
+        let file = backupDir.appendingPathComponent("library.fondbackup")
+        _ = try XCTUnwrap(c.vault).writeSnapshot(path: file.path, passphrase: Self.passphrase, cancel: ScanCancel())
+        let staged = try await c.prepareReplacement(from: .snapshot(file, passphrase: Self.passphrase))
+
+        let release = holdWrites(try XCTUnwrap(library.currentSession))
+        defer { release.signal() }
+        let clearing = Task { await flow.confirm() }
+        try await waitFor("the clear to start") { flow.working }
+        let replacing = Task { await c.replaceLibrary(with: staged) }
+        try await waitFor("the switch") { c.state == .switching }
+        release.signal()
+        await clearing.value
+        await replacing.value
+        XCTAssertNil(flow.offer)
+
+        await c.unlock()
+        let after = try groceryState(c.vault)
+        XCTAssertEqual(after.cart, 1)
+        XCTAssertFalse(after.milkInStock)
+    }
+
     func testEndingASessionNeverWaitsForAWriteInProgress() throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let vault = try FondVault.open(dataDir: directory.path, key: Data(repeating: 6, count: vaultKeyLength))

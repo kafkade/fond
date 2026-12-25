@@ -39,9 +39,25 @@ struct RecipeView: View {
     /// The rating the vault holds (the card may show a newer pending one).
     @State private var savedRating: UInt8?
     @State private var restoringPhotos = false
+    /// How many ingredients just joined the grocery list (#190).
+    @State private var addedToGroceries: Int?
 
     var body: some View {
         content
+            .environment(\.groceriesAdded, $addedToGroceries)
+            .overlay(alignment: .bottom) {
+                if let count = addedToGroceries {
+                    FloatingNotice(text: "\(count) \(count == 1 ? "item" : "items") added.", action: "Show List") {
+                        addedToGroceries = nil
+                        actions.showGroceries()
+                    }
+                }
+            }
+            .task(id: addedToGroceries) {
+                guard addedToGroceries != nil else { return }
+                try? await Task.sleep(for: .seconds(8))
+                if !Task.isCancelled { addedToGroceries = nil }
+            }
             .navigationTitle(detail?.parsed?.title ?? detail?.recipe.slug ?? "")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
@@ -501,7 +517,10 @@ private struct IngredientsPanel: View {
     @State private var flashTask: Task<Void, Never>?
     @State private var scaleRequest = 0
     @State private var explaining: Int?
+    @State private var reviewing: GroceryReviewRequest?
     @Environment(\.scaleMemory) private var memory
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.groceriesAdded) private var groceriesAdded
     /// onChange callbacks a restore is about to cause; they don't rescale.
     @State private var restoredChanges = 0
 
@@ -555,6 +574,9 @@ private struct IngredientsPanel: View {
         // servings) and rescale the new text, quietly.
         .onChange(of: revision) { _, _ in revisionChanged() }
         .onAppear(perform: restoreChoice)
+        .sheet(item: $reviewing) { request in
+            GroceryReviewSheet(library: library, request: request) { groceriesAdded.wrappedValue = $0 }
+        }
         #if DEBUG
         .task { await applyScalePreview() }
         #endif
@@ -656,10 +678,30 @@ private struct IngredientsPanel: View {
         .accessibilityLabel("Quantities with a dot were adjusted by a rule. The dot explains why.")
     }
 
+    /// The head and Add to Groceries (#190), stacked at accessibility sizes.
     private var heading: some View {
-        Text("Ingredients")
-            .font(.title2.weight(.bold))
-            .accessibilityAddTraits(.isHeader)
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+        return layout {
+            Text("Ingredients")
+                .font(.title2.weight(.bold))
+                .accessibilityAddTraits(.isHeader)
+            if recipe.ingredients.isEmpty {
+                Text("This recipe lists none.").foregroundStyle(.secondary)
+            } else {
+                if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
+                Button("Add to Groceries", systemImage: "cart.badge.plus") {
+                    reviewing = GroceryReviewRequest(
+                        recipeID: recipeID, revision: revision, title: recipe.title,
+                        amount: originalServings == nil
+                            ? (factor == 1 ? nil : Self.label(factor))
+                            : "\(servings) \(servings == 1 ? "serving" : "servings")",
+                        scale: factorValue, rules: smart)
+                }
+                .buttonStyle(.borderless)
+            }
+        }
     }
 
     /// Coverage per displayed ingredient, when it is for them.

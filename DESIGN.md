@@ -241,7 +241,7 @@ Native controls carry their platform shape and states, tinted olive. The compone
 
 ### Navigation
 
-- **Sidebar:** All Recipes (book.closed), Pantry (cabinet), and a Tags section (tag symbol per row), each with a count badge, with olive selection.
+- **Sidebar:** All Recipes (book.closed), Pantry (cabinet), Groceries (cart), and a Tags section (tag symbol per row), each with a count badge, with olive selection.
 - **Recipe row:** a 52pt photo thumbnail or monogram tile, then a title (headline, up to two lines), a meta line (secondary subheadline: total time · source), and up to two tags (olive caption). A "two versions" symbol trails when the recipe is in conflict.
 - **Monogram tile:** the recipe's initial in title3 semibold olive on olive wash, standing in for a missing photo. It is quiet on purpose.
 
@@ -295,6 +295,15 @@ Native controls carry their platform shape and states, tinted olive. The compone
 - **Coverage on the card:** under the Ingredients head, "5 of 7 in stock · 71%" (the count semibold) beside a thin olive progress bar. Missing ingredients carry a small outlined "need" capsule in secondary before their quantity; optional ingredients never count as missing.
 - **After cooking:** on the Finish screen, "Ran out of anything?" (headline) and a secondary line saying nothing changes unless you mark it. Each matched item shows its stored quantity and a capsule toggle, outlined "Used up" until chosen and filled olive "Out" once chosen, with an optional "Left" field. Nothing is selected to start with; **Mark Out** (or "Mark 2 Out") changes only the chosen items.
 - No ember, no red or amber states: stock shows through words, order, olive, and secondary text.
+
+### Groceries
+
+- **List:** a plain list under the large title "Groceries" with a secondary subtitle ("9 to buy · 3 in cart"). Aisles in shop order, then **In Cart · 3** with a borderless olive Clear. Each row is a ring, the name over its recipes in secondary caption, and the quantity in kitchen numerals; a checked row has a filled olive ring and a struck-through secondary name, never colour alone. At accessibility sizes the quantity moves under the name.
+- **Store Mode (iPhone only):** a labelled toolbar toggle, filled olive when on. Rows are 56pt with a larger ring and name, aisle heads are bold primary, and "3 in cart" with a filled Clear stays in a bar at the bottom. Same items, same actions. Mac and iPad have only the standard list.
+- **Item editor:** a grouped form: In Cart (switch) and Aisle, then one row per amount named by its recipe or "Added by you". Choosing a row edits its name, quantity, and unit. Delete closes it.
+- **Add to Groceries:** a borderless olive button beside the Ingredients head. Its sheet lists **To Buy** (selected), **In Your Pantry**, and **Optional** (both unselected), each with its count; the filled button names the count ("Add 2").
+- **Back in stock?:** when Clear finds pantry items that are out, a half-height sheet lists them with none selected. One filled button reads Clear, or "Clear and Restock 2".
+- **Floating bars:** the Store Mode bar and the notices with one action ("5 items cleared." Undo) are solid capsules with a soft shadow, because list text must not show through them. Text on filled olive is white in light mode and black in dark mode.
 
 ### Ingredient row (signature)
 
