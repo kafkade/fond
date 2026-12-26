@@ -12,10 +12,7 @@ struct GroceryList: View {
     @ObservedObject var groceries: GroceryModel
     /// An item of the selected line at regular width; `nil` at compact width.
     var selection: Binding<String?>?
-    /// Shown over a recipe, with Done.
-    var inSheet = false
     @EnvironmentObject private var library: LibraryModel
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @StateObject private var clearing = GroceryClearFlow()
     @AppStorage("fond.groceries.storeMode") private var storeMode = false
@@ -200,9 +197,6 @@ struct GroceryList: View {
                     .tint(FondTheme.olive)
                     #endif
             }
-        }
-        if inSheet {
-            ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
         }
     }
 

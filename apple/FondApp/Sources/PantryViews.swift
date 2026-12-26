@@ -23,6 +23,15 @@ struct PantryList: View {
         query.isEmpty || item.name.localizedStandardContains(query.trimmingCharacters(in: .whitespaces))
     }
 
+    /// Under the title on iPhone, where the bottom of the screen is the tab bar.
+    private var searchPlacement: SearchFieldPlacement {
+        #if os(iOS)
+        selection == nil ? .navigationBarDrawer(displayMode: .always) : .automatic
+        #else
+        .automatic
+        #endif
+    }
+
     private var out: [PantryItemDto] { pantry.out.filter(matches) }
     private var inStock: [PantryItemDto] { pantry.inStock.filter(matches) }
 
@@ -33,7 +42,7 @@ struct PantryList: View {
             #if os(iOS)
             .navigationBarTitleDisplayMode(.large)
             #endif
-            .searchable(text: $query, prompt: "Search pantry")
+            .searchable(text: $query, placement: searchPlacement, prompt: "Search pantry")
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button("Add Item", systemImage: "plus") { adding = true }
