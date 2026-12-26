@@ -29,9 +29,10 @@ case "$EVENT" in
         # The CLI and the dormant crates: no active crate uses them (formatting covers them).
         crates/fond/* | crates/fond-web/* | crates/fond-voice/*)
           rust=true devtool=true ;;
-        # How the app's framework is built.
+        # How the app's framework is built. It can change the dependencies the app ships, so the
+        # licence check in the Rust job (deny.toml) runs too.
         apple/build-xcframework.sh | apple/scripts/*)
-          apple=true apple_rust=true ;;
+          rust=true apple=true apple_rust=true ;;
         # The app: Swift, its project, and its sample recipes. No crate reads these.
         apple/*)
           apple=true ;;

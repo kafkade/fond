@@ -545,26 +545,26 @@ Serve over @steamed rice{}.
 const SAMPLE_TOFU: &str = "\
 ---
 title: Mapo Tofu
-source: Serious Eats
+source: Inspired by Serious Eats
 servings: 4
 tags: chinese, sichuan, spicy, tofu
 ---
 
-Cut @firm tofu{14%oz} into cubes. Simmer in salted water for ~{10%minutes}.
+Cube the @firm tofu{14%oz} and let it simmer in salted water for ~{10%minutes}.
 
-Heat @vegetable oil{2%tbsp} in a #wok{}. Add @ground pork{8%oz} and \
-cook for ~{5%minutes}.
+Warm @vegetable oil{2%tbsp} in a #wok{} and cook @ground pork{8%oz} in it \
+for ~{5%minutes}.
 
-Add @doubanjiang{2%tbsp} and @fermented black beans{1%tbsp}. \
-Stir-fry for ~{1%minute}.
+Stir in @doubanjiang{2%tbsp} with @fermented black beans{1%tbsp} and \
+fry for ~{1%minute}.
 
-Add @chicken stock{1%cup} and @soy sauce{1%tbsp}. Bring to a boil.
+Pour in @chicken stock{1%cup} and @soy sauce{1%tbsp} and let it boil.
 
-Slide in the tofu. Simmer for ~{5%minutes}.
+Add the tofu and let it simmer for ~{5%minutes}.
 
-Mix @cornstarch{1%tbsp} with @water{2%tbsp}. Stir into the wok.
+Stir @cornstarch{1%tbsp} into @water{2%tbsp} and thicken the wok's sauce with it.
 
-Garnish with @scallions{2} and @Sichuan peppercorn powder{1%tsp}.
+Top with @scallions{2} and @Sichuan peppercorn powder{1%tsp}.
 ";
 
 const SAMPLE_PASTA: &str = "\

@@ -32,7 +32,7 @@ default-members = [
 version = "1.0.0"
 edition = "2024"
 authors = ["kafkade"]
-license = "MIT"
+license = "AGPL-3.0-only"
 repository = "https://github.com/kafkade/fond"
 
 [workspace.dependencies]

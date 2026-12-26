@@ -14,6 +14,6 @@ use fond_core::Recipe;
 
 ## License
 
-[MIT](https://github.com/kafkade/fond/blob/main/LICENSE)
+[AGPL-3.0-only](https://github.com/kafkade/fond/blob/main/LICENSE). Names and logos: [names policy](https://github.com/kafkade/fond/blob/main/TRADEMARKS.md).
 
 Part of the [fond](https://github.com/kafkade/fond) workspace.

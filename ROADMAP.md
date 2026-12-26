@@ -71,7 +71,7 @@ A solo project cannot wait for answers, so each open question below is resolved 
 | A10 | USDA FoodData Central can be embedded offline | Public-domain dataset | `[Validated]` | Nutrition needs an API |
 | A11 | Ingredient density tables can be assembled | Public cooking references | `[Validation Required]` | Volume↔weight conversion limited |
 | A12 | SQLite + FTS5 is sufficient for search at this scale | Proven for <100k docs | `[Validated]` | Need external search engine |
-| A13 | MIT license is acceptable (matches portfolio) | Consistency w/ toku | `[Validated]` | Re-license effort |
+| A13 | MIT license is acceptable (matches portfolio) | Consistency w/ toku | Replaced 2026-12-25: AGPL-3.0-only ([decision](https://github.com/kafkade/kafkade-core/blob/main/docs/licensing.md)) | Re-license effort |
 | A14 | Solo dev, ~10 hrs/week, no funding | Stated constraint | `[Validated]` | All timelines stretch |
 | A15 | Photos stored on filesystem, content-addressed | Cooklang convention | `[Validated]` | Blob storage in DB |
 | A16 | Timeline timing can be parsed from `~timer{}` + heuristics | Cooklang has timers | `[Validation Required]` | Manual timeline entry |
@@ -89,7 +89,7 @@ Every decision in this document cascades from these. They are repeated as justif
 3. **Family-Shared by Design.** Multi-user is baked into the data layer from day one, not retrofitted.
 4. **Cooklang-Native.** Lossless round-trip. We parse `@ingredient{}`, `#cookware{}`, `~timer{}`, and `---` metadata, and we re-emit them faithfully.
 5. **Recipe Import as a Superpower.** Getting a user's existing collection in (Paprika, NYT, Cook's Illustrated, schema.org) in under 10 minutes is the single biggest adoption lever.
-6. **Open Source & Community-Welcoming.** MIT-licensed, readable code, good docs, low contribution friction.
+6. **Open Source & Community-Welcoming.** MIT-licensed, readable code, good docs, low contribution friction. *Licence replaced on 2026-12-25 by [kafkade's licensing decision](https://github.com/kafkade/kafkade-core/blob/main/docs/licensing.md): AGPL-3.0-only, and outside code isn't accepted for now.*
 7. **CLI-First, Multi-Platform Later.** Nail the engine and data model in a CLI; layer web and native UIs on a proven core. *Superseded by ADR-024: iPhone + Mac first; the CLI is a developer tool.*
 8. **Realistic Cooking Timelines.** Model the *whole* timeline — marination, resting, parallel tasks — and work backward from the target eat time.
 
@@ -152,7 +152,7 @@ Seven personas, each mapped to the phase that first delivers them real value. Th
 
 - **Who:** Open-source-minded Rustacean or Cooklang fan.
 - **Jobs:** Read clean code, run tests easily, add an importer or parser, get a PR merged.
-- **Switching trigger:** MIT license, good docs, clear architecture, fast test suite.
+- **Switching trigger:** open source, good docs, clear architecture, fast test suite.
 - **Phase served:** **From day one** (public repo, contributing guide).
 
 ### 1.8 Persona → phase summary
@@ -710,6 +710,8 @@ fond is the only option that is **simultaneously** (a) user-owned open files, (b
 
 ## Section 11: Licensing
 
+*Replaced on 2026-12-25 by [kafkade's licensing decision](https://github.com/kafkade/kafkade-core/blob/main/docs/licensing.md): fond is AGPL-3.0-only, with a [names policy](TRADEMARKS.md). Kept as history.*
+
 **Recommendation: MIT license.** `[Validated]`
 
 - **Why MIT:** Maximum adoption and contribution friction-reduction (principle #6); consistent with the rest of the portfolio (`toku`); simple and well-understood; lets the project be used and forked freely.
@@ -1082,7 +1084,7 @@ No further naming exploration is needed; this section exists only to record the 
 | F4 | **Feature creep** (solo dev overcommits) | High | High | 3–5 deliverables/phase; hard cut lines; vertical slices; defer all 🔴 data work |
 | F5 | **Family-sharing complexity balloons** | Med | Med | Shared DB + `user_id` scoping only; no auth/RBAC; defer multi-device identity to sync phase |
 | F6 | **Timeline can't parse prose timing** | Med | Med | `~timer{}` first; heuristics second; untimed steps stay untimed; manual timeline entry fallback (ADR-008) |
-| F7 | **Solo-dev burnout / bus factor** | Med | High | MIT + clean architecture + docs to enable contributors; ship usable MVP fast for motivation; small phases |
+| F7 | **Solo-dev burnout / bus factor** | Med | High | Clean architecture + docs to enable contributors; ship usable MVP fast for motivation; small phases |
 | F8 | **`cooklang-rs` insufficient** | Med | High | Spike #1 (Phase 0); trait-isolated parser; contribute upstream or thin emitter — see ADR-003 |
 | F9 | **Allergen data wrong → safety harm** | Low | Critical | Always disclaim "not medical advice"; surface allergens as info, never as a guarantee; user-verifiable source data |
 | F10 | **Density/ontology data never complete** | High | Med | Refuse-gracefully design (ADR-007); ship seed + grow; user-extendable dataset |
@@ -1110,7 +1112,7 @@ A consolidated record of every load-bearing decision. One row, one decision, one
 | D13 | Import priority | Paprika + schema.org first; NYT/ATK in Beta | Serve the wedge persona first | `[Validated]` |
 | D14 | Nutrition source | USDA FoodData Central (offline subset) | Public-domain, embeddable, informational | `[Validated]` |
 | D15 | Photo storage | Content-addressed filesystem alongside files | Cooklang convention, ownership | `[Validated]` |
-| D16 | License | MIT | Adoption + portfolio consistency (§11) | `[Validated]` |
+| D16 | License | MIT | Adoption + portfolio consistency (§11) | Replaced 2026-12-25: AGPL-3.0-only ([decision](https://github.com/kafkade/kafkade-core/blob/main/docs/licensing.md)) |
 | D17 | Web stack (Ph4) | Axum + HTMX over `fond-core` | Light, server-rendered, same core | `[Validated]` |
 | D18 | Sync (Ph7) | File-sync first; cr-sqlite only if overlays need it ([ADR-012](docs/adr/012-sync-multi-device.md)) | Defer CRDT complexity; leverage owned files | File-sync `[Validated]`; overlay sidecar sync `[Validated]` ([ADR-015](docs/adr/015-overlay-sidecar-codec.md)); cr-sqlite fallback `[Deferred]` |
 | D19 | Native bridge (Ph5) | UniFFI → SwiftUI | Reuse core on Apple platforms | `[Validated]` |

@@ -137,9 +137,9 @@ PNGs are exported from the SVGs at their native size (1024×1024 for app icons,
 
 ## Licensing
 
-- The fond name, mark, and wordmark identify kafkade's app. The repository's
-  licence covers the code and does not grant trademark rights. Use the assets to
-  refer to fond; don't use them for other products or in ways that suggest
-  endorsement.
+- The fond name, mark, wordmark, lockups and app icon identify kafkade's app.
+  They aren't part of the code's licence (AGPL-3.0-only, see
+  [`LICENSE`](../LICENSE)); the [names policy](../TRADEMARKS.md) says how they
+  may be used.
 - The fonts in `fonts/` are distributed under the SIL Open Font License 1.1
   (`fonts/OFL-*.txt`).
