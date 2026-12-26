@@ -7,6 +7,10 @@ options:
     macOS: "26.0"
 
 packages:
+  # Rehearsal only: this branch is never merged.
+  KafkadeKit:
+    url: https://github.com/kafkade/kafkade-core
+    exactVersion: 0.0.1
   FondKit:
     path: ../FondKit
 
@@ -49,6 +53,8 @@ targets:
         type: folder
         buildPhase: resources
     dependencies:
+      - package: KafkadeKit
+        product: KafkadeRehearsal
       - package: FondKit
         product: FondKit
     settings:

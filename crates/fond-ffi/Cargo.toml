@@ -28,6 +28,8 @@ bindgen = ["uniffi/cli"]
 sqlcipher = ["fond-store/sqlcipher"]
 
 [dependencies]
+# Rehearsal only: this branch is never merged.
+kafkade-rehearsal = { workspace = true }
 fond-domain.workspace = true
 fond-core.workspace = true
 fond-import.workspace = true

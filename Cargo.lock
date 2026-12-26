@@ -1363,6 +1363,7 @@ dependencies = [
  "fond-store",
  "fond-sync",
  "fond-timeline",
+ "kafkade-rehearsal",
  "libc",
  "rusqlite",
  "serde_json",
@@ -2130,6 +2131,11 @@ dependencies = [
  "once_cell",
  "wasm-bindgen",
 ]
+
+[[package]]
+name = "kafkade-rehearsal"
+version = "0.0.1"
+source = "git+https://github.com/kafkade/kafkade-core?tag=v0.0.1#022ae9db12f84b3afc6d1515c894150d84a55bfa"
 
 [[package]]
 name = "kasuari"
