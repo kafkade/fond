@@ -74,10 +74,12 @@ and [`Shared/DORMANT.md`](Shared/DORMANT.md); the design is in
 ## Library
 
 `LibraryView` is a three-column `NavigationSplitView` at regular width (Mac, iPad): tags | recipes |
-recipe. At compact width (iPhone) it is a two-column split that opens on the recipe list, because
-finding is mostly search; tags become a filter menu in the list's toolbar, and Settings sits in its
-More menu. (A three-column split that starts on its content column drops that column's title on
-iPhone.) The app's `AccentColor` asset matches `FondTheme.olive`, so system accents (the Mac sidebar,
+recipe. At compact width (iPhone) it is a tab bar: Recipes, Pantry, Groceries, and Search, each
+keeping its place. Tags become a filter menu in the Recipes toolbar, and Settings sits in its More
+menu. The recipe tabs are two-column splits. (A three-column split that starts on its content column
+drops that column's title on iPhone.) `LibraryNavigation` holds where a window is and carries it
+between tabs and columns when a large iPhone rotates. fond locks whenever it leaves the screen, so
+the tab's name (nothing else) is kept in `SceneStorage` and comes back after unlocking. The app's `AccentColor` asset matches `FondTheme.olive`, so system accents (the Mac sidebar,
 controls) match the in-app tint.
 
 - **Recipes** list by display slug. Each row shows the cover photo (a stored thumbnail, made once

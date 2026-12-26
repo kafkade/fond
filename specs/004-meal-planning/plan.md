@@ -208,6 +208,11 @@ None.
 - 2026-12-24 (T026, maintainer's choice): the review opens on **one combined list** (To Buy, In Your Pantry, Optional). A
   row above it counts the recipes and opens them, to leave one out or change servings. On Mac both show side by side.
   Mockups: [review](mockups/grocery-review.png), [states](mockups/grocery-review-states.png).
+- 2026-12-25 (T047, found while building the tab bar; **for the maintainer's review**): four details the mockups don't
+  show. Return to Cooking moves into the tab bar's own slot, because above the tabs it covered Store Mode's Clear and
+  the search field. The tab's name, and nothing else, is kept in the scene's saved state, because fond relocks each
+  time it leaves the screen and would otherwise always return to Recipes. Search still narrows to the tag chosen on
+  Recipes, and its first row says so and offers Search All Recipes. Pantry's own search field sits under its title.
 
 ## Approval
 

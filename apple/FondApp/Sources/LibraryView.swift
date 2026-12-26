@@ -1,19 +1,96 @@
 import SwiftUI
 import FondKit
 
+/// The iPhone's tabs. Plan (#191) joins between Recipes and Pantry.
+enum LibraryTab: String {
+    case recipes, pantry, groceries, search
+}
+
+/// Where one library window is: the tab at compact width (iPhone), the content
+/// column at regular width (Mac, iPad), and what is open in each.
+struct LibraryNavigation: Equatable {
+    var tab = LibraryTab.recipes
+    /// The recipe open beside the list, or pushed on the Recipes tab.
+    var selection: String?
+    /// The recipe pushed on the Search tab, so each tab keeps its place.
+    var searchSelection: String?
+    var showingDeleted = false
+    /// The content column shows the pantry (#189), with its own selection.
+    var showingPantry = false
+    var pantrySelection: String?
+    /// The content column shows the grocery list (#190), with its own selection.
+    var showingGroceries = false
+    var grocerySelection: String?
+    /// Counts Show List, which returns the Groceries tab to its list.
+    var groceriesVisit = 0
+
+    mutating func showGroceries(compact: Bool) {
+        if compact {
+            tab = .groceries
+            groceriesVisit += 1
+        } else {
+            showingPantry = false
+            showingDeleted = false
+            showingGroceries = true
+        }
+    }
+
+    /// Open a recipe the editor saved: where it was edited, or on Recipes when
+    /// it's new.
+    mutating func open(saved id: String, isNew: Bool, compact: Bool) {
+        showingDeleted = false
+        if compact, tab == .search, !isNew {
+            searchSelection = id
+        } else {
+            selection = id
+            if compact { tab = .recipes }
+        }
+    }
+
+    /// Keep the same place when the window changes between tabs and columns
+    /// (rotating a large iPhone, resizing on iPad).
+    mutating func resize(compact: Bool, searching: Bool) {
+        if compact {
+            if showingPantry {
+                tab = .pantry
+            } else if showingGroceries {
+                tab = .groceries
+            } else if searching {
+                tab = .search
+                searchSelection = selection
+                selection = nil
+            } else {
+                tab = .recipes
+            }
+        } else {
+            showingPantry = tab == .pantry
+            showingGroceries = tab == .groceries
+            if tab != .recipes { showingDeleted = false }
+            if tab == .search, let id = searchSelection { selection = id }
+            searchSelection = nil
+        }
+    }
+
+    /// Close recipes that were deleted, whichever tab they are open on.
+    mutating func close(deleted ids: [String]) {
+        if let id = selection, ids.contains(id) { selection = nil }
+        if let id = searchSelection, ids.contains(id) { searchSelection = nil }
+    }
+}
+
 /// The library on the vault (R-03): tags | recipes | recipe.
 ///
 /// At regular width (Mac, iPad) all three columns show. At compact width
-/// (iPhone) the library opens on the recipe list, because finding is mostly
-/// search; tags become a filter menu in its toolbar. A three-column split that
-/// starts on its content column drops that column's title on iPhone, so
-/// compact width uses two columns instead.
+/// (iPhone) a tab bar holds Recipes, Pantry, Groceries, and Search, and tags
+/// become a filter menu in the recipe list's toolbar. A three-column split that
+/// starts on its content column drops that column's title on iPhone, so the
+/// recipe tabs use two columns instead.
 struct LibraryView: View {
     @EnvironmentObject private var library: LibraryModel
     @EnvironmentObject private var session: CookSessionModel
     /// This scene's identity for cook mode: it outlives the view (relock).
     @SceneStorage("fond.scene") private var sceneID = ""
-    @State private var selection: String?
+    @State private var navigation: LibraryNavigation
     @State private var columns: NavigationSplitViewVisibility = .all
     /// Survives the split being rebuilt when the size class changes; dies
     /// with this view (lock, window close).
@@ -24,17 +101,11 @@ struct LibraryView: View {
     /// Compare to open once the editor sheet has gone.
     @State private var pendingCompare: CompareRequest?
     @State private var presentingDeleted = false
-    @State private var showingDeleted = false
-    /// The content column shows the pantry (#189), with its own selection.
-    @State private var showingPantry = false
-    @State private var pantrySelection: String?
-    /// The content column shows the grocery list (#190), with its own selection.
-    @State private var showingGroceries = false
-    @State private var grocerySelection: String?
-    /// The list over a recipe at compact width (Show List after adding).
-    @State private var presentingGroceries = false
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
+    /// The tab to return to after a relock, which happens whenever fond leaves
+    /// the screen. Only the tab's name is kept, never what was open on it.
+    @SceneStorage("fond.tab") private var savedTab = LibraryTab.recipes
     #endif
 
     init(
@@ -42,14 +113,13 @@ struct LibraryView: View {
         showingDeleted: Bool = false, showingPantry: Bool = false, pantrySelection: String? = nil,
         showingGroceries: Bool = false, grocerySelection: String? = nil
     ) {
-        _selection = State(initialValue: selection)
+        _navigation = State(initialValue: LibraryNavigation(
+            tab: showingPantry ? .pantry : showingGroceries ? .groceries : .recipes,
+            selection: selection, showingDeleted: showingDeleted,
+            showingPantry: showingPantry, pantrySelection: pantrySelection,
+            showingGroceries: showingGroceries, grocerySelection: grocerySelection))
         _editorRequest = State(initialValue: editor)
         _comparing = State(initialValue: compare.map { CompareRequest(recipeID: $0) })
-        _showingDeleted = State(initialValue: showingDeleted)
-        _showingPantry = State(initialValue: showingPantry)
-        _pantrySelection = State(initialValue: pantrySelection)
-        _showingGroceries = State(initialValue: showingGroceries)
-        _grocerySelection = State(initialValue: grocerySelection)
     }
 
     private var actions: LibraryActions {
@@ -58,34 +128,32 @@ struct LibraryView: View {
             edit: { id in editorRequest = .edit(recipeID: id) },
             compare: { request in comparing = request },
             showDeleted: { presentingDeleted = true },
-            showGroceries: showGroceries)
+            showGroceries: { navigation.showGroceries(compact: compact) })
     }
 
-    private func showGroceries() {
+    private var compact: Bool {
         #if os(iOS)
-        if sizeClass == .compact {
-            presentingGroceries = true
-            return
-        }
+        sizeClass == .compact
+        #else
+        false
         #endif
-        showingPantry = false
-        showingDeleted = false
-        showingGroceries = true
     }
 
     var body: some View {
         Group {
             #if os(iOS)
-            if sizeClass == .compact {
-                NavigationSplitView {
-                    RecipeList(selection: $selection, compact: true)
-                        .listStyle(.plain)
-                        .tint(FondTheme.olive)
-                } detail: {
-                    detail
-                }
+            if compact {
+                tabs
             } else {
                 threeColumns
+                    .safeAreaInset(edge: .bottom) {
+                        if session.isActive, !showsCook {
+                            ReturnToCookingBar { session.claim(scene: sceneID) }
+                                .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 22, style: .continuous))
+                                .padding(.horizontal, 12)
+                                .padding(.bottom, 4)
+                        }
+                    }
             }
             #else
             threeColumns
@@ -95,10 +163,18 @@ struct LibraryView: View {
         .environment(\.cookScene, sceneID)
         .onAppear { if sceneID.isEmpty { sceneID = UUID().uuidString } }
         #if os(iOS)
-        .safeAreaInset(edge: .bottom) {
-            if session.isActive, !showsCook {
-                ReturnToCookingBar { session.claim(scene: sceneID) }
-            }
+        .onAppear { if navigation.tab == .recipes { navigation.tab = savedTab } }
+        .onChange(of: navigation.tab) { _, tab in
+            // Search starts over with the library, so return to the tab before it.
+            if tab != .search { savedTab = tab }
+        }
+        .onChange(of: compact) { _, compact in
+            navigation.resize(compact: compact, searching: library.results != nil)
+        }
+        // The Recipes tab stays open behind a search, whose results say
+        // nothing about its recipe.
+        .onChange(of: library.deleted) { _, deleted in
+            navigation.close(deleted: deleted.map(\.id))
         }
         .fullScreenCover(isPresented: Binding(
             get: { showsCook },
@@ -121,10 +197,7 @@ struct LibraryView: View {
         }) { request in
             RecipeEditorView(
                 request: request, library: library,
-                onSaved: { id in
-                    showingDeleted = false
-                    selection = id
-                },
+                onSaved: { id in navigation.open(saved: id, isNew: request == .new, compact: compact) },
                 onConflict: { request in pendingCompare = request })
             .environmentObject(library)
         }
@@ -140,17 +213,10 @@ struct LibraryView: View {
                 .frame(minWidth: 460, minHeight: 480)
                 #endif
         }
-        .sheet(isPresented: $presentingGroceries) {
-            NavigationStack {
-                GroceryList(groceries: library.groceries, inSheet: true)
-            }
-            .environmentObject(library)
-            .tint(FondTheme.olive)
-        }
         // A recipe that left the list (deleted, or filtered out) is deselected.
         .onChange(of: library.recipes) { _, recipes in
-            if let id = selection, library.results == nil, !recipes.contains(where: { $0.id == id }) {
-                selection = nil
+            if let id = navigation.selection, library.results == nil, !recipes.contains(where: { $0.id == id }) {
+                navigation.selection = nil
             }
         }
     }
@@ -160,22 +226,55 @@ struct LibraryView: View {
         session.isActive && session.presented && !sceneID.isEmpty && session.ownerScene == sceneID
     }
 
+    #if os(iOS)
+    private var tabs: some View {
+        TabView(selection: $navigation.tab) {
+            Tab("Recipes", systemImage: "book.closed", value: LibraryTab.recipes) {
+                recipes(.tab, selection: $navigation.selection)
+            }
+            Tab("Pantry", systemImage: "cabinet", value: LibraryTab.pantry) {
+                NavigationStack { PantryList(pantry: library.pantry) }
+            }
+            Tab("Groceries", systemImage: "cart", value: LibraryTab.groceries) {
+                NavigationStack { GroceryList(groceries: library.groceries) }
+                    .id(navigation.groceriesVisit)
+            }
+            Tab(value: LibraryTab.search, role: .search) {
+                recipes(.search, selection: $navigation.searchSelection)
+            }
+        }
+        .tabViewSearchActivation(.searchTabSelection)
+        .modifier(CookingAccessory(isOn: session.isActive) { session.claim(scene: sceneID) })
+        .tint(FondTheme.olive)
+    }
+
+    private func recipes(_ place: RecipeList.Place, selection: Binding<String?>) -> some View {
+        NavigationSplitView {
+            RecipeList(selection: selection, place: place)
+                .listStyle(.plain)
+        } detail: {
+            NavigationStack { recipe(selection.wrappedValue) }
+        }
+    }
+    #endif
+
     private var threeColumns: some View {
         NavigationSplitView(columnVisibility: $columns) {
             LibrarySidebar(
-                showingDeleted: $showingDeleted, showingPantry: $showingPantry, showingGroceries: $showingGroceries)
+                showingDeleted: $navigation.showingDeleted, showingPantry: $navigation.showingPantry,
+                showingGroceries: $navigation.showingGroceries)
                 .navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 300)
                 .tint(FondTheme.olive)
         } content: {
             Group {
-                if showingPantry {
-                    PantryList(pantry: library.pantry, selection: $pantrySelection)
-                } else if showingGroceries {
-                    GroceryList(groceries: library.groceries, selection: $grocerySelection)
-                } else if showingDeleted {
+                if navigation.showingPantry {
+                    PantryList(pantry: library.pantry, selection: $navigation.pantrySelection)
+                } else if navigation.showingGroceries {
+                    GroceryList(groceries: library.groceries, selection: $navigation.grocerySelection)
+                } else if navigation.showingDeleted {
                     RecentlyDeletedView()
                 } else {
-                    RecipeList(selection: $selection)
+                    RecipeList(selection: $navigation.selection)
                 }
             }
             .navigationSplitViewColumnWidth(min: 300, ideal: 340, max: 440)
@@ -187,8 +286,8 @@ struct LibraryView: View {
 
     private var detail: some View {
         NavigationStack {
-            if showingPantry {
-                if let id = pantrySelection {
+            if navigation.showingPantry {
+                if let id = navigation.pantrySelection {
                     PantryItemEditor(pantry: library.pantry, id: id)
                         .id(id)
                         .tint(FondTheme.olive)
@@ -197,20 +296,27 @@ struct LibraryView: View {
                         "Choose an item", systemImage: "cabinet",
                         description: Text("Its stock, quantity, par level, and use-by date appear here."))
                 }
-            } else if showingGroceries {
-                GroceryLineEditor(groceries: library.groceries, itemID: grocerySelection)
-                    .id(grocerySelection)
+            } else if navigation.showingGroceries {
+                GroceryLineEditor(groceries: library.groceries, itemID: navigation.grocerySelection)
+                    .id(navigation.grocerySelection)
                     .tint(FondTheme.olive)
-            } else if let id = selection {
-                RecipeView(recipeID: id)
-                    .id(id)
             } else {
-                ContentUnavailableView(
-                    "Choose a recipe",
-                    systemImage: "fork.knife",
-                    description: Text("Its photo, ingredients, and method appear here.")
-                )
+                recipe(navigation.selection)
             }
+        }
+    }
+
+    @ViewBuilder
+    private func recipe(_ id: String?) -> some View {
+        if let id {
+            RecipeView(recipeID: id)
+                .id(id)
+        } else {
+            ContentUnavailableView(
+                "Choose a recipe",
+                systemImage: "fork.knife",
+                description: Text("Its photo, ingredients, and method appear here.")
+            )
         }
     }
 }
@@ -308,22 +414,33 @@ struct RecipeList: View {
     @EnvironmentObject private var library: LibraryModel
     @Environment(\.libraryActions) private var actions
     @Binding var selection: String?
-    /// Compact width: no sidebar, so tags and Settings live in this toolbar.
-    var compact = false
+    var place = Place.column
     #if os(iOS)
     @EnvironmentObject private var vault: VaultController
     @EnvironmentObject private var sync: SyncController
     @State private var showingSettings = false
-    @State private var showingPantry = false
-    @State private var showingGroceries = false
     #endif
-
-    private var rows: [VaultRecipeSummaryDto] { library.results ?? library.recipes }
     @State private var deleting: VaultRecipeSummaryDto?
-    private var searching: Bool { library.results != nil }
+
+    enum Place {
+        /// Beside the sidebar (Mac, iPad), with search on the list.
+        case column
+        /// The iPhone's Recipes tab: no sidebar, so tags and Settings live in
+        /// its toolbar. Search is its own tab.
+        case tab
+        /// The iPhone's Search tab. It narrows to the tag chosen on Recipes, as
+        /// search does on Mac, and says so.
+        case search
+    }
+
+    private var results: [VaultRecipeSummaryDto]? { place == .tab ? nil : library.results }
+    private var rows: [VaultRecipeSummaryDto] { results ?? library.recipes }
+    private var searching: Bool { results != nil }
+    private var title: String { place == .search ? "Search" : library.selectedTag ?? "Recipes" }
 
     var body: some View {
         List(selection: $selection) {
+            if place == .search, let tag = library.selectedTag { SearchedTag(tag: tag) }
             ForEach(rows) { recipe in
                 RecipeRow(recipe: recipe)
                     .tag(recipe.id)
@@ -352,24 +469,31 @@ struct RecipeList: View {
             Text("It moves to Recently Deleted, with its photos, where you can restore it.")
         }
         .overlay { overlay }
-        .safeAreaInset(edge: .bottom) { importBanner }
-        .navigationTitle(library.selectedTag ?? "Recipes")
+        .safeAreaInset(edge: .bottom) { if place != .search { importBanner } }
+        .navigationTitle(title)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.large)
         #endif
-        .searchable(text: $library.query, prompt: "Title, ingredient, or tag")
-        .toolbar {
-            #if os(iOS)
-            if compact {
-                ToolbarItem(placement: .topBarLeading) { TagFilterMenu() }
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Pantry", systemImage: "cabinet") { showingPantry = true }
-                }
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Groceries", systemImage: "cart") { showingGroceries = true }
-                }
-            }
-            #endif
+        .modifier(RecipeSearch(query: $library.query, isOn: place != .tab))
+        .toolbar { toolbar }
+        #if os(iOS)
+        .sheet(isPresented: $showingSettings, onDismiss: library.folderImport.presentPendingPicker) {
+            SettingsView()
+                .environmentObject(vault)
+                .environmentObject(library)
+                .environmentObject(sync)
+        }
+        #endif
+    }
+
+    @ToolbarContentBuilder
+    private var toolbar: some ToolbarContent {
+        #if os(iOS)
+        if place == .tab {
+            ToolbarItem(placement: .topBarLeading) { TagFilterMenu() }
+        }
+        #endif
+        if place != .search {
             ToolbarItem(placement: .primaryAction) {
                 Button("New Recipe", systemImage: "plus") { actions.newRecipe() }
                     .disabled(library.phase != .ready)
@@ -386,7 +510,7 @@ struct RecipeList: View {
                     }
                     .disabled(!library.canImportSamples || importing)
                     #if os(iOS)
-                    if compact {
+                    if place == .tab {
                         Divider()
                         Button("Settings", systemImage: "gearshape") { showingSettings = true }
                     }
@@ -394,20 +518,6 @@ struct RecipeList: View {
                 }
             }
         }
-        #if os(iOS)
-        .sheet(isPresented: $showingSettings, onDismiss: library.folderImport.presentPendingPicker) {
-            SettingsView()
-                .environmentObject(vault)
-                .environmentObject(library)
-                .environmentObject(sync)
-        }
-        .navigationDestination(isPresented: $showingPantry) {
-            PantryList(pantry: library.pantry)
-        }
-        .navigationDestination(isPresented: $showingGroceries) {
-            GroceryList(groceries: library.groceries)
-        }
-        #endif
     }
 
     /// Import progress or failure in a library that already has recipes (the
@@ -472,6 +582,56 @@ struct RecipeList: View {
             } else if library.isEmpty {
                 EmptyLibrary()
             }
+        }
+    }
+}
+
+/// Over a search that covers one tag: which one, and the way out. The Search
+/// tab hides its navigation bar while the field is in use, so the title can't
+/// say it.
+private struct SearchedTag: View {
+    @EnvironmentObject private var library: LibraryModel
+    let tag: String
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                name
+                Spacer(minLength: 8)
+                clear
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                name
+                clear
+            }
+        }
+        .font(.subheadline)
+        .listRowSeparator(.hidden)
+    }
+
+    private var name: some View {
+        Label("In \(tag)", systemImage: "tag")
+            .foregroundStyle(.secondary)
+    }
+
+    private var clear: some View {
+        Button("Search All Recipes") { library.selectedTag = nil }
+            .buttonStyle(.borderless)
+            .foregroundStyle(FondTheme.olive)
+            .multilineTextAlignment(.leading)
+    }
+}
+
+/// The library's search field, where the list has one.
+private struct RecipeSearch: ViewModifier {
+    @Binding var query: String
+    let isOn: Bool
+
+    func body(content: Content) -> some View {
+        if isOn {
+            content.searchable(text: $query, prompt: "Title, ingredient, or tag")
+        } else {
+            content
         }
     }
 }
@@ -672,6 +832,25 @@ extension EnvironmentValues {
 }
 
 #if os(iOS)
+/// The way back to a cook, over the tab bar on every tab. The tab bar's own
+/// slot keeps it clear of Store Mode's bar, notices, and the search field.
+private struct CookingAccessory: ViewModifier {
+    let isOn: Bool
+    let open: () -> Void
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.1, *) {
+            content.tabViewBottomAccessory(isEnabled: isOn) { ReturnToCookingBar(open: open) }
+        } else if isOn {
+            // iOS 26.0 can't hide the slot. Adding it rebuilds the tabs, which
+            // keep their recipes but not a pantry or grocery item left open.
+            content.tabViewBottomAccessory { ReturnToCookingBar(open: open) }
+        } else {
+            content
+        }
+    }
+}
+
 /// Under the library while a cook is on and its screen is closed: the soonest
 /// timer and the way back.
 private struct ReturnToCookingBar: View {
@@ -707,9 +886,6 @@ private struct ReturnToCookingBar: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 22, style: .continuous))
-        .padding(.horizontal, 12)
-        .padding(.bottom, 4)
     }
 
     /// "Timer 2 · 4:12" for the timer that ends soonest.
