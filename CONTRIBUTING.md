@@ -2,6 +2,10 @@
 
 Thank you for your interest in contributing to fond!
 
+**Outside code isn't accepted for now.** fond is licensed under AGPL-3.0-only, and there isn't yet a rule for taking
+in code from others that can ship in the App Store ([kafkade's licensing decision](https://github.com/kafkade/kafkade-core/blob/main/docs/licensing.md)). Bug reports and feature
+ideas are welcome.
+
 ## Code of Conduct
 
 Be respectful, constructive, and inclusive. We're building a tool for home cooks — let's treat each other well.
@@ -22,7 +26,8 @@ Be respectful, constructive, and inclusive. We're building a tool for home cooks
 
 ### Adding an Importer
 
-- Importers are a great way to contribute! Check the `area/import` label for requested sources
+- Importers will be a great way to contribute once outside code is accepted (see the top of this guide). Until then,
+  suggest a source with an issue; the `area/import` label lists requested ones
 - Each importer lives in `fond-import/` and implements the `Importer` trait
 - Importers must support: `--dry-run`, idempotent re-import via source IDs, and provenance tracking
 - Clean recipes write immediately; ambiguous ones queue for `fond review`
@@ -77,4 +82,5 @@ See [`AGENTS.md`](AGENTS.md) for the full architecture overview and `docs/adr/` 
 
 ## License
 
-By contributing, you agree that your contributions will be licensed under the [MIT License](LICENSE).
+fond is licensed under [AGPL-3.0-only](LICENSE). Contributions, once accepted, are licensed the same way. The fond
+name, mark and icon are covered by the [names policy](TRADEMARKS.md).

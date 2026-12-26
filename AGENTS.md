@@ -69,7 +69,7 @@ Later additions (not yet scaffolded):
 
 ## Conventions
 
-- **License**: MIT — all contributions must be compatible
+- **License**: AGPL-3.0-only, with the names policy in [`TRADEMARKS.md`](TRADEMARKS.md). Rust dependencies must pass `deny.toml`; a Swift or binary dependency, or a new MPL-2.0 crate, needs its licence checked by hand
 - **PR title format**: `feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `chore:`
 - **Commit trailer**: Include `Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>` when Copilot contributes
 - **Error handling**: `thiserror` for library crates, `anyhow` for CLI binary. No `unwrap()` in user-facing paths.

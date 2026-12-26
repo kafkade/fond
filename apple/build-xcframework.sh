@@ -14,6 +14,10 @@
 # link the Security and CoreFoundation frameworks (FondKit's Package.swift does).
 # Every slice is checked with scripts/check-sqlcipher-linkage.sh.
 #
+# The licence check (deny.toml at the repository root) audits the same graph this script builds by
+# default: the crate, its features, and every target. A change to either must keep them matching,
+# and its pull request says so.
+#
 # Usage:
 #   apple/build-xcframework.sh                  # sqlcipher, arm64 + x86_64
 #   ARCHS=arm64 apple/build-xcframework.sh      # arm64 slices only (CI)

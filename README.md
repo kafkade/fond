@@ -85,7 +85,8 @@ foundation of a family kitchen.
 - **Import everything.** Bring your Paprika collection, a `.cook` folder, or any recipe
   site with structured data, and capture subscription recipes (NYT Cooking, Cook's
   Illustrated) by pasting or photographing them — fond never scrapes those services.
-- **Open source.** MIT licensed. Contributions welcome.
+- **Open source.** Licensed under AGPL-3.0-only, with a [names policy](TRADEMARKS.md). Outside code isn't accepted
+  until there's a rule for it ([kafkade's licensing decision](https://github.com/kafkade/kafkade-core/blob/main/docs/licensing.md)); issues and ideas are welcome.
 
 ## Planned Features
 
@@ -147,7 +148,10 @@ its own file-based home:
 
 ## License
 
-[MIT](LICENSE)
+[AGPL-3.0-only](LICENSE). The fond name, mark and icon are covered by the [names policy](TRADEMARKS.md), not by
+the licence. Releases made before this
+change stay available under MIT. Why: [kafkade's licensing
+decision](https://github.com/kafkade/kafkade-core/blob/main/docs/licensing.md).
 
 ---
 

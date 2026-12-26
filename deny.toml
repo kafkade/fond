@@ -1,0 +1,36 @@
+# The licence check for the dependencies fond ships: fond-ffi, inside the iPhone + Mac app's
+# XCFramework, with the sqlcipher feature, for every target apple/build-xcframework.sh builds by
+# default, without dev-dependencies. Keep [graph] in step with that script. The CLI and dormant
+# crates are outside this graph (spec D2). Swift or binary dependencies aren't seen here; none
+# exist today, and one needs its licence checked by hand. A new or upgraded MPL-2.0 crate is checked
+# for an "Incompatible With Secondary Licenses" notice (quickstart §2).
+
+[graph]
+targets = [
+    "aarch64-apple-ios",
+    "aarch64-apple-ios-sim",
+    "x86_64-apple-ios",
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+]
+features = ["sqlcipher"]
+exclude-dev = true
+
+[licenses]
+confidence-threshold = 0.8
+allow = [
+    "AGPL-3.0-only",
+    "Apache-2.0",
+    "BSD-3-Clause",
+    "ISC",
+    "MIT",
+    "MPL-2.0",
+    "Unicode-3.0",
+    "Unicode-DFS-2016",
+    "Zlib",
+]
+
+# SQLCipher's build crate also declares SQLite's public-domain blessing and WTFPL (spec D1).
+[[licenses.exceptions]]
+crate = "sqlcipher-src"
+allow = ["blessing", "WTFPL"]

@@ -38,8 +38,9 @@ disclaimer.
   authority commonly associated with a technique (King Arthur Baking,
   America's Test Kitchen, Serious Eats, or "common practice"), not a quoted
   passage.
-- **Compatibility.** The dataset is released as original work under fond's MIT
-  license (see `LICENSE`, `THIRD_PARTY.md`).
+- **Compatibility.** The dataset is released as original work under fond's
+  licence, AGPL-3.0-only (see [`LICENSE`](../../LICENSE),
+  [`THIRD_PARTY.md`](../../THIRD_PARTY.md); names: [`TRADEMARKS.md`](../../TRADEMARKS.md)).
 
 ## Validation status ⚠️
 
