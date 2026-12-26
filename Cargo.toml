@@ -37,7 +37,7 @@ repository = "https://github.com/kafkade/fond"
 
 [workspace.dependencies]
 # Rehearsal only: this branch is never merged.
-kafkade-rehearsal = { git = "https://github.com/kafkade/kafkade-core", tag = "v0.0.1", version = "0.0.1" }
+kafkade-rehearsal = { git = "https://github.com/kafkade/kafkade-core", tag = "v0.0.2", version = "0.0.2" }
 fond-domain = { path = "crates/fond-domain", version = "1.0.0" }
 fond-core = { path = "crates/fond-core", version = "1.0.0" }
 fond-import = { path = "crates/fond-import", version = "1.0.0" }
