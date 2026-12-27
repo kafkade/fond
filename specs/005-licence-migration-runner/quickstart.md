@@ -158,6 +158,10 @@ checked are in [contracts/open-and-migrate.md](contracts/open-and-migrate.md) an
    on one new file, one winning; four openers on one legacy file, all succeeding; a carry-over that fails after the drop
    leaving the file as it was; an empty history left by an older build ignored.
 
+   Since 2026-12-26 the carry-over is removed ([plan Revisions](plan.md#revisions)): expect instead a file shaped as a
+   `refinery` build left it (old mark or none, its history), an empty file with an old mark, and an older build's
+   unfinished start, each refused unchanged by both kinds, plain and keyed; the race and newer-file tests are unchanged.
+
 4. The whole workspace, as CI runs it:
 
    ```sh

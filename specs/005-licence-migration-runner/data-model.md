@@ -86,22 +86,13 @@ Rules:
 One committed constant per set, in its test file, with the values in [research R13](research.md#r13-the-fingerprints-of-fonds-released-steps-kafkade-core-d2).
 The test compares the whole list with `fingerprints()`; a missing, extra or different entry fails and names the step.
 
-## Old marks and old history (temporary, kafkade-core D3)
+## Old marks and old history (removed 2026-12-26)
 
-| Item | Vault | CLI home |
-| --- | --- | --- |
-| Old mark (`application_id`) | `0x666f6e64` ("fond") | `0x66636c69` ("fcli"), or 0 for homes made before #227 |
-| Old history table | `vault_schema_history` | `refinery_schema_history` |
-| The set's own first table | `vault_meta` | `recipe_ingredients` |
-| The other set's first table | `recipe_ingredients` | `vault_meta` |
-
-A **legacy file for this set** (one predicate, read-only, in one read snapshot): the mark is 0 or this set's old mark,
-`user_version` is 0, the set's own first table exists and the other set's doesn't, and the old history table has rows for
-exactly steps 1 to k (no gaps or repeats, k ≥ 1), each row's `name` equal to the set's name for that step wherever the set
-has it. It is **in range** when k is at most the set's last step, and **ahead** when past it. For the vault,
-`vault_meta.format` must also be `fond-vault` and `format_version` at most 1.
-
-This section and the code behind it are removed once no file from before the change can exist.
+Builds that migrated with `refinery` marked a vault `0x666f6e64` ("fond") and a CLI home `0x66636c69` ("fcli", or 0
+for homes made before #227), and kept their history in `vault_schema_history` or `refinery_schema_history`. Until
+2026-12-26 such a file was carried over once on first open. The maintainer removed the carry-over that day because no
+kafkade app has real-world data ([plan Revisions](plan.md#revisions)). Such a file is now refused like any other file
+that isn't this set's.
 
 ## Opening
 
@@ -113,17 +104,11 @@ The full rules are in [contracts/open-and-migrate.md](contracts/open-and-migrate
 | Marked for this set, past the last step | `UnsupportedVaultFormat` (P7) | Migration error |
 | Marked for the other set | `NotAVault` | `NotAVault` |
 | No mark, no schema objects | Migrate; the runner marks it under the lock | Same |
-| This kind's old mark, no schema objects | Clear the mark, then migrate (P6) | Same |
-| This kind's old mark or none, and only this kind's old history table, empty (an older build stopped before its first step finished) | Drop that table, clear the mark, then migrate (P6, widened in implementation) | Same |
-| The other kind's old mark | `NotAVault` | `NotAVault` |
-| A legacy file for this set, in range | Carry over, then migrate | Same |
-| A legacy file for this set, ahead | `UnsupportedVaultFormat` | Migration error |
-| Anything else | `NotAVault`, unchanged | `NotAVault`, unchanged |
+| Anything else, including a file from a build that migrated with `refinery` | `NotAVault`, unchanged | `NotAVault`, unchanged |
 
 "Unchanged" means the schema, rows and header values are as they were. For a file in rollback-journal mode the bytes are
 identical and no `-wal` or `-shm` appears; a file already in WAL mode may be checkpointed by SQLite when the connection
 closes, except a keyed file, whose checkpoint-on-close stays off until it is accepted.
 
-Each state change is one transaction: the runner's steps, the carry-over (clear the old mark, adopt, drop the old
-history), and clearing an old empty mark. An empty, history-only table an older build leaves on a marked file is
-ignored (P9).
+Each state change is one transaction: the runner's steps. (Until 2026-12-26 the carry-over and clearing an old empty
+mark were too; both are removed.)

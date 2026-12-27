@@ -133,7 +133,8 @@ Research [R11 to R18](research.md#user-story-2-the-runner-researched-2026-12-26)
 
 Replace `refinery` with kafkade-core's runner for both of fond's databases, the CLI home (`fond-cli`, 10 steps) and the
 app's vault (`fond-vault`, 3 steps), with the SQL files unchanged, and move to rusqlite 0.44. The runner's mark replaces
-fond's own (spec D5). Files made by earlier builds are carried over once, in one transaction. Nothing is written before a
+fond's own (spec D5). Files made by earlier builds are carried over once, in one transaction (removed on 2026-12-26, see
+Revisions). Nothing is written before a
 refusal. A trial build in a throwaway copy already passed every test except the one that checks fond's old mark
 ([R12](research.md#r12-a-trial-build-on-the-runner)).
 
@@ -410,6 +411,18 @@ None.
      `PRAGMA journal_mode = WAL` at once, busy timeout or not, while another connection holds the write lock, because
      the switch upgrades a read lock. `migration::set_wal` retries it for the connection's lock wait; a regression test
      holds the lock for 200 ms.
+- 2026-12-26 (carry-over removed, ordered by the maintainer: "remove the refinery carry-over in fond and toku"): no
+  kafkade app has real-world data, so no file from a build that migrated with `refinery` needs carrying over. This
+  reverses, for fond, kafkade-core spec 003's D3 and the carry-over part of this spec's FR-014, FR-017 and D5, and
+  planning decisions P5, P6 (with its widening) and P8; P9 no longer arises:
+  1. **Removed**: `crates/fond-store/src/legacy.rs`, the carry-over and old-mark clearing in
+     `crates/fond-store/src/migration.rs`, their tests, and the fixtures in `crates/fond-store/tests/fixtures/legacy/`
+     (and their `.gitattributes` and `.gitignore` lines). `vault_schema_history` was only ever read by the carry-over.
+  2. **Now**: such a file (refinery's history table, an old mark, or both) is refused by the runner's own checks as
+     `NotAVault`, never written, reset or replaced. New tests show it for a plain vault and CLI home, with an old mark or
+     none, for an older build's unfinished start, and for a keyed vault.
+  3. **Kept**: both migration sets, the fingerprint test (D2), the shared open order, the WAL switch's wait, and the
+     separation and race tests. The Verification rows above record what passed at #272.
 
 ## Approval
 

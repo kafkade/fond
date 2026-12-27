@@ -328,7 +328,8 @@ text. Only the owner's development and TestFlight libraries can hold the old sam
   with matching names. Anything else that isn't the runner's is refused unchanged.
 - **B**: only the history table's highest step. Simpler, but a CLI home with a damaged history could be marked at the
   wrong step.
-- **Status**: Decided by the maintainer on 2026-12-26: **A. toku's predicate**
+- **Status**: Decided by the maintainer on 2026-12-26: **A. toku's predicate**. Removed with the carry-over on
+  2026-12-26 ([plan Revisions](plan.md#revisions)).
 
 ### P6 (User Story 2): An old mark on an empty file (R14)
 
@@ -342,6 +343,8 @@ text. Only the owner's development and TestFlight libraries can hold the old sam
   started such a file again; refusing it would have left the person to delete it by hand. It is now treated as A: the
   empty history table is dropped and the mark cleared in the same transaction, then the runner migrates. A history with
   rows, or the other kind's history, is still refused.
+- **Removed on 2026-12-26** with the carry-over ([plan Revisions](plan.md#revisions)): an old mark on an empty file, and
+  an older build's unfinished start, are refused unchanged like any file that isn't this set's.
 
 ### P7 (User Story 2): A file from a newer build (runner `Ahead`)
 
@@ -355,7 +358,8 @@ text. Only the owner's development and TestFlight libraries can hold the old sam
 - **A (recommended)**: CLI homes at steps 10 and 7, plain vaults at steps 3 and 1, and a SQLCipher vault at step 3, made
   by the current build and committed.
 - **B**: only one of each kind at its last step. Fewer files, but no test of carrying over a lower step for real.
-- **Status**: Decided by the maintainer on 2026-12-26: **A. CLI homes at steps 10 and 7, plain vaults at 3 and 1, a SQLCipher vault at 3**
+- **Status**: Decided by the maintainer on 2026-12-26: **A. CLI homes at steps 10 and 7, plain vaults at 3 and 1, a SQLCipher vault at 3**.
+  The fixtures were removed with the carry-over on 2026-12-26 ([plan Revisions](plan.md#revisions)).
 
 ### P9 (User Story 2): The empty history an older build leaves (R15)
 

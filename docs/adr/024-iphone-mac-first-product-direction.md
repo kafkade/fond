@@ -117,6 +117,6 @@ records, recovery and backups, in kafkade-core's phases; none of that shared cod
   30-character recovery code.
 - **D-12:** the backup is the shared kafkade backup file instead of `FONDSNP1`, which won't be signed off (#240). A
   restore still goes into a new, staged library, is checked, switches in one step, and starts disconnected from sync.
-  `FONDBKP1` stays a legacy import format.
+  Importing `FONDBKP1` is dropped (ADR-027): no real-world archives exist.
 - The consequence that Apple Account and iCloud Keychain security join the trust chain now applies only if the owner
   turns on iCloud Keychain.

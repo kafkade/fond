@@ -172,7 +172,10 @@ dependencies, and the SQLite library is version 0.44 only.
   kafkade-core D3 say: a CLI database with `refinery_schema_history`, or a vault with `vault_schema_history`, with or
   without fond's own file mark, recorded at its highest step with the old history removed, then migrated. fond's own
   mark is handled as D5 decides. An interrupted carry-over MUST be repeatable on the next open. Anything else is
-  refused, never reset or replaced. The code MUST be marked as temporary.
+  refused, never reset or replaced. The code MUST be marked as temporary. **Withdrawn on 2026-12-26** by the maintainer
+  ("remove the refinery carry-over in fond and toku"): no kafkade app has real-world data, so nothing needs carrying
+  over. A file from an earlier build is now refused like anything else, never written, reset or replaced
+  ([plan Revisions](plan.md#revisions)).
 - **FR-015**: A vault MUST never be migrated as a CLI database, nor the reverse, and two openers racing on one new file
   MUST NOT both migrate it, as `docs/vault-format-v1.md` promises today (D5).
 - **FR-016**: The runner's failures MUST map to fond's existing storage errors (a CLI database or another set's file as
@@ -180,7 +183,8 @@ dependencies, and the SQLite library is version 0.44 only.
   The errors the app sees over the FFI MUST keep their kinds.
 - **FR-017**: Tests MUST show, for both sets, that a database made as `refinery` did is carried over with its tables and
   rows and ends without the old history, including a CLI home without fond's mark; that one past the last step is
-  refused unchanged; and that the existing vault and CLI separation tests pass with the runner.
+  refused unchanged; and that the existing vault and CLI separation tests pass with the runner. **Amended on
+  2026-12-26** with FR-014: the tests now show that a database made as `refinery` did is refused unchanged.
 - **FR-018**: A fingerprint test MUST cover both sets' released steps, as kafkade-core D2 decides, and MUST fail when a
   released migration file changes.
 - **FR-019**: Every current description of `refinery` MUST name the runner instead: `AGENTS.md` (architecture,
@@ -189,7 +193,8 @@ dependencies, and the SQLite library is version 0.44 only.
   vault records its migrations and its file mark after the change, and that a carried-over vault can't be opened by an
   older build. ADRs and spikes stay as history.
 - **FR-020**: The vault's `format_version` MUST stay 1: no table, field, op, snapshot or export changes. Release notes
-  MUST call out that older builds can't open a carried-over vault or CLI home.
+  MUST call out that older builds can't open a carried-over vault or CLI home. (Since 2026-12-26 nothing is carried
+  over: release notes say instead that a library or home from an earlier build isn't opened.)
 - **FR-021**: fond's required checks MUST pass, including the Apple job's SQLCipher build and the app's tests on macOS and
   the iOS Simulator (kafkade-core FR-019).
 
@@ -199,7 +204,7 @@ dependencies, and the SQLite library is version 0.44 only.
   steps). Each is a name and its ordered steps.
 - **Progress**: the set a database belongs to and the last step it reached, kept in the database by the runner.
 - **Old history**: `refinery_schema_history` (CLI) or `vault_schema_history` (vault), as earlier builds recorded it.
-  Read once by the carry-over, then removed.
+  Read once by the carry-over, then removed. (Since 2026-12-26, FR-014: a file with one is refused.)
 - **File mark**: today, fond's own value in the database header that says whether a file is a vault or a CLI home. The
   runner's set mark uses the same field (D5).
 - **Licence allow-list**: the licences fond's dependencies may use, and any exception for one dependency.
@@ -377,7 +382,9 @@ its carry-over accepts only unmarked files. So the carry-over can't work unless 
     weighed this (its P1, option B) and chose a mark derived from the set's name.
 - **Recommendation**: **A**. It keeps the runner as kafkade-core decided and the change inside fond. B or C would have
   to reach kafkade-core before v0.1.0 is released, and would hold up toku as well.
-- **Status**: Decided by the maintainer on 2026-12-26: **A. The runner's set mark replaces fond's**
+- **Status**: Decided by the maintainer on 2026-12-26: **A. The runner's set mark replaces fond's**. Amended on
+  2026-12-26: the carry-over, and clearing fond's old mark with it, were removed (FR-014); the runner's set mark still
+  replaces fond's, and a file with fond's old mark is refused.
 
 ## Approval
 

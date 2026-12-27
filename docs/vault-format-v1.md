@@ -20,14 +20,11 @@ what is in it, which rows are authoritative, and what later work (#184, #186, #1
   `0xaa866721`, `fond-cli` `0x6716d7db`) and the last step applied in `PRAGMA user_version`; there is no history
   table. Each step runs in its own `BEGIN IMMEDIATE` transaction, and a new file is marked in its first step's, so a
   vault opener and a CLI opener racing on the same new file cannot both migrate it; the loser gets `NotAVault`. A file
-  marked for another set, or for none with tables in it, is refused before anything is written, unless it is a
-  vault from an earlier build (below).
+  marked for another set, or for none with tables in it, is refused before anything is written.
 - The vault records `format = fond-vault` and `format_version = 1` in `vault_meta`.
-- **Carried-over vaults.** Builds before spec 005 migrated with `refinery`: they marked a vault `0x666f6e64` ("fond")
-  and kept a `vault_schema_history` table. The first open by a later build carries such a vault over once, in one
-  transaction: it clears the old mark, records the step the history reached, and drops the history table. Nothing
-  else changes. Afterwards, builds from before the change can't open the vault: they see a migrated vault without
-  their history and fail at their first step. Snapshots and exports move between builds both ways.
+- **Vaults from builds before spec 005** migrated with `refinery`: marked `0x666f6e64` ("fond"), with a
+  `vault_schema_history` table. They are not carried over (removed on 2026-12-26: no real-world data exists); such a
+  vault is refused as `NotAVault` and left unchanged. Snapshots and exports move between builds both ways.
 - Pragmas: WAL, `synchronous = NORMAL`, `foreign_keys = ON`, `temp_store = MEMORY`.
 - Over the FFI, `FondVault::open(data_dir, key)` opens `<data_dir>/vault.db` on its owner thread and zeroizes the
   key after use.

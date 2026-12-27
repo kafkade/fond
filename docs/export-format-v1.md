@@ -11,6 +11,9 @@ folder the owner chose. History (older revisions, deletes) is kept only in [encr
 Implementation: `crates/fond-store/src/vault/export.rs` (`Vault::write_open_export`, `Vault::import_open_export`),
 exposed by `fond-ffi` (`FondVault.write_open_export`, `FondVault.import_open_export`).
 
+[ADR-027](adr/027-shared-kafkade-vault-format.md) (2026-12-26) changes every `blake3` hash below to SHA-256, the
+hash of the shared kafkade vault format. Not built yet; until then the format is as written here.
+
 ## Layout
 
 ```text

@@ -300,8 +300,7 @@ pub(crate) fn check_meta(conn: &Connection) -> Result<(), StoreError> {
 }
 
 /// Accept the file as a vault and migrate it (spec 005, `contracts/open-and-migrate.md`): a CLI
-/// home, another app's file or a newer vault is refused before anything is written; a vault made
-/// by a build that migrated with `refinery` is carried over once.
+/// home, another app's file or a newer vault is refused before anything is written.
 pub(crate) fn init(conn: &mut Connection) -> Result<(), StoreError> {
     crate::migration::open_and_migrate(conn, crate::migration::Kind::Vault)?;
     crate::migration::set_wal(conn)?;

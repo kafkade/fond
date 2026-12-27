@@ -46,10 +46,10 @@ Requirement IDs below are stable; issues and tests reference them.
 
 | Stage | Exit criteria |
 | --- | --- |
-| **M1 — local dogfood** | Signed build on both devices; vault with biometric unlock (R-01); Cooklang folder import (R-02); browse/search/view/scale (R-03); edit and photos (R-04, R-05); cook mode and timers (R-06); notes, ratings, cook log (R-07); offline backup, restore, and export (R-14); relaunch offline. |
+| **M1 — local dogfood** | Signed build on both devices; vault with biometric unlock (R-01); Cooklang folder import (R-02); browse/search/view/scale (R-03); edit and photos (R-04, R-05); cook mode and timers (R-06); notes, ratings, cook log (R-07); offline backup, restore, and export (R-14); relaunch offline. **Depends on kafkade-core:** the shared storage and keys (its [Phase 1](https://github.com/kafkade/kafkade-core/blob/main/docs/roadmap.md#phase-1-storage-and-keys)) for the vault, and the shared backup file ([Phase 2](https://github.com/kafkade/kafkade-core/blob/main/docs/roadmap.md#phase-2-backups-and-deletion)) for R-14 ([ADR-027](adr/027-shared-kafkade-vault-format.md)). |
 | **Sync proof** (parallel with M1) | Protocol ADR and test vectors reviewed (N-12); one recipe plus one photo round-trips through CloudKit between two signed devices and recovers on a clean device, using synthetic data only. |
-| **M1.5 — household** | Pantry (R-11), grocery lists (R-12), meal planning (R-13); Paprika, URL, and capture importers (R-08 – R-10). Each ships with local delete, backup, restore, and export coverage and with op-model fixtures for sync (see the entity matrix); live sync of these entities is proven in M2. |
-| **M2 — sync** | Seed then bidirectional encrypted foreground sync of every synced entity on fixtures and on the owner's devices (R-15 – R-17, N-01); recovery on a fresh device (R-18). |
+| **M1.5 — household** | Pantry (R-11), grocery lists (R-12), meal planning (R-13); Paprika, URL, and capture importers (R-08 – R-10). Each ships with local delete, backup, restore, and export coverage and with op-model fixtures for sync (see the entity matrix); live sync of these entities is proven in M2. **Depends on kafkade-core:** the same Phases 1 and 2 as M1. |
+| **M2 — sync** | Seed then bidirectional encrypted foreground sync of every synced entity on fixtures and on the owner's devices (R-15 – R-17, N-01); recovery on a fresh device (R-18). **Depends on kafkade-core:** the shared sync ([Phase 3](https://github.com/kafkade/kafkade-core/blob/main/docs/roadmap.md#phase-3-sync)), which is proved first in fond. |
 | **Gate** | The 14-day dogfood runs on the signed two-device TestFlight candidate (see "Release is ready when"). |
 
 ## Requirements

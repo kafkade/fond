@@ -116,8 +116,7 @@ impl FondDb {
 
     /// Accept the file as a CLI home and migrate it (spec 005,
     /// `contracts/open-and-migrate.md`): a vault, another app's file or a
-    /// newer home is refused before anything is written; a home made by a
-    /// build that migrated with `refinery` is carried over once.
+    /// newer home is refused before anything is written.
     fn init(conn: &mut Connection) -> Result<(), crate::StoreError> {
         crate::migration::open_and_migrate(conn, Kind::Cli)?;
         crate::migration::set_wal(conn).map_err(|e| crate::StoreError::Database {
