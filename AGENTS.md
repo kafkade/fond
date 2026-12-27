@@ -28,7 +28,7 @@ Cargo workspace with 11 crates:
 - `fond-store/` — The app's encrypted vault (`vault` module), plus SQLite persistence (rusqlite), migrations (kafkade-core's runner, `kafkade-store`), FTS5, overlay, backup, crypto for the CLI home.
 - `fond-import/` — Import pipeline: Paprika, schema.org, OCR text drafts, share bundles, review queue.
 - `fond-scrape/` — HTTP fetching and JSON-LD extraction for user-initiated URL import.
-- `fond-sync/` — Sync protocol v1 (ADR-025): root key, recovery kit, record envelope, library header, and the enrollment state machine (sans-I/O; the app performs CloudKit and Keychain calls).
+- `fond-sync/` — Sync protocol v1 (ADR-025): root key, recovery kit, record envelope, library header, and the enrollment state machine (sans-I/O; the app performs CloudKit and Keychain calls). ADR-027 replaces its format with the shared kafkade vault format when fond adopts the shared sync (kafkade-core's Phase 3).
 - `fond-timeline/` — Cooking timeline: DAG model, backward scheduling, active/passive time.
 - `fond-ffi/` — UniFFI bridge used by the SwiftUI app in `apple/`.
 - `fond-web/` — Axum + HTMX web UI (`fond serve`). **Dormant.**
@@ -40,7 +40,7 @@ Later additions (not yet scaffolded):
 
 ### Storage Model
 
-**App (ADR-024, authoritative for the alpha):** one SQLCipher vault per device, keyed by a random device-local key behind Face ID / Touch ID. It holds each recipe's exact Cooklang bytes and revisions, photos as bounded encrypted blobs, and all overlay data, keyed by durable UUIDv7 IDs (slugs are display/export names). Search and structured recipe rows are projections rebuilt from vault content without touching authored rows. Opt-in sync relays versioned AEAD op envelopes and encrypted assets through CloudKit, using a separate sync key held in iCloud Keychain plus a recovery kit.
+**App (ADR-024, authoritative for the alpha):** one SQLCipher vault per device, keyed by a random device-local key behind Face ID / Touch ID. It holds each recipe's exact Cooklang bytes and revisions, photos as bounded encrypted blobs, and all overlay data, keyed by durable UUIDv7 IDs (slugs are display/export names). Search and structured recipe rows are projections rebuilt from vault content without touching authored rows. Opt-in sync relays versioned AEAD op envelopes and encrypted assets through CloudKit, using a separate sync key held in iCloud Keychain plus a recovery kit. ADR-027 (2026-12-26) moves keys, sync records, recovery and backups to the shared [kafkade vault format](https://github.com/kafkade/kafkade-core/blob/main/docs/vault-format.md): the sync key stays on the device unless the owner turns on iCloud Keychain, new devices use a 30-character recovery code or a device QR code, and backups are age files. None of that shared code is built yet.
 
 **CLI developer tool (ADR-002):** a separate file-based home; the CLI never opens the app's vault.
 
@@ -124,7 +124,8 @@ A `changes` job decides which jobs each run needs, with `.github/scripts/plan-ci
 - Snapshot and open export formats: `docs/snapshot-format-v1.md`, `docs/export-format-v1.md`
 - Alpha product direction: `docs/adr/024-iphone-mac-first-product-direction.md`
 - Vault format (tables, op drafts, outbox, projection guard): `docs/vault-format-v1.md`
-- Sync protocol (byte-exact; changes must update `test-vectors/sync-v1/` and pass `cargo test -p fond-store --test sync_v1_vectors`): `docs/adr/025-sync-protocol-v1.md`
+- Sync protocol (byte-exact; changes must update `test-vectors/sync-v1/` and pass `cargo test -p fond-store --test sync_v1_vectors`): `docs/adr/025-sync-protocol-v1.md`, partly superseded by ADR-027
+- Shared kafkade vault format (keys, sealed records, recovery, backup file), adopted by `docs/adr/027-shared-kafkade-vault-format.md`: <https://github.com/kafkade/kafkade-core/blob/main/docs/vault-format.md>
 - Full product roadmap and domain research: `ROADMAP.md`
 - Architecture Decision Records: `docs/adr/`
 - CLI command reference: see ADR-004 (`docs/adr/004-cli-design.md`)

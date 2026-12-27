@@ -1,6 +1,7 @@
 # Alpha release scope — source of truth
 
 **Status:** Approved 2026-12-01 (owner). Product direction: [ADR-024](adr/024-iphone-mac-first-product-direction.md).
+Amended 2026-12-26 (owner) by [ADR-027](adr/027-shared-kafkade-vault-format.md): the sync key, recovery and backups follow the shared kafkade vault format (J11, R-14, R-18, N-02, N-12, OD-3).
 GitHub milestone: *Alpha — fond iPhone + Mac (personal)*; tracking epic #202.
 
 ## Which document governs
@@ -39,7 +40,7 @@ Requirement IDs below are stable; issues and tests reference them.
 | J8 | Keep a pantry, plan the week, and build a pantry-aware grocery list to check off in the store. | Presence-first pantry; deduction only on confirmation. |
 | J9 | Back up the vault to Files (encrypted), restore it, and export the library in open formats. | Offline; needs neither Apple Account nor network. |
 | J10 | Opt in to sync: everything edited on the iPhone appears on the Mac and back, including offline edits on both. | Same Apple ID, CloudKit private database, ciphertext only. |
-| J11 | Recover the synced library on a fresh device from iCloud Keychain or the recovery kit. | No server-side recovery. |
+| J11 | Recover the synced library on a fresh device with the recovery code, or add a device by scanning a device QR code from one already set up; through iCloud Keychain only if the owner turned that on. | No server-side recovery. |
 
 ## Stages
 
@@ -70,18 +71,18 @@ Requirement IDs below are stable; issues and tests reference them.
 | R-11 | Pantry (J8) | Presence-first items with optional quantity; recipe coverage percentage; consumption deduction only after explicit confirmation. |
 | R-12 | Grocery lists (J8) | Build a list from recipes or the meal plan, pantry-aware and aisle-grouped; add, check, and remove items; checked state persists and syncs. |
 | R-13 | Meal planning (J8) | Assign recipes to dates and meal slots; move and remove entries; feed the grocery list. |
-| R-14 | Backup, restore, export (J9) | Encrypted vault snapshot to Files covering every entity marked "Backup: Yes" in the matrix (never keys, credentials, or sync-resume state), decryptable with a passphrase chosen at backup time; restore is offline, into a newly keyed staged vault, verified, then switched atomically, and is disconnected from sync by default. Open export writes, after an explicit plaintext warning, a `.cook` folder with each recipe's current text (byte-identical for untouched recipes) plus unresolved conflict heads as separate files, photos, a JSON overlay, and an ID manifest; older revisions are kept in snapshots only. Importing an open export into a clean vault reproduces recipe bytes, IDs, photo and overlay links, provenance, and conflict heads exactly. A `FONDBKP1` archive can be imported. |
+| R-14 | Backup, restore, export (J9) | Encrypted backup file to Files, in the shared kafkade backup format ([ADR-027](adr/027-shared-kafkade-vault-format.md)), covering every entity marked "Backup: Yes" in the matrix (never keys, credentials, or sync-resume state), decryptable with a passphrase chosen at backup time; restore is offline, into a newly keyed staged vault, verified, then switched atomically, and is disconnected from sync by default. Open export writes, after an explicit plaintext warning, a `.cook` folder with each recipe's current text (byte-identical for untouched recipes) plus unresolved conflict heads as separate files, photos, a JSON overlay, and an ID manifest; older revisions are kept in backups only. Importing an open export into a clean vault reproduces recipe bytes, IDs, photo and overlay links, provenance, and conflict heads exactly. A `FONDBKP1` archive can be imported. |
 | R-15 | CloudKit sync (J10) | Opt-in, offered in onboarding. Every entity marked "synced" in the matrix syncs incrementally during foreground and launch sync; offline edits on both devices converge regardless of delivery order, duplication, or retry; joining a second populated library is refused without data loss. |
 | R-16 | Conflicts and deletion (J10) | Structured fields resolve by HLC last-writer-wins with the losing value recorded. Concurrent recipe-text edits keep every head; the conflict syncs and is shown for resolution; a resolution supersedes only the revisions it names. Deletes are tombstones retained for the alpha; edit-versus-delete and restore follow the protocol ADR; a deleted recipe's photos are removed from sync. Detected rollback or gaps pause sync visibly. |
 | R-17 | Version safety | Ops carry a schema and envelope version; a device that receives ops it cannot apply pauses sync, keeps them pending, keeps local data intact, and asks the user to update. |
-| R-18 | Sync recovery (J11) | Enrollment distinguishes a new remote library, an existing one with a verified key, an existing one awaiting the key or recovery kit, and an unavailable or changed iCloud account. A missing key never creates a new remote library, and nothing is uploaded and no remote library is created until the owner opts in on that device, even if a key arrives through iCloud Keychain. A remote library is created only after CloudKit confirms none exists, through an atomic create that a concurrent opt-in on another device cannot duplicate; the losing device follows the join path. Delayed Keychain or CloudKit availability and an account switch upload nothing from the old library. A fresh device recovers from iCloud Keychain or the recovery kit; a wrong kit is rejected; sign-out pauses sync without deleting or re-uploading local data. Drills cover kit plus surviving cloud data, and an offline backup alone. |
+| R-18 | Sync recovery (J11) | Enrollment distinguishes a new remote library, an existing one with a verified key, an existing one awaiting the key (recovery code or device QR code), and an unavailable or changed iCloud account. A missing key never creates a new remote library, and nothing is uploaded and no remote library is created until the owner opts in on that device, even if a key arrives through iCloud Keychain. A remote library is created only after CloudKit confirms none exists, through an atomic create that a concurrent opt-in on another device cannot duplicate; the losing device follows the join path. Delayed Keychain or CloudKit availability and an account switch upload nothing from the old library. A fresh device recovers with the recovery code or a device QR code, or through iCloud Keychain if the owner turned it on; a wrong code is rejected; sign-out pauses sync without deleting or re-uploading local data. Drills cover the recovery code plus surviving cloud data, and an offline backup alone. |
 
 ### Non-functional
 
 | ID | Constraint | Acceptance criteria |
 | --- | --- | --- |
 | N-01 | Zero-knowledge transport | CloudKit holds only generic record types, opaque record names (keyed-PRF names plus the fixed header name `h`, per the metadata exception in [ADR-025](adr/025-sync-protocol-v1.md) §4), versioned AEAD envelopes, and encrypted assets; recipe IDs, op kinds, HLCs, and device IDs are inside the ciphertext. Tests reject tampered envelopes and swapped records or assets, and find no plaintext markers in uploads, including deletes. What CloudKit can still observe (counts, timing, sizes) is documented. |
-| N-02 | No plaintext at rest | No authored content is readable without the key from the vault file and its WAL/journal, temp files, export or upload staging, thumbnails, caches, logs, crash reports, app-switcher snapshots, or notifications; device backups (iCloud Backup, Finder, Time Machine) therefore hold only ciphertext, and because the database key is device-only a restored device recovers through sync (R-18) or a vault snapshot (R-14). The only exemption is an open export written to a destination the owner confirms. Verified on the shipped build by scanning the app container for known plaintext markers ([plaintext-at-rest.md](plaintext-at-rest.md)); keyboard learning, which the system keeps outside the container, is out of scope. |
+| N-02 | No plaintext at rest | No authored content is readable without the key from the vault file and its WAL/journal, temp files, export or upload staging, thumbnails, caches, logs, crash reports, app-switcher snapshots, or notifications; device backups (iCloud Backup, Finder, Time Machine) therefore hold only ciphertext, and because the database key is device-only a restored device recovers through sync (R-18) or a backup file (R-14). The only exemption is an open export written to a destination the owner confirms. Verified on the shipped build by scanning the app container for known plaintext markers ([plaintext-at-rest.md](plaintext-at-rest.md)); keyboard learning, which the system keeps outside the container, is out of scope. |
 | N-03 | Local-first | Every journey except URL import and sync works in airplane mode and without an Apple Account. |
 | N-04 | Lossless Cooklang | Import → vault → export is byte-identical for untouched recipes across a fixture corpus that includes the owner's library. |
 | N-05 | Shared core | Cooklang, domain logic, import parsing, crypto, merge, and projections in Rust; Swift holds UI and platform glue. |
@@ -91,7 +92,7 @@ Requirement IDs below are stable; issues and tests reference them.
 | N-09 | Responsiveness | Lists render and actions complete in < 100 ms with 3,000 recipes, 3,000 photos, and 20,000 activity records on the owner's devices. |
 | N-10 | Accessibility baseline | VoiceOver labels on all controls, Dynamic Type, no meaning by color alone; cook mode usable at arm's length. |
 | N-11 | Distribution readiness | Privacy manifest and required-reason API declarations, export-compliance answers, and the CloudKit production schema are in place before the distribution candidate. |
-| N-12 | Crypto assurance | The sync protocol ADR ([ADR-025](adr/025-sync-protocol-v1.md); envelope, key domains, nonces, enrollment, epochs, checkpoint) and test vectors are reviewed by a second model and the owner before any real library is uploaded; the snapshot format ([snapshot-format-v1](snapshot-format-v1.md)) and its vectors are reviewed the same way before a real library is backed up; only reviewed AEAD and KDF primitives are used. An external review is required before any public release. |
+| N-12 | Crypto assurance | The sync protocol ADR ([ADR-025](adr/025-sync-protocol-v1.md); envelope, key domains, nonces, enrollment, epochs, checkpoint) and test vectors are reviewed by a second model and the owner before any real library is uploaded; only reviewed AEAD and KDF primitives are used. Since [ADR-027](adr/027-shared-kafkade-vault-format.md) (2026-12-26), the keys, sealed records, recovery and backup file follow the shared kafkade vault format, which gets an outside review in kafkade-core's Phase 4; the snapshot format ([snapshot-format-v1](snapshot-format-v1.md)) won't be signed off; and no real library is uploaded or backed up before kafkade-core's Phase 4 fixes the shared format. An external review is required before any public release. |
 | N-13 | Network policy | No telemetry, analytics, or third-party SDKs; the only network calls are user-initiated URL import and opt-in sync; the domain policy applies to the CLI too. |
 
 Platform floor: iOS 26 / macOS 26. Distribution: development and TestFlight internal builds for the owner.
@@ -169,7 +170,7 @@ building as an unreleased **developer tool**.
     `libsqlite3` (kafkade/toku validated this approach; fond must re-prove it in its own spike).
   - Photo blobs in SQLCipher may cost memory or latency; measure before considering encrypted
     files outside the vault.
-  - Apple Account and iCloud Keychain compromise exposes the synced library (OD-3).
+  - Apple Account and iCloud Keychain compromise exposes the synced library if the owner turns on iCloud Keychain for the sync key ([ADR-027](adr/027-shared-kafkade-vault-format.md)).
   - CloudKit is eventually consistent with quotas; ops are idempotent by ID.
   - Recipe-text conflicts need a usable compare-and-resolve UI or they become noise.
   - Folder import reads untrusted plaintext folders; it pins the folder and never follows links out of it. Retrying never adds a missing photo to an already-imported recipe, and two devices importing the same folder before sync converge on one recipe but keep both photo sets.
@@ -182,7 +183,9 @@ building as an unreleased **developer tool**.
 - **OD-2 (2026-12-01): one bundle ID, `com.kafkade.fond`, for iPhone and Mac**, with one App Store
   Connect record. Per-platform differences live in build settings and code; if one target fails
   distribution validation, separate targets share sources and keep the same ID.
-- **OD-3 (2026-12-01): automatic enrollment through iCloud Keychain.** Chosen for parity with
+- **OD-3 (2026-12-01): automatic enrollment through iCloud Keychain.** *Superseded 2026-12-26 by [ADR-027](adr/027-shared-kafkade-vault-format.md): the sync key stays out of
+  iCloud Keychain unless the owner turns that on, and a new device uses the recovery code or a device QR code from a
+  device already set up.* Chosen for parity with
   brega and toku and for a simpler alpha. The stronger alternative, approving each new device from
   an enrolled device or the recovery kit, was considered and deferred; it can be added later by
   wrapping the sync key.

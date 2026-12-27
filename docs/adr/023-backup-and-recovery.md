@@ -1,7 +1,7 @@
 # ADR-023: Backup & recovery — device archive and per-user server snapshots
 
 **Status**: Proposed
-**Amended by**: [ADR-024](024-iphone-mac-first-product-direction.md) — the app uses a new encrypted vault snapshot format; `FONDBKP1` becomes a legacy import format.
+**Amended by**: [ADR-024](024-iphone-mac-first-product-direction.md) — the app uses a new encrypted vault snapshot format; `FONDBKP1` becomes a legacy import format. [ADR-027](027-shared-kafkade-vault-format.md) (2026-12-26) — the app's backup becomes the shared kafkade backup file (age with a passphrase), not a fond format. The CLI archive described here is unchanged.
 **Date**: 2026-07-24
 **Decision**: Add two backup features: (1) a **device backup** — a portable archive of `.cook`
 files + photos + the authored overlay in a **new, self-describing authenticated archive format** (its own

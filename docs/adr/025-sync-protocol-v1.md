@@ -2,6 +2,7 @@
 
 **Status**: Accepted
 **Date**: 2026-12-01 (amended 2026-12-07, #187: when a batch is sealed, §5.3 and §6.4; seed splits, §6.1; no byte changes)
+**Amended by**: [ADR-027](027-shared-kafkade-vault-format.md) (2026-12-26) — partly superseded by the shared kafkade vault format; see [Amendment](#amendment-2026-12-26-shared-kafkade-vault-format).
 **Decision**: Sync every authored entity between the owner's devices as hash-chained, transaction-sized
 batches of ops, sealed with XChaCha20-Poly1305 under keys derived from a random library root key, stored
 as opaque records in the owner's CloudKit private database, and merged deterministically using per-batch
@@ -13,6 +14,32 @@ generator (libsodium, `blake3`) and a Rust reference test (`crates/fond-store/te
 
 The key words MUST, MUST NOT, SHOULD, and MAY are normative. Anything this ADR does not define is not
 part of protocol v1; implementations MUST NOT invent it without amending this ADR and its vectors.
+
+## Amendment (2026-12-26): shared kafkade vault format
+
+The maintainer approved [ADR-027](027-shared-kafkade-vault-format.md) on 2026-12-26. When fond adopts the shared
+[kafkade vault format](https://github.com/kafkade/kafkade-core/blob/main/docs/vault-format.md) (sync in kafkade-core's
+Phase 3), it replaces parts of this protocol. Until then this ADR still describes what `fond-sync` and
+`test-vectors/sync-v1/` implement.
+
+| Section | From 2026-12-26 |
+| --- | --- |
+| §1 Primitives | Replaced: SHA-256, HMAC-SHA256 and HKDF-SHA256 instead of BLAKE3 |
+| §2 Encodings | Kept for fond's app data (JSON, UUIDs, HLC). Record-name base32 and the kit's encoding are replaced |
+| §3.1 Database key | Kept |
+| §3.2 Library root key | Replaced: the key stays on the device unless the owner turns on iCloud Keychain |
+| §3.3 Rotation and new library | Changed: key changes become possible, for example after removing a device. If the recovery code may have been copied, fond makes a new code and a new key together |
+| §3.4 Recovery kit | Replaced by the 30-character recovery code and the device QR code |
+| §4 CloudKit layout | Replaced by the shared zones, pointer and record names |
+| §5.1 Envelope and padding | Replaced by the shared sealed record, with no cipher field, new kinds and padding from 1 to 512 KiB |
+| §5.2 Opening an envelope | Kept: checks in a fixed order that stop at the first failure, and no cloud writes after a failure. The steps themselves are replaced |
+| §5.3 Streams, chains and heads | Kept, with the shared batch and head layouts and SHA-256 links |
+| §5.4 Progress, gaps and rollback | Kept. The seed commitment is replaced by the shared header's checkpoints and snapshots |
+| §6 Op model and merge | Kept as fond's app data inside each batch. Derived entity IDs (§6.3) use SHA-256 instead of BLAKE3 (ADR-027). `frontier` becomes the shared `needs` list, and an asset reference becomes a file reference |
+| §7 Enrollment | Replaced by the shared setup, join and recovery steps. Kept: opt-in on each device; a key that arrives never starts sync; a missing key never creates a library; two populated libraries are never merged; a restored library starts disconnected |
+| §8 Version safety | Kept (R-17) |
+| §9 Assets | Replaced: photos travel in chunks without their own keys. fond's rules for removing and restoring photo bytes stay fond's |
+| §10 Threat model | Changed: the Apple Account takeover row applies only if the owner turns on iCloud Keychain. By default, a key change shuts a removed device out of new data |
 
 ## Context
 
