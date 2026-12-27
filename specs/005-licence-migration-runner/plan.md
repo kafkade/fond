@@ -406,6 +406,10 @@ None.
   3. **The plain-file tests** (T041 to T043) are in `crates/fond-store/src/migration/tests.rs`, because opening a plain
      vault needs the crate-private `vault::init`; `tests/migration_sets.rs` keeps the fingerprints and the keyed vault,
      including a WAL-mode copy with a pending write.
+  4. **The switch to WAL waits for another opener's write lock** (found by the pull request's CI): SQLite fails
+     `PRAGMA journal_mode = WAL` at once, busy timeout or not, while another connection holds the write lock, because
+     the switch upgrades a read lock. `migration::set_wal` retries it for the connection's lock wait; a regression test
+     holds the lock for 200 ms.
 
 ## Approval
 

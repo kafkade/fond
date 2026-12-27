@@ -5,11 +5,11 @@
 //! then, under the write lock, clear an old empty mark or carry a legacy file over in one
 //! transaction; then let the runner apply the missing steps.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use kafkade_store::{Migration, MigrationSet, Progress};
-use rusqlite::Connection;
 use rusqlite::config::DbConfig;
+use rusqlite::{Connection, ErrorCode};
 
 use crate::{StoreError, legacy};
 
@@ -79,6 +79,31 @@ pub(crate) fn open_and_migrate(conn: &mut Connection, kind: Kind) -> Result<(), 
         .migrate(conn)
         .map_err(|e| StoreError::from_runner(kind, e))?;
     Ok(())
+}
+
+/// Switch the accepted, migrated file to WAL.
+///
+/// The switch upgrades a read lock to a write lock, and SQLite doesn't run the busy handler for
+/// that upgrade: while another opener holds the write lock, it fails at once with "database is
+/// locked". Wait here instead, as long as the connection's own lock wait (5 seconds if none).
+pub(crate) fn set_wal(conn: &Connection) -> rusqlite::Result<()> {
+    let wait: i64 = conn.query_row("PRAGMA busy_timeout", [], |r| r.get(0))?;
+    let wait = match u64::try_from(wait) {
+        Ok(ms) if ms > 0 => Duration::from_millis(ms),
+        _ => LOCK_WAIT,
+    };
+    let deadline = Instant::now() + wait;
+    loop {
+        match conn.query_row("PRAGMA journal_mode = WAL", [], |r| r.get::<_, String>(0)) {
+            Ok(_) => return Ok(()),
+            Err(rusqlite::Error::SqliteFailure(e, _))
+                if e.code == ErrorCode::DatabaseBusy && Instant::now() < deadline =>
+            {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(e) => return Err(e),
+        }
+    }
 }
 
 /// Classify the file, reading only. Runs inside one snapshot.

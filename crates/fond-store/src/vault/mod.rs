@@ -304,7 +304,7 @@ pub(crate) fn check_meta(conn: &Connection) -> Result<(), StoreError> {
 /// by a build that migrated with `refinery` is carried over once.
 pub(crate) fn init(conn: &mut Connection) -> Result<(), StoreError> {
     crate::migration::open_and_migrate(conn, crate::migration::Kind::Vault)?;
-    let _: String = conn.query_row("PRAGMA journal_mode = WAL", [], |r| r.get(0))?;
+    crate::migration::set_wal(conn)?;
     // WAL keeps the vault consistent across crashes; NORMAL may lose only the
     // most recent commits on power loss (spike 005, decision 5).
     conn.execute_batch("PRAGMA synchronous = NORMAL;")?;

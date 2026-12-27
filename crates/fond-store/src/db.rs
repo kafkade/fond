@@ -120,11 +120,9 @@ impl FondDb {
     /// build that migrated with `refinery` is carried over once.
     fn init(conn: &mut Connection) -> Result<(), crate::StoreError> {
         crate::migration::open_and_migrate(conn, Kind::Cli)?;
-        let _: String = conn
-            .query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0))
-            .map_err(|e| crate::StoreError::Database {
-                message: format!("failed to set WAL mode: {e}"),
-            })?;
+        crate::migration::set_wal(conn).map_err(|e| crate::StoreError::Database {
+            message: format!("failed to set WAL mode: {e}"),
+        })?;
         Ok(())
     }
 

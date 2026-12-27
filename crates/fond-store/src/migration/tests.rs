@@ -538,3 +538,25 @@ fn an_old_start_is_only_this_kinds_and_only_empty() {
     assert!(matches!(open_vault(&path), Err(StoreError::NotAVault)));
     assert_untouched(&path, &before);
 }
+
+#[test]
+fn the_wal_switch_waits_for_another_openers_write_lock() {
+    // SQLite fails this switch at once, busy timeout or not, while another
+    // connection holds the write lock; fond waits for it instead.
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("wal.db");
+    edit(&path, "CREATE TABLE t (x)");
+    let holder = Connection::open(&path).unwrap();
+    holder.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        holder.execute_batch("COMMIT").unwrap();
+    });
+    let conn = Connection::open(&path).unwrap();
+    super::set_wal(&conn).unwrap();
+    release.join().unwrap();
+    let mode: String = conn
+        .query_row("PRAGMA journal_mode", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(mode, "wal");
+}
