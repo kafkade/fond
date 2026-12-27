@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
-use std::io::{self, BufRead, Write};
+use std::io::{self, BufRead, IsTerminal, Write};
 use std::path::PathBuf;
 
 use anyhow::{Context, Result};
@@ -3357,7 +3357,7 @@ fn cmd_cook_single(
     }
 
     // Decide output mode: --plan or --format json → static; otherwise TUI
-    let use_static = plan || matches!(fmt, OutputFormat::Json) || !atty::is(atty::Stream::Stdout);
+    let use_static = plan || matches!(fmt, OutputFormat::Json) || !io::stdout().is_terminal();
 
     if use_static {
         if let Some(ref sched) = scheduled {
@@ -3487,7 +3487,7 @@ fn cmd_cook_meal(
     let meal = fond_timeline::merge_timelines(&timelines);
     let sched = fond_timeline::schedule_meal(&meal, serve_at, resources);
 
-    let use_static = plan || matches!(fmt, OutputFormat::Json) || !atty::is(atty::Stream::Stdout);
+    let use_static = plan || matches!(fmt, OutputFormat::Json) || !io::stdout().is_terminal();
 
     if use_static {
         match fmt {

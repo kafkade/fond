@@ -4,6 +4,11 @@ Status: **draft for review (N-12)**. Owner and second-model sign-off is required
 up with it. Implementation: `crates/fond-store/src/vault/snapshot.rs` (#184). Vectors:
 [`test-vectors/snapshot-v1/`](../test-vectors/snapshot-v1/README.md).
 
+**Replaced, not signed off.** [ADR-027](adr/027-shared-kafkade-vault-format.md) (2026-12-26) replaces this format with the
+shared kafkade [backup file](https://github.com/kafkade/kafkade-core/blob/main/docs/vault-format.md#backup-file): age
+with a passphrase, around a restricted tar archive. Its sign-off (#240) has been paused since 2026-12-25 and won't
+happen. The code and vectors stay, for test data only, until fond adopts the shared backups in kafkade-core's Phase 2.
+
 A snapshot is an encrypted, passphrase-protected copy of a vault's authored state (ADR-024 D-12, release-alpha
 R-14): every authored row, including the full revision history, deletes, conflict heads, tombstones, and the op
 log; and every photo whose bytes are on the device. It never contains keys, credentials, thumbnails, projections,

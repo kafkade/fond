@@ -61,6 +61,8 @@ can arrive before its target; local writes still check that a referenced recipe,
   be ASCII (punycode for internationalized names); the port compared by value and removed when it is the default,
   otherwise written without leading zeros; fragment removed; path and query bytes unchanged), `cook` (hex BLAKE3 of the file bytes), `capture`
   (hex BLAKE3 of the text). Importing a source that already exists writes nothing and returns the existing recipe.
+- [ADR-027](adr/027-shared-kafkade-vault-format.md) (2026-12-26) moves derived IDs and the `cook` and `capture` keys
+  from BLAKE3 to SHA-256. Not built yet; until then they work as written above.
 - A recipe's ID is never written into its Cooklang text. Slugs are names: renaming writes `put {slug}` and nothing
   else changes.
 - The single user is created by the vault's **first mutation** (`put {name: "Me"}`) and recorded as

@@ -8,6 +8,8 @@
 //! Principles: the key is always user-controlled and offline. It is never
 //! hardcoded, and never fetched from the network (principles #1/#2).
 
+use std::io::IsTerminal;
+
 use anyhow::{Context, Result, bail};
 use fond_scrape::CredentialStore;
 use fond_store::crypto::{KEY_LEN, KeyMaterial, KeyMode};
@@ -102,7 +104,7 @@ fn resolve_passphrase(confirm: bool) -> Result<String> {
         return Ok(p);
     }
 
-    if !atty::is(atty::Stream::Stdin) {
+    if !std::io::stdin().is_terminal() {
         bail!(
             "a passphrase is required but stdin is not a terminal. Set {PASSPHRASE_ENV} to \
              provide it non-interactively."

@@ -1,7 +1,7 @@
 # ADR-019: Encryption at rest — threat model and the encrypted overlay sidecar
 
 **Status**: Accepted
-**Amended by**: [ADR-024](024-iphone-mac-first-product-direction.md) — SQLCipher with a device-local, biometric-protected key is mandatory in the app; this ADR still describes the CLI home.
+**Amended by**: [ADR-024](024-iphone-mac-first-product-direction.md) — SQLCipher with a device-local, biometric-protected key is mandatory in the app; this ADR still describes the CLI home. [ADR-027](027-shared-kafkade-vault-format.md) (2026-12-26) — in the app, encryption at rest is always on with no way to turn it off, and an unencrypted copy is written only when the owner chooses one after a warning.
 **Date**: 2026-07-04
 **Decision**: Rely on **OS-level full-disk encryption** as fond's baseline
 at-rest protection for the derived database, `.cook` files, and photos, and add

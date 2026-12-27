@@ -1,5 +1,11 @@
 # Sync threat model (OD-3, ADR-025 §10)
 
+**Describes protocol v1 as built.** [ADR-027](adr/027-shared-kafkade-vault-format.md) (2026-12-26) changes it when
+fond adopts the shared kafkade sync (kafkade-core's Phase 3): by default the root key stays out of iCloud Keychain, so
+taking over the Apple Account alone no longer reads synced data; a new device uses a 30-character recovery code or a
+device QR code from a device already set up; and the key can change, which shuts a removed device out of new data.
+This file and the app's statements change with that work.
+
 What fond's iCloud sync protects, and what it can't. The app shows the same statements in **Settings ▸ iCloud Sync
 ▸ How Sync Protects Your Library** and summarizes them on the onboarding sync step (#186).
 
