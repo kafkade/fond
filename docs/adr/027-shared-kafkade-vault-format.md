@@ -60,8 +60,8 @@ fond's own policy stays in fond:
 - Encryption at rest is always on, with no way to turn it off. The only unencrypted copy is an open export the owner
   chooses after a warning (N-02, R-14).
 - A restored library starts disconnected from sync (ADR-024 D-12, ADR-025 §7.4).
-- The open export ([export-format-v1](../export-format-v1.md)) and importing a legacy `FONDBKP1` archive are unchanged.
-- The CLI's file-based home (ADR-002, ADR-019, ADR-023) is unchanged.
+- The open export ([export-format-v1](../export-format-v1.md)) stays fond's own format, with SHA-256 hashes (below).
+- The CLI's file-based home (ADR-002, ADR-019) is unchanged. Its backup changes (below).
 
 ### #240
 
@@ -96,6 +96,15 @@ fixes the format.
   [Standard: the key item](https://github.com/kafkade/kafkade-core/blob/main/docs/vault-format.md#standard-the-key-item)):
   off by default, turned on only by the owner, after the warning the format requires. fond follows the
   shared format here as everywhere, and adds no option of its own. Only the wording is fond's.
+- **fond standardizes on the shared format's choices everywhere else too.** Nothing in fond needs BLAKE3 for
+  its own sake, so:
+  - The open export's file hashes (`blake3` in [export-format-v1](../export-format-v1.md)) become SHA-256.
+  - The CLI's backup stops writing `FONDBKP1` and writes the same shared backup file as the app
+    ([backup file](https://github.com/kafkade/kafkade-core/blob/main/docs/vault-format.md#backup-file)),
+    in kafkade-core's Phase 2, with the app.
+  - The app's import of legacy `FONDBKP1` archives is dropped now, not kept for later. No real-world fond
+    library or archive exists, so there is nothing to bring over. The code is removed in fond's own work; it
+    isn't removed yet.
 
 ## Consequences
 

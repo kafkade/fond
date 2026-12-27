@@ -15,7 +15,6 @@ Thumbs.db
 
 # fond data directory (local development)
 *.db
-!crates/fond-store/tests/fixtures/legacy/*.db
 *.db-journal
 *.db-wal
 photos/

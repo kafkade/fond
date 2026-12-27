@@ -1,8 +1,8 @@
 //! fond's two migration sets for kafkade-core's runner (spec 005, User Story 2).
 //!
-//! The fingerprint test (kafkade-core D2) fails when a released step's SQL changes. The
-//! carry-over and refusal tests on plain files are in `src/migration/tests.rs`, which can open a
-//! plain vault; the keyed vault is opened here through the public API.
+//! The fingerprint test (kafkade-core D2) fails when a released step's SQL changes. The refusal
+//! tests on plain files are in `src/migration/tests.rs`, which can open a plain vault; the keyed
+//! vault is opened here through the public API.
 
 use fond_store::{CLI_MIGRATIONS, VAULT_MIGRATIONS};
 
@@ -70,44 +70,26 @@ mod keyed {
     use rusqlite::Connection;
     use rusqlite::config::DbConfig;
 
-    fn fixture(dir: &Path, name: &str) -> PathBuf {
-        let from = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/fixtures/legacy")
-            .join(name);
-        let to = dir.join(name);
-        std::fs::copy(from, &to).unwrap();
-        to
-    }
-
     fn key() -> DbKey {
         DbKey::from_bytes([0x5a; 32])
     }
 
-    /// A raw connection with the fixture's key, outside fond's open path.
+    /// A new keyed vault, in rollback-journal mode so a refused open leaves no `-wal` or `-shm`.
+    fn new_vault(dir: &Path) -> PathBuf {
+        let path = dir.join("vault.db");
+        drop(Vault::open_keyed(&path, &key()).unwrap());
+        let _: String = raw(&path)
+            .query_row("PRAGMA journal_mode = DELETE", [], |r| r.get(0))
+            .unwrap();
+        path
+    }
+
+    /// A raw connection with the vault's key, outside fond's open path.
     fn raw(path: &Path) -> Connection {
         let conn = Connection::open(path).unwrap();
         conn.execute_batch(&format!("PRAGMA key = \"x'{}'\";", "5a".repeat(32)))
             .unwrap();
         conn
-    }
-
-    /// The mark, the step, and whether the old history is still there.
-    fn header(path: &Path) -> (i32, i32, bool) {
-        let conn = raw(path);
-        let mark = conn
-            .query_row("PRAGMA application_id", [], |r| r.get(0))
-            .unwrap();
-        let step = conn
-            .query_row("PRAGMA user_version", [], |r| r.get(0))
-            .unwrap();
-        let history = conn
-            .query_row(
-                "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'vault_schema_history')",
-                [],
-                |r| r.get(0),
-            )
-            .unwrap();
-        (mark, step, history)
     }
 
     /// Put the copy in WAL mode with a write still in the WAL, as a running app leaves it.
@@ -131,50 +113,37 @@ mod keyed {
         std::fs::read(format!("{}{suffix}", path.display())).ok()
     }
 
-    #[test]
-    fn a_keyed_vault_from_an_earlier_build_opens_with_its_recipe() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = fixture(dir.path(), "vault-keyed-v3.db");
-        assert_eq!(header(&path), (0x666f_6e64, 0, true));
-        for _ in 0..2 {
-            let vault = Vault::open_keyed(&path, &key()).unwrap();
-            let titles: Vec<String> = vault
-                .list_recipes(None)
-                .unwrap()
-                .into_iter()
-                .map(|r| r.title)
-                .collect();
-            assert_eq!(titles, ["Fixture Soup"]);
-            let pantry = vault.pantry_items(false).unwrap();
-            assert_eq!(pantry.len(), 1);
-            drop(vault);
-            assert_eq!(header(&path), (0xaa86_6721_u32.cast_signed(), 3, false));
+    fn assert_untouched(path: &Path, before: &[u8]) {
+        assert_eq!(std::fs::read(path).unwrap(), before);
+        for suffix in ["-wal", "-shm", "-journal"] {
+            assert!(!Path::new(&format!("{}{suffix}", path.display())).exists());
         }
     }
 
     #[test]
-    fn a_keyed_vault_in_wal_mode_is_carried_over_with_its_pending_write() {
+    fn a_keyed_vault_from_a_refinery_build_is_refused_unchanged() {
+        // The old mark ("fond"), no step recorded, and refinery's history table.
         let dir = tempfile::tempdir().unwrap();
-        let path = fixture(dir.path(), "vault-keyed-v3.db");
-        with_pending_wal(&path);
-        let vault = Vault::open_keyed(&path, &key()).unwrap();
-        assert_eq!(vault.list_recipes(None).unwrap().len(), 1);
-        drop(vault);
-        assert_eq!(header(&path), (0xaa86_6721_u32.cast_signed(), 3, false));
-        let probe: String = raw(&path)
-            .query_row(
-                "SELECT value FROM vault_meta WHERE key = 'wal-probe'",
-                [],
-                |r| r.get(0),
-            )
-            .unwrap();
-        assert_eq!(probe, "1");
+        let path = new_vault(dir.path());
+        let sql = "PRAGMA application_id = 1718578788; PRAGMA user_version = 0; \
+             CREATE TABLE vault_schema_history (version INT4 PRIMARY KEY, name VARCHAR(255), \
+             applied_on VARCHAR(255), checksum VARCHAR(255)); \
+             INSERT INTO vault_schema_history VALUES \
+             (1, 'vault_format_v1', '', ''), (2, 'sync_outbox_inbox', '', ''), \
+             (3, 'sync_join', '', '');";
+        raw(&path).execute_batch(sql).unwrap();
+        let before = std::fs::read(&path).unwrap();
+        assert!(matches!(
+            Vault::open_keyed(&path, &key()),
+            Err(StoreError::NotAVault)
+        ));
+        assert_untouched(&path, &before);
     }
 
     #[test]
     fn a_keyed_vault_in_wal_mode_refused_as_a_cli_home_keeps_its_wal() {
         let dir = tempfile::tempdir().unwrap();
-        let path = fixture(dir.path(), "vault-keyed-v3.db");
+        let path = new_vault(dir.path());
         with_pending_wal(&path);
         let before = (std::fs::read(&path).unwrap(), side(&path, "-wal"));
         assert!(matches!(
@@ -188,15 +157,12 @@ mod keyed {
     #[test]
     fn a_keyed_vault_is_refused_as_a_cli_home_and_left_as_it_was() {
         let dir = tempfile::tempdir().unwrap();
-        let path = fixture(dir.path(), "vault-keyed-v3.db");
+        let path = new_vault(dir.path());
         let before = std::fs::read(&path).unwrap();
         assert!(matches!(
             FondDb::open_keyed(&path, &key()),
             Err(StoreError::NotAVault)
         ));
-        assert_eq!(std::fs::read(&path).unwrap(), before);
-        for suffix in ["-wal", "-shm"] {
-            assert!(!Path::new(&format!("{}{suffix}", path.display())).exists());
-        }
+        assert_untouched(&path, &before);
     }
 }

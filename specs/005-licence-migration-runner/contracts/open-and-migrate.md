@@ -21,28 +21,25 @@ For both kinds:
 
 1. Open the file. For a keyed file, prove the key with checkpoint-on-close **off**, as today.
 2. Turn foreign keys on (a connection setting, not a write).
-3. Read the state in **one read snapshot**: the runner's `progress`, and, if it refuses, the old mark, the old history,
-   and the set's tables (the data model's "Old marks and old history"). For a vault that has `vault_meta`, also its
+3. Read the state in **one read snapshot**: the runner's `progress`, and for a vault that has `vault_meta`, also its
    `format` and `format_version`, as today: an unknown format is `NotAVault`, a newer version `UnsupportedVaultFormat`.
 4. Refuse, writing nothing, anything the "Opening" table refuses.
 5. Accept: for a keyed file, turn checkpoint-on-close back on.
-6. With a 5-second lock wait (when the connection has none), restored afterwards:
-   - this kind's old mark on an empty file, or an older build's unfinished start (this kind's old mark or none, and
-     nothing but this kind's old history table, empty): in one `BEGIN IMMEDIATE` transaction, read again, drop that
-     table if present, set `application_id` to 0, commit;
-   - a legacy file in range: in one `BEGIN IMMEDIATE` transaction, read again; if another opener already carried it
-     over, commit and go on; otherwise set `application_id` to 0, `adopt` at k, drop the old history table, commit. Any
-     error rolls the whole transaction back.
-7. `migrate`. A refusal here (another opener claimed the empty file for the other set) also comes before any write by
+6. `migrate`. A refusal here (another opener claimed the empty file for the other set) also comes before any write by
    fond.
-8. Only then: `journal_mode = WAL`, and for the vault `synchronous = NORMAL` and the projection authorizer.
+7. Only then: `journal_mode = WAL`, and for the vault `synchronous = NORMAL` and the projection authorizer.
+
+Until 2026-12-26 a step between 5 and 6 carried over, under the write lock and in one transaction, a file made by a build
+that migrated with `refinery`, and cleared an old mark on an empty file. The maintainer removed it that day because no
+kafkade app has real-world data ([plan Revisions](../plan.md#revisions)); such a file is now refused as `NotAVault`,
+unchanged.
 
 ## Errors
 
 | From | Vault opener | CLI opener |
 | --- | --- | --- |
-| `AnotherSet`, `UnmarkedNumbered`, or `UnmarkedNotEmpty` that isn't a legacy file | `NotAVault` | `NotAVault` |
-| `Ahead`, or a legacy file ahead | `UnsupportedVaultFormat { found: "step N" }` | `Migration { message }` |
+| `AnotherSet`, `UnmarkedNumbered`, or `UnmarkedNotEmpty` | `NotAVault` | `NotAVault` |
+| `Ahead` | `UnsupportedVaultFormat { found: "step N" }` | `Migration { message }` |
 | `StepFailed` | `Migration { message }`, naming the set, step and step name | same |
 | `ReadOnly`, `Database` | `Database { message }` | same |
 | `InvalidSet`, `NotAdoptable` | `Migration { message }` (a mistake in fond) | same |

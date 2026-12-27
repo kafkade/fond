@@ -17,7 +17,6 @@ mod db;
 mod error;
 mod grocery;
 mod import_review;
-mod legacy;
 mod meal_plan;
 mod migration;
 mod note;
