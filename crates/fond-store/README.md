@@ -13,7 +13,7 @@ Two storage models live here:
 
 - **FTS5 full-text search** across recipe titles, ingredients, steps, and tags with relevance ranking.
 - **Filtered queries** — combine tag, cuisine, max cook time, and source filters with text search.
-- **Schema migrations** via [refinery](https://crates.io/crates/refinery) — idempotent, embedded SQL migrations.
+- **Schema migrations** with kafkade-core's runner ([`kafkade-store`](https://github.com/kafkade/kafkade-core)) — two explicit sets of embedded SQL steps, `fond-cli` (`CLI_MIGRATIONS`) and `fond-vault` (`VAULT_MIGRATIONS`), whose released steps are fingerprinted in `tests/migration_sets.rs`. Files made by builds that used `refinery` are carried over once on first open.
 - **Tag management** — list tags with counts, query tags per recipe, add/remove tags (writes back to `.cook` files).
 - **Reindex** — rebuild the entire database from `.cook` files on disk. Content-hash based skip for unchanged files.
 - **Single-recipe writes** — `write_recipe_file`, `read_recipe_file`, `delete_recipe`, and `remove_old_file_after_rename` persist an individual recipe: the `.cook` file is written first (source of truth), then just that recipe's rows are upserted in the derived index. Includes `content_hash`/`bytes_hash` helpers for optimistic-concurrency guards and content-addressed photos. Powers native app editing via `fond-ffi`.

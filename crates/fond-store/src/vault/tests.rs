@@ -1826,121 +1826,137 @@ fn statements_after_a_rebuild_are_unrestricted() {
 
 // ── format guards ───────────────────────────────────────────────────
 
+/// `fond-vault`'s mark: FNV-1a 32 of the set name, stored signed.
+const VAULT_MARK: i32 = 0xaa86_6721_u32.cast_signed();
+/// `fond-cli`'s mark.
+const CLI_MARK: i32 = 0x6716_d7db;
+
+/// `application_id`, `user_version` and the schema's names, to check a refused file is unchanged.
+fn file_state(path: &std::path::Path) -> (i32, i32, Vec<String>) {
+    let conn = rusqlite::Connection::open(path).unwrap();
+    let mark = conn
+        .query_row("PRAGMA application_id", [], |r| r.get(0))
+        .unwrap();
+    let step = conn
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap();
+    let mut stmt = conn
+        .prepare("SELECT type || ' ' || name FROM sqlite_master ORDER BY 1")
+        .unwrap();
+    let names = stmt
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    (mark, step, names)
+}
+
+fn open_vault_file(path: &std::path::Path) -> Result<rusqlite::Connection, StoreError> {
+    let mut conn = rusqlite::Connection::open(path).unwrap();
+    super::init(&mut conn)?;
+    Ok(conn)
+}
+
 #[test]
 fn cli_and_vault_schemas_refuse_each_other() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("vault-schema.db");
-    {
-        let mut conn = rusqlite::Connection::open(&path).unwrap();
-        super::init(&mut conn).unwrap();
-        assert!(is_vault(&conn).unwrap());
-        super::check_format(&conn).unwrap();
-    }
+    drop(open_vault_file(&path).unwrap());
+    let before = file_state(&path);
+    assert_eq!((before.0, before.1), (VAULT_MARK, 3));
     assert!(matches!(
         crate::FondDb::open(&path),
-        Err(crate::StoreError::NotAVault)
+        Err(StoreError::NotAVault)
     ));
+    assert_eq!(file_state(&path), before, "the vault is unchanged");
 
     let cli = dir.path().join("cli.db");
     drop(crate::FondDb::open(&cli).unwrap());
-    let conn = rusqlite::Connection::open(&cli).unwrap();
-    assert!(!is_vault(&conn).unwrap());
-    assert!(matches!(
-        super::check_format(&conn),
-        Err(crate::StoreError::NotAVault)
-    ));
+    let before = file_state(&cli);
+    assert_eq!((before.0, before.1), (CLI_MARK, 10));
+    assert!(matches!(open_vault_file(&cli), Err(StoreError::NotAVault)));
+    assert_eq!(file_state(&cli), before, "the CLI home is unchanged");
 
     let newer = dir.path().join("newer.db");
-    let mut conn = rusqlite::Connection::open(&newer).unwrap();
-    super::init(&mut conn).unwrap();
+    let conn = open_vault_file(&newer).unwrap();
     conn.execute(
         "UPDATE vault_meta SET value = '2' WHERE key = 'format_version'",
         [],
     )
     .unwrap();
+    drop(conn);
     assert!(matches!(
-        super::check_format(&conn),
-        Err(crate::StoreError::UnsupportedVaultFormat { .. })
+        open_vault_file(&newer),
+        Err(StoreError::UnsupportedVaultFormat { found }) if found == "2"
     ));
 }
 
 #[test]
-fn an_empty_file_is_claimed_by_the_first_opener() {
+fn an_empty_file_is_marked_by_the_first_opener() {
     let dir = tempfile::tempdir().unwrap();
-    // A vault claims the empty file before migrating: the CLI then refuses it.
-    let path = dir.path().join("claimed-vault.db");
-    let conn = rusqlite::Connection::open(&path).unwrap();
-    super::check_format(&conn).unwrap();
-    drop(conn);
+    // A new vault carries fond-vault's mark: the CLI then refuses it.
+    let path = dir.path().join("new-vault.db");
+    drop(open_vault_file(&path).unwrap());
+    assert_eq!(file_state(&path).0, VAULT_MARK);
     assert!(matches!(
         crate::FondDb::open(&path),
-        Err(crate::StoreError::NotAVault)
+        Err(StoreError::NotAVault)
     ));
-    let conn = rusqlite::Connection::open(&path).unwrap();
-    super::check_format(&conn).unwrap();
+    drop(open_vault_file(&path).unwrap());
 
     // And the other way round.
-    let path = dir.path().join("claimed-cli.db");
-    let conn = rusqlite::Connection::open(&path).unwrap();
-    super::claim_format(&conn, super::Format::Cli).unwrap();
-    assert!(matches!(
-        super::check_format(&conn),
-        Err(crate::StoreError::NotAVault)
-    ));
-    drop(conn);
+    let path = dir.path().join("new-cli.db");
+    drop(crate::FondDb::open(&path).unwrap());
+    assert_eq!(file_state(&path).0, CLI_MARK);
+    assert!(matches!(open_vault_file(&path), Err(StoreError::NotAVault)));
     drop(crate::FondDb::open(&path).unwrap());
 
-    // An empty file with an unknown application ID belongs to neither.
+    // An empty file with an unknown mark belongs to neither, and stays as it was.
     let path = dir.path().join("foreign.db");
     let conn = rusqlite::Connection::open(&path).unwrap();
     conn.execute_batch("PRAGMA application_id = 42").unwrap();
-    assert!(matches!(
-        super::check_format(&conn),
-        Err(crate::StoreError::NotAVault)
-    ));
     drop(conn);
+    assert!(matches!(open_vault_file(&path), Err(StoreError::NotAVault)));
     assert!(matches!(
         crate::FondDb::open(&path),
-        Err(crate::StoreError::NotAVault)
+        Err(StoreError::NotAVault)
     ));
+    assert_eq!(file_state(&path), (42, 0, Vec::new()));
 }
 
 #[test]
-fn a_claim_waits_for_a_concurrent_migration_instead_of_racing_it() {
+fn an_opener_that_loses_the_race_for_a_new_file_writes_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("race.db");
-    // Another opener is mid-migration: it holds the write lock and has created
-    // a CLI table but not committed.
+    // Another opener is mid-migration: it holds the write lock and has marked
+    // the file for fond-cli and created a table, but not committed.
     let cli = rusqlite::Connection::open(&path).unwrap();
-    cli.execute_batch("BEGIN IMMEDIATE; CREATE TABLE refinery_schema_history (v INTEGER);")
-        .unwrap();
-    let vault = rusqlite::Connection::open(&path).unwrap();
-    vault.busy_timeout(std::time::Duration::ZERO).unwrap();
-    // The vault sees an empty file, so it must take the lock; it cannot claim
-    // the file while the other opener holds it.
-    assert!(super::check_format(&vault).is_err());
-    cli.execute_batch("COMMIT").unwrap();
-    // Once the other opener's tables are visible, the file is not a vault.
-    assert!(matches!(
-        super::check_format(&vault),
-        Err(crate::StoreError::NotAVault)
-    ));
-    let id: i32 = vault
-        .query_row("PRAGMA application_id", [], |r| r.get(0))
-        .unwrap();
-    assert_eq!(id, 0, "nothing was claimed");
+    cli.execute_batch(&format!(
+        "BEGIN IMMEDIATE; PRAGMA application_id = {CLI_MARK}; \
+         CREATE TABLE recipe_ingredients (id INTEGER);"
+    ))
+    .unwrap();
+    let committer = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        cli.execute_batch("COMMIT").unwrap();
+    });
+    // The vault sees an empty file, waits for the lock, then finds the other
+    // set's mark under it and refuses.
+    assert!(matches!(open_vault_file(&path), Err(StoreError::NotAVault)));
+    committer.join().unwrap();
+    assert_eq!(
+        file_state(&path),
+        (CLI_MARK, 0, vec!["table recipe_ingredients".to_owned()]),
+        "the vault wrote nothing"
+    );
 }
 
 #[test]
 fn reopening_writes_no_ops() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("v.db");
-    let mut conn = rusqlite::Connection::open(&path).unwrap();
-    super::init(&mut conn).unwrap();
-    drop(conn);
-    let mut conn = rusqlite::Connection::open(&path).unwrap();
-    super::check_format(&conn).unwrap();
-    super::init(&mut conn).unwrap();
+    drop(open_vault_file(&path).unwrap());
+    let conn = open_vault_file(&path).unwrap();
     let ops: i64 = conn
         .query_row("SELECT count(*) FROM ops", [], |r| r.get(0))
         .unwrap();

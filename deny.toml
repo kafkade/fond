@@ -1,6 +1,7 @@
-# The licence check for the dependencies fond ships: fond-ffi, inside the iPhone + Mac app's
-# XCFramework, with the sqlcipher feature, for every target apple/build-xcframework.sh builds by
-# default, without dev-dependencies. Keep [graph] in step with that script. The CLI and dormant
+# The licence and source check for the dependencies fond ships: fond-ffi, inside the iPhone + Mac
+# app's XCFramework, with the sqlcipher feature, for every target apple/build-xcframework.sh builds
+# by default, without dev-dependencies. Sources: crates.io and, from GitHub, only kafkade-core at a
+# release tag (kafkade-core FR-023). Keep [graph] in step with that script. The CLI and dormant
 # crates are outside this graph (spec D2). Swift or binary dependencies aren't seen here; none
 # exist today, and one needs its licence checked by hand. A new or upgraded MPL-2.0 crate is checked
 # for an "Incompatible With Secondary Licenses" notice (quickstart §2).
@@ -34,3 +35,9 @@ allow = [
 [[licenses.exceptions]]
 crate = "sqlcipher-src"
 allow = ["blessing", "WTFPL"]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+required-git-spec = "tag"
+allow-git = ["https://github.com/kafkade/kafkade-core"]

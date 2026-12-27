@@ -73,7 +73,7 @@ This avoids the painful retrofit of adding multi-user support later.
 
 ## SQLite Schema
 
-The database uses [refinery](https://github.com/rust-db/refinery) for schema migrations. Key tables:
+The database migrates with kafkade-core's shared runner (`kafkade-store`), which keeps the migration set's mark in `PRAGMA application_id` and the last step in `PRAGMA user_version`. Key tables:
 
 - `recipes` — indexed recipe metadata and raw source
 - `tags` — recipe-tag associations

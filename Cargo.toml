@@ -48,7 +48,7 @@ fond-web = { path = "crates/fond-web", version = "1.0.0" }
 thiserror = "2"
 uuid = { version = "1", features = ["v7", "serde"] }
 chrono = { version = "0.4", default-features = false, features = ["std", "clock", "serde"] }
-rusqlite = { version = "0.43", features = ["bundled", "column_decltype"] }
+rusqlite = { version = "0.44", features = ["bundled", "column_decltype"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 clap = { version = "4", features = ["derive", "env"] }
@@ -58,12 +58,14 @@ cooklang = "0.24"
 flate2 = "1"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 scraper = "0.29"
-refinery = { version = "0.10", features = ["rusqlite"] }
 chacha20poly1305 = "0.11"
 argon2 = "0.6"
 zeroize = "1"
 blake3 = "1"
 base64 = "0.23"
+# kafkade-core's shared migration runner (specs/005-licence-migration-runner, User Story 2).
+# A released tag only: deny.toml's [sources] allows no other git source.
+kafkade-store = { git = "https://github.com/kafkade/kafkade-core", tag = "v0.1.0", version = "0.1.0" }
 unicode-normalization = "0.1"
 rpassword = "7"
 tempfile = "3"

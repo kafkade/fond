@@ -59,14 +59,19 @@ Rules:
 - Every allowed licence is used by at least one shipped dependency, once fond's own crates say `AGPL-3.0-only`.
 - No `[advisories]`, `[bans]` or `[sources]` sections in User Story 1.
 
-User Story 2 adds (D3):
+User Story 2 adds (D3), as toku's merged `deny.toml` does, including `required-git-spec = "tag"` so only a release tag
+is accepted:
 
 ```toml
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
+required-git-spec = "tag"
 allow-git = ["https://github.com/kafkade/kafkade-core"]
 ```
+
+The header comment's first paragraph then says that sources allow crates.io and, from GitHub, only kafkade-core at a
+release tag.
 
 ## CI
 
@@ -92,4 +97,5 @@ Rules:
   also sets `rust=true`, and the table in `docs/ci-jobs.md` says so. `CI` stays fail-closed: the `rust` job may be
   skipped only when its own output is `false`.
 - A refused licence fails the step, and the output names the crate and its licence (spec scenario US1-6).
-- User Story 2 changes the step to `check licenses sources`.
+- User Story 2 changes the step to `check licenses sources`, and its name to "Licences and sources of shipped
+  dependencies". The job's name doesn't change.

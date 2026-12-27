@@ -25,7 +25,7 @@ Cargo workspace with 11 crates:
 - `fond/` — CLI binary (clap v4, TUI). Unreleased developer tool.
 - `fond-core/` — Shared domain logic: quantities, scaling, substitution, ingredient classes.
 - `fond-domain/` — Domain types and the Cooklang parser, emitter, and lossless edit layer.
-- `fond-store/` — The app's encrypted vault (`vault` module), plus SQLite persistence (rusqlite), migrations (refinery), FTS5, overlay, backup, crypto for the CLI home.
+- `fond-store/` — The app's encrypted vault (`vault` module), plus SQLite persistence (rusqlite), migrations (kafkade-core's runner, `kafkade-store`), FTS5, overlay, backup, crypto for the CLI home.
 - `fond-import/` — Import pipeline: Paprika, schema.org, OCR text drafts, share bundles, review queue.
 - `fond-scrape/` — HTTP fetching and JSON-LD extraction for user-initiated URL import.
 - `fond-sync/` — Sync protocol v1 (ADR-025): root key, recovery kit, record envelope, library header, and the enrollment state machine (sans-I/O; the app performs CloudKit and Keychain calls).
@@ -74,7 +74,7 @@ Later additions (not yet scaffolded):
 - **Commit trailer**: Include `Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>` when Copilot contributes
 - **Error handling**: `thiserror` for library crates, `anyhow` for CLI binary. No `unwrap()` in user-facing paths.
 - **CLI output**: Respect `NO_COLOR` env var. Support `--format table|json` for all list commands. Human tables by default via `comfy-table`/`tabled`.
-- **Database migrations**: Use `refinery` with embedded SQL migrations. Migrations are idempotent.
+- **Database migrations**: kafkade-core's migration runner (`kafkade-store`), with each set's steps listed explicitly (`CLI_MIGRATIONS` in `crates/fond-store/src/db.rs`, `VAULT_MIGRATIONS` in `crates/fond-store/src/vault/mod.rs`) and their fingerprints committed in `crates/fond-store/tests/migration_sets.rs`. Released steps never change: a change is a new step file, a new entry and a new fingerprint.
 - **Import idempotency**: Every importer stores namespaced source IDs (e.g., normalized source URL, Paprika UID) for dedup on re-import; in the app they sync, so re-import on any device is idempotent. User edits are never overwritten.
 - **Scope**: Check `docs/release-alpha.md` before adding features; dormant crates and surfaces (web, voice, Watch, sharing, self-hosted sync) are not extended.
 - **Cooklang round-trip**: Any `.cook` file parsed by fond must emit back to identical content. If extensions are needed, they go in metadata or the DB overlay.
@@ -105,7 +105,7 @@ A spec is not a release. Specs and issues add user-facing entries under `## [Unr
 
 Two version lines exist: `[workspace.package] version` in `Cargo.toml` and the `CHANGELOG.md` headings are at 1.0.0 from the earlier CLI releases, and the app's `MARKETING_VERSION` in `apple/FondApp/project.yml` is 0.5.0. The maintainer decides which one these rules apply to at the first app release; until then, change neither.
 
-Release notes name the specs they include and call out persisted format changes that older builds can't read. The persisted formats keep their own versions, independent of the app version: the vault format (`FORMAT_VERSION` in `crates/fond-store/src/vault/mod.rs` and the refinery migrations in `crates/fond-store/vault-migrations/`, `docs/vault-format-v1.md`), the snapshot format (`FONDSNP1`, `SNAPSHOT_VERSION`, `docs/snapshot-format-v1.md`), the open export format (manifest `fond-export` version 1, `docs/export-format-v1.md`), and the sync protocol and envelope (`PROTOCOL_VERSION`, `FSE1`, ADR-025).
+Release notes name the specs they include and call out persisted format changes that older builds can't read. The persisted formats keep their own versions, independent of the app version: the vault format (`FORMAT_VERSION` in `crates/fond-store/src/vault/mod.rs` and the `fond-vault` migration steps in `crates/fond-store/vault-migrations/`, `docs/vault-format-v1.md`), the snapshot format (`FONDSNP1`, `SNAPSHOT_VERSION`, `docs/snapshot-format-v1.md`), the open export format (manifest `fond-export` version 1, `docs/export-format-v1.md`), and the sync protocol and envelope (`PROTOCOL_VERSION`, `FSE1`, ADR-025).
 
 ## Git Policy
 

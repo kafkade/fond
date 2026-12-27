@@ -116,3 +116,61 @@ npx markdownlint-cli2 "**/*.md"
 
 Then the `Fond` scheme on macOS and an iOS Simulator no other project is using (sample recipes changed), and the pull
 request's `CI` check. Expected: all pass, with the same test counts as `main`.
+
+## 6. User Story 2: the runner (after User Story 1 merged)
+
+Run from the repository root; SQLCipher commands first run `source apple/scripts/sqlcipher-env.sh`. The rules being
+checked are in [contracts/open-and-migrate.md](contracts/open-and-migrate.md) and the
+[data model](data-model.md#migration-sets-user-story-2).
+
+1. Dependencies and sources:
+
+   ```sh
+   cargo tree --workspace --all-features -i refinery          # error: no such package
+   cargo tree --workspace --all-features -i rusqlite           # rusqlite v0.44.x only
+   cargo tree -p fond-ffi --features sqlcipher -i 'sqlcipher-src@421.0.0+sqlcipher-4.21.0-sqlite-3.54.1-libtomcrypt-1.18.2'
+   cargo deny --manifest-path crates/fond-ffi/Cargo.toml --locked check licenses sources
+   ```
+
+   Expect `licenses ok, sources ok`, with kafkade-core the only GitHub source, at the `v0.1.0` tag.
+
+2. The migration files didn't change, and their fingerprints hold:
+
+   ```sh
+   git diff --stat main -- crates/fond-store/migrations crates/fond-store/vault-migrations   # nothing
+   cargo test -p fond-store --test migration_sets
+   ```
+
+   Then add one space to `crates/fond-store/migrations/V001__initial_schema.sql`, run the test again, and expect a
+   failure naming step 1 of `fond-cli`; undo it. Repeat with `vault-migrations/V001__vault_format_v1.sql` and `fond-vault`.
+
+3. Carrying over and refusing, plain SQLite and SQLCipher:
+
+   ```sh
+   cargo test -p fond-store
+   cargo test -p fond-store -p fond-ffi --features fond-store/sqlcipher,fond-ffi/sqlcipher
+   ```
+
+   Expect the existing suites to pass with the same counts as before, plus the new tests: each legacy fixture carried over
+   once with its rows and without its old history; a CLI home with mark 0 carried over; each kind's file refused by the
+   other, unchanged; histories past the last step, gapped, or with another set's names refused unchanged; an old empty
+   mark cleared and migrated; a newer vault reported as `UnsupportedVaultFormat`; a vault opener and a CLI opener racing
+   on one new file, one winning; four openers on one legacy file, all succeeding; a carry-over that fails after the drop
+   leaving the file as it was; an empty history left by an older build ignored.
+
+4. The whole workspace, as CI runs it:
+
+   ```sh
+   cargo fmt --all --check && cargo clippy -- -D warnings && cargo test
+   cargo clippy -p fond-store -p fond-ffi --features sqlcipher --all-targets -- -D warnings
+   npx markdownlint-cli2 "**/*.md"
+   ```
+
+5. The app: rebuild the framework (`apple/build-xcframework.sh`), `xcodegen generate`, then the `Fond` scheme's tests on
+   macOS and on an iOS Simulator no other project uses. Expect the same counts as `main`, including
+   `AppStorageEngineTests` (SQLCipher 4.21 on CommonCrypto). Then open the app on a vault made by the build before the
+   change (a development device, or a simulator that has run `main`): it opens, its recipes are there, and nothing asks
+   for anything.
+
+6. Documents: `git grep -nIi refinery -- AGENTS.md README.md ROADMAP.md docs/vault-format-v1.md docs/book crates/fond-store/README.md`
+   finds only history (the roadmap's notes) and nothing current.

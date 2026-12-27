@@ -151,6 +151,134 @@ For User Story 2, to apply when it is planned:
 - **Copies**: toku had to copy the header fields through `sqlcipher_export`. fond doesn't use it; snapshots and exports
   are logical and rebuild through the migrations.
 
+## User Story 2: the runner (researched 2026-12-26)
+
+Checked against kafkade-core's `v0.1.0` tag (commit `0ae85185`), toku's merged adoption (toku `151b664`, #351), and
+fond's `main` at `fc55f17`. The runner's design is kafkade-core's; this covers only what fond needs.
+
+### R11: What the released runner does
+
+- **Marks and progress**: `application_id` holds a 32-bit FNV-1a of the set's name (never 0), `user_version` the last
+  step. For fond: `fond-vault` is `0xaa866721`, and `fond-cli` is `0x6716d7db`. Neither equals fond's own old marks
+  (`0x666f6e64` "fond", `0x66636c69` "fcli").
+- **States**: `progress` reads both header values and whether any schema object exists, in one read snapshot, and returns
+  `Empty` (mark 0, version 0, no objects) or `At { step, last }`, or refuses: `AnotherSet` (any other non-zero mark,
+  including fond's old ones), `UnmarkedNotEmpty`, `UnmarkedNumbered`, `Ahead`.
+- **Migrating**: each step runs in its own `BEGIN IMMEDIATE` transaction, reading the header again under the lock; an
+  empty file is marked inside the first step's transaction. It waits 5 seconds for a lock when the connection has no
+  wait, then restores the connection's setting.
+- **`adopt`** works inside a transaction the caller holds (a savepoint), so clearing fond's old mark, adopting and
+  dropping the old history can commit together. It refuses a file with a non-zero mark, so the old mark must be cleared
+  first, in the same transaction.
+- **Refusals before running**: a read-only connection, `journal_mode = OFF`, and any step whose SQL contains `PRAGMA`
+  outside strings and comments, or starts with `ATTACH`, `BEGIN`, `COMMIT`, `DETACH`, `END`, `RELEASE`, `ROLLBACK`,
+  `SAVEPOINT` or `VACUUM`. None of fond's 13 migration files does.
+- **Caveats in its documentation**: migrate before creating any temporary table; an app with its own busy handler uses a
+  timeout instead. fond creates temporary tables only later, and sets no busy handler.
+- **Errors** name the set, step and step name, never contents.
+
+### R12: A trial build on the runner
+
+- **Decision**: no source change is needed beyond the migration code itself.
+- **Evidence** (a throwaway copy outside the repository, deleted afterwards): `refinery` removed, rusqlite 0.44,
+  `kafkade-store` from the `v0.1.0` tag, both sets listed with `include_str!`, and fond's own claim mark switched off.
+  `cargo build -p fond-store -p fond-ffi --all-targets` built with no errors. `cargo test --no-fail-fast`: 982 passed, 1
+  failed (983 on `main`). The SQLCipher tests (`-p fond-store -p fond-ffi --features …/sqlcipher`): 533 passed, 1 failed
+  (534 on `main`). The one failure in both is `an_empty_file_is_claimed_by_the_first_opener`, which tests the old mark,
+  and is replaced (data model, "Opening"). So every migration file applies under the runner, and rusqlite 0.44 needs no
+  API change in fond.
+- **Dependencies after the change**: `rusqlite` 0.44.0 only, `libsqlite3-sys` 0.41.0, `sqlcipher-src` 421.0.0
+  (SQLCipher 4.21.0, SQLite 3.54.1, above the app's own minimum check of 4.20 and 3.54.0), no `refinery`. A second
+  `sqlcipher-src` (422.0.0) appears in `Cargo.lock` only through `sqlite-wasm-rs`, a WebAssembly-only dependency built
+  for no fond target. `cargo deny … check licenses sources` with the `[sources]` section passes; `sqlcipher-src` 421
+  declares the same terms as 420, so D1's exception carries over. kafkade-core needs Rust 1.91; fond builds on stable.
+
+### R13: The fingerprints of fond's released steps (kafkade-core D2)
+
+64-bit FNV-1a of each file's bytes, computed on 2026-12-26; all 13 files are LF, with no byte-order mark:
+
+| Set | Step | File | Fingerprint |
+| --- | --- | --- | --- |
+| `fond-cli` | 1 | `V001__initial_schema.sql` | `0xf4141d91d4830fb6` |
+| `fond-cli` | 2 | `V002__add_total_time_minutes.sql` | `0x2450331d49523dbd` |
+| `fond-cli` | 3 | `V003__pantry_items.sql` | `0xc06bd8b726799bc7` |
+| `fond-cli` | 4 | `V004__cook_logs.sql` | `0x85a863803920e66c` |
+| `fond-cli` | 5 | `V005__notes_ratings.sql` | `0x0c5fef0bb1277f48` |
+| `fond-cli` | 6 | `V006__user_profiles.sql` | `0xaa6d41e4e6717292` |
+| `fond-cli` | 7 | `V007__meal_plans.sql` | `0x0e1f7de03536e8d9` |
+| `fond-cli` | 8 | `V008__nutrition_facts.sql` | `0x527ad3c3b703e5ce` |
+| `fond-cli` | 9 | `V009__import_review_queue.sql` | `0xf10a81c79e1d2a85` |
+| `fond-cli` | 10 | `V010__overlay_slug_uuid_identity.sql` | `0x4b7ec282e08b6d79` |
+| `fond-vault` | 1 | `V001__vault_format_v1.sql` | `0xfefdf020772e662a` |
+| `fond-vault` | 2 | `V002__sync_outbox_inbox.sql` | `0xb0eca6e2396d5a1a` |
+| `fond-vault` | 3 | `V003__sync_join.sql` | `0x69459762faf3c154` |
+
+The test compares against `fingerprints()`, so these values are checked, not trusted. `.gitattributes` keeps the files
+LF on every checkout, as toku's does.
+
+### R14: fond's old mark and the runner's (spec D5: A)
+
+- **Today**: before migrating, fond writes its own `application_id` into an empty file under `BEGIN IMMEDIATE`
+  (`claim_format`, `crates/fond-store/src/vault/mod.rs:370`), and refuses a file the other kind owns. Every vault, and
+  every CLI home made since #227, carries an old mark; older CLI homes have 0.
+- **Decision**: the runner's mark replaces fond's, as D5 decided. A new file is marked by the runner inside its first
+  step's transaction, which keeps today's guarantee: a vault opener and a CLI opener racing on one new file can't both
+  migrate it, because the second reads the header again under the lock and gets `AnotherSet`, which fond reports as
+  `NotAVault`. `claim_format`, `is_vault` and the old marks' constants go, except where the carry-over reads them.
+- **Carrying over**, in one `BEGIN IMMEDIATE` transaction (the data model's "Opening" table): read the state again; clear
+  the old mark to 0; `adopt` at the old history's highest step; drop the old history table; commit. Any error rolls back
+  the whole thing, so the file is either as it was or fully carried over. This is simpler than D5's "safely repeated if
+  it stops between the two", which assumed two transactions.
+- **An old mark on an empty file** (claimed, but its first migration never committed): planning decision P6.
+
+### R15: Telling a legacy file apart (kafkade-core D3)
+
+- **Decision**: one read-only predicate per set, as toku's `legacy_history`: the file's mark is 0 or this set's old mark;
+  it has the set's own first table (`vault_meta` for the vault; `recipe_ingredients` for the CLI) and not the other set's;
+  and its old history table (`vault_schema_history` or `refinery_schema_history`) has rows for exactly steps 1 to k, each
+  named as the set names that step. In range when k is at most the set's last step; ahead when past it.
+- **Rationale**: both sets have tables called `recipes` and `users`, so the tables decide, not the step names alone. The
+  vault also keeps `vault_meta.format = fond-vault` and `format_version`, checked as today (an unknown format is
+  `NotAVault`, a newer one `UnsupportedVaultFormat`).
+- **Older builds** (refinery-core 0.10.2, `src/traits/sync.rs`, `src/drivers/rusqlite.rs`): an older build opening a
+  carried-over file first creates its history table, empty and outside any transaction, then runs step 1 in a transaction,
+  which fails because the tables exist (no `IF NOT EXISTS`), and rolls back. The file keeps its rows and marks plus an
+  empty history table. The new build ignores that table (P9). An older app build sees the vault's `vault_meta`, accepts it
+  as a vault, and fails the same way; the app then shows its generic open failure. Release notes say so (FR-020).
+
+### R16: Nothing written before a refusal
+
+- **Decision**: the order for both kinds is: open (and, keyed, prove the key with checkpoint-on-close still off), turn
+  foreign keys on, read the state in one snapshot and refuse without writing if it isn't acceptable, then accept (turn
+  checkpoint-on-close back on for a keyed file), carry over or clear an old empty mark if needed, `migrate`, and only then
+  set `journal_mode = WAL` and, for the vault, `synchronous = NORMAL`. A refusal from `migrate` itself (another opener
+  claimed the empty file for the other set) also comes before WAL.
+- **Rationale**: today both opens set WAL before migrating, which writes to a file that might then be refused; the app
+  says "Nothing has been changed" for `NotAVault` and `UnsupportedVaultFormat` (`apple/FondApp/Sources/VaultGate.swift`).
+  toku made the same change.
+- **Lock wait**: fond sets no busy timeout. The carry-over's transaction gets the same 5-second wait as the runner's,
+  restored afterwards, as toku does.
+
+### R17: Fixtures made by the current build
+
+- **Decision**: before `refinery` is removed, a temporary, ignored test in `fond-store` writes small databases with
+  made-up rows, using today's code: a CLI home at step 10 and one at step 7, a plain vault at step 3 and one at step 1
+  (through the in-crate `init`, for the Linux job), and a SQLCipher vault at step 3 with a fixed test key (for the Mac
+  job's SQLCipher tests). They are committed under `crates/fond-store/tests/fixtures/legacy/` with a README naming the
+  commit and command; the generator is deleted with `refinery`. `.gitignore` ignores `*.db`, so the folder gets an
+  exception, and `.gitattributes` marks the files binary.
+- **Rationale**: a test should carry over what `refinery` really wrote, not a hand-made imitation; toku did the same. A
+  CLI home from before #227 (mark 0) is made in the test by clearing the copy's mark.
+- **Alternatives considered**: building the legacy state by hand in tests only (rejected: it would encode assumptions
+  about refinery's table rather than test against it).
+
+### R18: Documents that describe migrations
+
+`AGENTS.md` (the `fond-store` line, the Database migrations rule, and the persisted-formats paragraph),
+`docs/vault-format-v1.md` ("Opening": marks, the history table, and older builds), `crates/fond-store/README.md`,
+`docs/book/src/data-model.md`, the roadmap's current rows (the `Migration` entity, the technology table, D4 and E3 as
+history with a note), and `CHANGELOG.md`. ADRs, spikes and earlier specs stay as history.
+
 ## Planning decisions
 
 Smaller choices found while planning, each with a recommendation. None is decided until the maintainer says so.
@@ -193,3 +321,44 @@ text. Only the owner's development and TestFlight libraries can hold the old sam
   library. It changes import behaviour that applies to every future sample edit.
 - **C**: leave the bundled samples as they are, and rewrite only the test copies. Contradicts D4.
 - **Status**: Decided by the maintainer on 2026-12-26: **A. Accept it, and say so in the changelog entry**
+
+### P5 (User Story 2): How strictly a legacy file is recognised (R15)
+
+- **A (recommended)**: toku's predicate: the set's own table, not the other set's, and a history of exactly steps 1 to k
+  with matching names. Anything else that isn't the runner's is refused unchanged.
+- **B**: only the history table's highest step. Simpler, but a CLI home with a damaged history could be marked at the
+  wrong step.
+- **Status**: Decided by the maintainer on 2026-12-26: **A. toku's predicate**
+
+### P6 (User Story 2): An old mark on an empty file (R14)
+
+- **A (recommended)**: clear it and migrate, as for a new file, if the mark is this kind's (`fond` for the vault, `fcli`
+  for the CLI); refuse the other kind's. It matches today: the claimer owns the empty file.
+- **B**: refuse it. The person would have to delete an empty file by hand.
+- **Status**: Decided by the maintainer on 2026-12-26: **A. Clear this kind's old mark and migrate; refuse the other kind's**
+- **Widened in implementation** (2026-12-26, from the code review; accepted by the maintainer on 2026-12-26): `refinery` created
+  its history table in its own commit before running step 1, so an older build stopped during step 1 left this kind's
+  old mark (or none, for a CLI home from before #227), `user_version` 0, and an empty old history table. The older build
+  started such a file again; refusing it would have left the person to delete it by hand. It is now treated as A: the
+  empty history table is dropped and the mark cleared in the same transaction, then the runner migrates. A history with
+  rows, or the other kind's history, is still refused.
+
+### P7 (User Story 2): A file from a newer build (runner `Ahead`)
+
+- **A (recommended)**: the vault reports `UnsupportedVaultFormat` (the app shows "Update fond"), and the CLI a migration
+  error, as today. The vault also keeps its `vault_meta` format and version check.
+- **B**: report both as migration errors. The app would show a generic failure instead of "Update fond".
+- **Status**: Decided by the maintainer on 2026-12-26: **A. Vault `UnsupportedVaultFormat`, CLI a migration error; keep the `vault_meta` check**
+
+### P8 (User Story 2): Which legacy fixtures (R17)
+
+- **A (recommended)**: CLI homes at steps 10 and 7, plain vaults at steps 3 and 1, and a SQLCipher vault at step 3, made
+  by the current build and committed.
+- **B**: only one of each kind at its last step. Fewer files, but no test of carrying over a lower step for real.
+- **Status**: Decided by the maintainer on 2026-12-26: **A. CLI homes at steps 10 and 7, plain vaults at 3 and 1, a SQLCipher vault at 3**
+
+### P9 (User Story 2): The empty history an older build leaves (R15)
+
+- **A (recommended)**: ignore it, as toku does: the file is marked, so no carry-over runs, and nothing reads the table.
+- **B**: drop it on every open. Removes clutter, but writes on open.
+- **Status**: Decided by the maintainer on 2026-12-26: **A. Ignore it**

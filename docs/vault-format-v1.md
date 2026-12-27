@@ -14,12 +14,20 @@ what is in it, which rows are authoritative, and what later work (#184, #186, #1
   that is not a vault, such as a CLI-schema database), `UnsupportedVaultFormat` (a newer vault). Until the format is
   accepted, closing the connection never checkpoints a pending WAL into the file.
 - The CLI's `FondDb` refuses a vault (`NotAVault`), so CLI migrations never touch one.
-- An empty file is **claimed** before any migration: under `BEGIN IMMEDIATE` the opener writes `PRAGMA
-  application_id` (`0x666f6e64` "fond" for a vault, `0x66636c69` "fcli" for a CLI home). A vault opener and a CLI
-  opener racing on the same new file cannot both migrate it; the loser gets `NotAVault`. Non-empty files are only
-  checked, so ordinary opens take no write lock.
-- The vault has its own migration history table, `vault_schema_history`, and records `format = fond-vault` and
-  `format_version = 1` in `vault_meta`.
+- Migrations run with kafkade-core's runner (`kafkade-store`; [spec 005](../specs/005-licence-migration-runner/spec.md)).
+  The vault's steps are the set `fond-vault` (`VAULT_MIGRATIONS`, the files in `crates/fond-store/vault-migrations/`);
+  the CLI home's are `fond-cli`. The runner keeps the set's mark in `PRAGMA application_id` (`fond-vault`
+  `0xaa866721`, `fond-cli` `0x6716d7db`) and the last step applied in `PRAGMA user_version`; there is no history
+  table. Each step runs in its own `BEGIN IMMEDIATE` transaction, and a new file is marked in its first step's, so a
+  vault opener and a CLI opener racing on the same new file cannot both migrate it; the loser gets `NotAVault`. A file
+  marked for another set, or for none with tables in it, is refused before anything is written, unless it is a
+  vault from an earlier build (below).
+- The vault records `format = fond-vault` and `format_version = 1` in `vault_meta`.
+- **Carried-over vaults.** Builds before spec 005 migrated with `refinery`: they marked a vault `0x666f6e64` ("fond")
+  and kept a `vault_schema_history` table. The first open by a later build carries such a vault over once, in one
+  transaction: it clears the old mark, records the step the history reached, and drops the history table. Nothing
+  else changes. Afterwards, builds from before the change can't open the vault: they see a migrated vault without
+  their history and fail at their first step. Snapshots and exports move between builds both ways.
 - Pragmas: WAL, `synchronous = NORMAL`, `foreign_keys = ON`, `temp_store = MEMORY`.
 - Over the FFI, `FondVault::open(data_dir, key)` opens `<data_dir>/vault.db` on its owner thread and zeroizes the
   key after use.

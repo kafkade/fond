@@ -5,3 +5,10 @@ brand/social/*.svg linguist-generated=true
 
 # Byte-exact Cooklang round-trip fixtures: never convert line endings on checkout.
 crates/fond-domain/tests/fixtures/lossless/** -text
+
+# Legacy databases made by refinery-era builds (spec 005): binary, never edited.
+crates/fond-store/tests/fixtures/legacy/*.db binary
+
+# Released migration steps are fingerprinted byte for byte (spec 005 FR-018).
+crates/fond-store/migrations/*.sql text eol=lf
+crates/fond-store/vault-migrations/*.sql text eol=lf

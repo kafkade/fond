@@ -36,8 +36,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
-use refinery::embed_migrations;
-use rusqlite::config::DbConfig;
+use kafkade_store::{Migration, MigrationSet};
 use rusqlite::{Connection, InterruptHandle, OptionalExtension};
 use uuid::Uuid;
 
@@ -79,13 +78,29 @@ pub use snapshot::{
 
 use crate::{DbKey, StoreError};
 
-mod migrations {
-    use super::embed_migrations;
-    embed_migrations!("vault-migrations");
-}
+/// The vault's migration steps, in order. Released steps never change: the fingerprint test in
+/// `tests/migration_sets.rs` fails if one does. A new step is a new file and a new entry.
+pub(crate) static VAULT_STEPS: &[Migration] = &[
+    Migration {
+        step: 1,
+        name: "vault_format_v1",
+        sql: include_str!("../../vault-migrations/V001__vault_format_v1.sql"),
+    },
+    Migration {
+        step: 2,
+        name: "sync_outbox_inbox",
+        sql: include_str!("../../vault-migrations/V002__sync_outbox_inbox.sql"),
+    },
+    Migration {
+        step: 3,
+        name: "sync_join",
+        sql: include_str!("../../vault-migrations/V003__sync_join.sql"),
+    },
+];
 
-/// The vault's own refinery history table, distinct from the CLI's.
-const MIGRATION_TABLE: &str = "vault_schema_history";
+/// The vault's migration set (`fond-vault`), run by kafkade-core's runner. The name marks every
+/// vault and never changes.
+pub static VAULT_MIGRATIONS: MigrationSet = MigrationSet::new("fond-vault", VAULT_STEPS);
 /// Value of `vault_meta.format`.
 const FORMAT: &str = "fond-vault";
 /// `vault_meta` key of the device-local sync choice.
@@ -129,8 +144,6 @@ impl Vault {
     /// file. Opening an existing vault writes no ops.
     pub fn open_keyed(path: &Path, key: &DbKey) -> Result<Self, StoreError> {
         let mut conn = crate::db::open_keyed_connection(path, key)?;
-        check_format(&conn)?;
-        conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, false)?;
         init(&mut conn)?;
         let projection_only = projection::install_authorizer(&mut conn)?;
         Ok(Self {
@@ -266,137 +279,14 @@ impl Vault {
     }
 }
 
-/// `PRAGMA application_id` of a vault ("fond").
-const VAULT_APP_ID: i32 = 0x666f_6e64;
-/// `PRAGMA application_id` of a CLI home database created by this build
-/// ("fcli").
-const CLI_APP_ID: i32 = 0x6663_6c69;
-
-/// Which schema an opener wants to own a database file.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Format {
-    Vault,
-    Cli,
-}
-
-fn application_id(conn: &Connection) -> Result<i32, StoreError> {
-    Ok(conn.query_row("PRAGMA application_id", [], |r| r.get(0))?)
-}
-
-fn is_empty(conn: &Connection) -> Result<bool, StoreError> {
-    Ok(
-        conn.query_row("SELECT NOT EXISTS (SELECT 1 FROM sqlite_master)", [], |r| {
-            r.get(0)
-        })?,
-    )
-}
-
-/// Whether `conn` holds a vault: it was claimed as one, or has the vault's
-/// migration history or metadata table.
-pub(crate) fn is_vault(conn: &Connection) -> Result<bool, StoreError> {
-    if application_id(conn)? == VAULT_APP_ID {
-        return Ok(true);
-    }
-    Ok(conn.query_row(
-        "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' \
-         AND name IN (?1, 'vault_meta'))",
-        [MIGRATION_TABLE],
-        |r| r.get(0),
-    )?)
-}
-
-/// What a file holds, read in one snapshot.
-struct Snapshot {
-    id: i32,
-    vault: bool,
-    empty: bool,
-}
-
-fn snapshot(conn: &Connection) -> Result<Snapshot, StoreError> {
-    Ok(Snapshot {
-        id: application_id(conn)?,
-        vault: is_vault(conn)?,
-        empty: is_empty(conn)?,
-    })
-}
-
-/// Whether `want` may own a file in this state; `Ok(true)` when it is empty
-/// and unclaimed, so the caller must claim it.
-fn decide(want: Format, s: &Snapshot) -> Result<bool, StoreError> {
-    let own = match want {
-        Format::Vault => VAULT_APP_ID,
-        Format::Cli => CLI_APP_ID,
-    };
-    let ok = if s.empty {
-        // An empty file belongs to whoever claimed it; an unknown ID to nobody.
-        s.id == 0 || s.id == own
-    } else {
-        match want {
-            Format::Vault => s.id != CLI_APP_ID && s.vault,
-            Format::Cli => !s.vault,
-        }
-    };
-    if !ok {
-        return Err(StoreError::NotAVault);
-    }
-    Ok(s.empty && s.id == 0)
-}
-
-fn in_txn<T>(
-    conn: &Connection,
-    begin: &str,
-    f: impl FnOnce() -> Result<T, StoreError>,
-) -> Result<T, StoreError> {
-    conn.execute_batch(begin)?;
-    match f() {
-        Ok(v) => {
-            conn.execute_batch("COMMIT")?;
-            Ok(v)
-        }
-        Err(e) => {
-            let _ = conn.execute_batch("ROLLBACK");
-            Err(e)
-        }
-    }
-}
-
-/// Decide, atomically, which schema owns the file before any migration runs.
-///
-/// The file's state is read in one read transaction. A non-empty file already
-/// has an owner and is only checked. An empty file is re-read and claimed
-/// under `BEGIN IMMEDIATE` by writing `application_id`, so a CLI opener and a
-/// vault opener racing on the same new file cannot both migrate it: the loser
-/// sees the winner's claim (or its tables) and gets [`StoreError::NotAVault`].
-pub(crate) fn claim_format(conn: &Connection, want: Format) -> Result<(), StoreError> {
-    let first = in_txn(conn, "BEGIN DEFERRED", || snapshot(conn))?;
-    if !first.empty {
-        decide(want, &first)?;
-        return Ok(());
-    }
-    in_txn(conn, "BEGIN IMMEDIATE", || {
-        if decide(want, &snapshot(conn)?)? {
-            let id = match want {
-                Format::Vault => VAULT_APP_ID,
-                Format::Cli => CLI_APP_ID,
-            };
-            conn.execute_batch(&format!("PRAGMA application_id = {id}"))?;
-        }
-        Ok(())
-    })
-}
-
-/// Accept an empty database or a vault of a supported format; refuse anything
-/// else before migrations run.
-fn check_format(conn: &Connection) -> Result<(), StoreError> {
-    claim_format(conn, Format::Vault)?;
+/// Refuse a vault whose `vault_meta` names another format or a newer version. Reads only.
+pub(crate) fn check_meta(conn: &Connection) -> Result<(), StoreError> {
     let has_meta: bool = conn.query_row(
         "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'vault_meta')",
         [],
         |r| r.get(0),
     )?;
     if !has_meta {
-        // A new (just claimed) vault, or a first migration that never
-        // committed: migrations run from the start.
         return Ok(());
     }
     if meta_get(conn, "format")?.as_deref() != Some(FORMAT) {
@@ -409,18 +299,15 @@ fn check_format(conn: &Connection) -> Result<(), StoreError> {
     }
 }
 
-fn init(conn: &mut Connection) -> Result<(), StoreError> {
-    conn.execute_batch("PRAGMA foreign_keys = ON;")?;
+/// Accept the file as a vault and migrate it (spec 005, `contracts/open-and-migrate.md`): a CLI
+/// home, another app's file or a newer vault is refused before anything is written; a vault made
+/// by a build that migrated with `refinery` is carried over once.
+pub(crate) fn init(conn: &mut Connection) -> Result<(), StoreError> {
+    crate::migration::open_and_migrate(conn, crate::migration::Kind::Vault)?;
     let _: String = conn.query_row("PRAGMA journal_mode = WAL", [], |r| r.get(0))?;
     // WAL keeps the vault consistent across crashes; NORMAL may lose only the
     // most recent commits on power loss (spike 005, decision 5).
     conn.execute_batch("PRAGMA synchronous = NORMAL;")?;
-    migrations::migrations::runner()
-        .set_migration_table_name(MIGRATION_TABLE)
-        .run(conn)
-        .map_err(|e| StoreError::Migration {
-            message: e.to_string(),
-        })?;
     Ok(())
 }
 
