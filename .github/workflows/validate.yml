@@ -149,12 +149,12 @@ jobs:
         run: | # ACTIVE_PACKAGES is split into -p flags on purpose
           # shellcheck disable=SC2086
           cargo test $ACTIVE_PACKAGES
-      # The licence check (deny.toml): the dependencies the app ships. Same tool and version as toku.
+      # The licence and source check (deny.toml): the dependencies the app ships. Same tool and version as toku.
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-deny@0.22.2
-      - name: Licences of shipped dependencies
-        run: cargo deny --manifest-path crates/fond-ffi/Cargo.toml --locked check licenses
+      - name: Licences and sources of shipped dependencies
+        run: cargo deny --manifest-path crates/fond-ffi/Cargo.toml --locked check licenses sources
 
   # The CLI developer tool and the dormant crates it pulls in (fond-web,
   # fond-voice): still built, linted, and tested so they don't rot, but

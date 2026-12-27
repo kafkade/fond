@@ -560,7 +560,7 @@ No existing app is simultaneously files-first-owned, a genuine cooking aid, fami
 | **GroceryList** | id, source (recipe/plan/adhoc), created | |
 | **GroceryItem** | grocery_list_id, canonical_id, quantity, unit, aisle, checked | |
 | **NutritionFact** | canonical_id, per_100g {kcal, protein, fat, carb, …} | From USDA subset |
-| **Migration** | version, applied_at | Schema versioning (refinery) |
+| **Migration** | step (`PRAGMA user_version`), set mark (`PRAGMA application_id`) | Schema versioning (kafkade-core's runner) |
 
 ### 8.2 Family-shared vs. per-user
 
@@ -735,7 +735,7 @@ Mirrors `toku`'s proven choices where sensible; deviations are justified.
 | Storage (files) | `.cook` plain text | Ownership, round-trip (princ. #1, #4) | `[Validated]` |
 | Storage (index) | SQLite via `rusqlite` | Embedded, zero-admin, ubiquitous | `[Validated]` |
 | Search | SQLite **FTS5** | Built-in, fast at scale | `[Validated]` |
-| Migrations | `refinery` | Versioned schema, matches toku | `[Validated]` |
+| Migrations | kafkade-core's runner (`kafkade-store`) | Shared by kafkade's apps; replaced `refinery` in 2026-12 (spec 005) | `[Validated]` |
 | HTTP (scrape) | `reqwest` | Mature, async, cookie/session support | `[Validated]` |
 | HTML/JSON-LD extract | `scraper` + `serde_json` | schema.org extraction | `[Validated]` |
 | Serialization | `serde` | Universal | `[Validated]` |
@@ -1100,7 +1100,7 @@ A consolidated record of every load-bearing decision. One row, one decision, one
 | D1 | Language/runtime | Rust 2021 | Portable single-binary, safe, reusable core | `[Validated]` |
 | D2 | Recipe storage | Hybrid: `.cook` files (truth) + SQLite index | Ownership + speed; Calibre model (ADR-002) | `[Validated]` |
 | D3 | Database | SQLite + FTS5 via rusqlite | Embedded, zero-admin, fast search | `[Validated]` |
-| D4 | Migrations | refinery | Versioned schema; matches toku | `[Validated]` |
+| D4 | Migrations | refinery | Versioned schema; matches toku. *2026-12-26: superseded; fond migrates with kafkade-core's shared runner (spec 005).* | `[Validated]` |
 | D5 | Cooklang parser | `cooklang-rs` (spike-gated) | Avoid reinventing the spec (ADR-003) | `[Validation Required]` |
 | D6 | CLI framework | clap v4 derive + `--json` | Standard, scriptable (ADR-004) | `[Validated]` |
 | D7 | Multi-user model | Shared DB + `user_id` scoping | Family from day one, no retrofit (ADR-005) | `[Validation Required]` |

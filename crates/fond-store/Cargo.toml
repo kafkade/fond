@@ -32,7 +32,7 @@ rusqlite = { workspace = true, features = ["blob", "hooks", "functions"] }
 serde.workspace = true
 serde_json.workspace = true
 directories.workspace = true
-refinery.workspace = true
+kafkade-store.workspace = true
 cooklang.workspace = true
 chacha20poly1305.workspace = true
 argon2.workspace = true

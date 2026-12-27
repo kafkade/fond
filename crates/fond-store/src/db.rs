@@ -1,14 +1,73 @@
 use std::path::Path;
 
-use refinery::embed_migrations;
+use kafkade_store::{Migration, MigrationSet};
 use rusqlite::config::DbConfig;
 use rusqlite::{Connection, OpenFlags};
 
-embed_migrations!("migrations");
+use crate::migration::Kind;
+
+/// The CLI home's migration steps, in order. Released steps never change: the fingerprint test
+/// in `tests/migration_sets.rs` fails if one does. A new step is a new file and a new entry.
+pub(crate) static CLI_STEPS: &[Migration] = &[
+    Migration {
+        step: 1,
+        name: "initial_schema",
+        sql: include_str!("../migrations/V001__initial_schema.sql"),
+    },
+    Migration {
+        step: 2,
+        name: "add_total_time_minutes",
+        sql: include_str!("../migrations/V002__add_total_time_minutes.sql"),
+    },
+    Migration {
+        step: 3,
+        name: "pantry_items",
+        sql: include_str!("../migrations/V003__pantry_items.sql"),
+    },
+    Migration {
+        step: 4,
+        name: "cook_logs",
+        sql: include_str!("../migrations/V004__cook_logs.sql"),
+    },
+    Migration {
+        step: 5,
+        name: "notes_ratings",
+        sql: include_str!("../migrations/V005__notes_ratings.sql"),
+    },
+    Migration {
+        step: 6,
+        name: "user_profiles",
+        sql: include_str!("../migrations/V006__user_profiles.sql"),
+    },
+    Migration {
+        step: 7,
+        name: "meal_plans",
+        sql: include_str!("../migrations/V007__meal_plans.sql"),
+    },
+    Migration {
+        step: 8,
+        name: "nutrition_facts",
+        sql: include_str!("../migrations/V008__nutrition_facts.sql"),
+    },
+    Migration {
+        step: 9,
+        name: "import_review_queue",
+        sql: include_str!("../migrations/V009__import_review_queue.sql"),
+    },
+    Migration {
+        step: 10,
+        name: "overlay_slug_uuid_identity",
+        sql: include_str!("../migrations/V010__overlay_slug_uuid_identity.sql"),
+    },
+];
+
+/// The CLI home's migration set (`fond-cli`), run by kafkade-core's runner. The name marks every
+/// file the set has touched and never changes.
+pub static CLI_MIGRATIONS: MigrationSet = MigrationSet::new("fond-cli", CLI_STEPS);
 
 /// A fond SQLite database connection.
 ///
-/// Wraps a `rusqlite::Connection` with migrations, WAL mode,
+/// Wraps a `rusqlite::Connection` with migrations ([`CLI_MIGRATIONS`]), WAL mode,
 /// and foreign key enforcement. The database is a derived index —
 /// `.cook` files are the source of truth.
 pub struct FondDb {
@@ -42,8 +101,6 @@ impl FondDb {
     /// schema never migrates a vault.
     pub fn open_keyed(path: &Path, key: &crate::DbKey) -> Result<Self, crate::StoreError> {
         let mut conn = open_keyed_connection(path, key)?;
-        crate::vault::claim_format(&conn, crate::vault::Format::Cli)?;
-        conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, false)?;
         Self::init(&mut conn)?;
         Ok(Self { conn })
     }
@@ -57,25 +114,15 @@ impl FondDb {
         Ok(Self { conn })
     }
 
+    /// Accept the file as a CLI home and migrate it (spec 005,
+    /// `contracts/open-and-migrate.md`): a vault, another app's file or a
+    /// newer home is refused before anything is written; a home made by a
+    /// build that migrated with `refinery` is carried over once.
     fn init(conn: &mut Connection) -> Result<(), crate::StoreError> {
-        crate::vault::claim_format(conn, crate::vault::Format::Cli)?;
-        conn.execute_batch("PRAGMA foreign_keys = ON;")
-            .map_err(|e| crate::StoreError::Database {
-                message: format!("failed to enable foreign keys: {e}"),
-            })?;
-
-        let _: String = conn
-            .query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0))
-            .map_err(|e| crate::StoreError::Database {
-                message: format!("failed to set WAL mode: {e}"),
-            })?;
-
-        migrations::runner()
-            .run(conn)
-            .map_err(|e| crate::StoreError::Migration {
-                message: format!("{e}"),
-            })?;
-
+        crate::migration::open_and_migrate(conn, Kind::Cli)?;
+        crate::migration::set_wal(conn).map_err(|e| crate::StoreError::Database {
+            message: format!("failed to set WAL mode: {e}"),
+        })?;
         Ok(())
     }
 

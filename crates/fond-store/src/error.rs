@@ -63,6 +63,32 @@ pub enum StoreError {
     ClockBehind,
 }
 
+impl StoreError {
+    /// Map a refusal or failure of kafkade-core's migration runner for a file opened as `kind`
+    /// (spec 005, contracts/open-and-migrate.md "Errors"). Messages name the set, step and step
+    /// name only.
+    pub(crate) fn from_runner(kind: crate::migration::Kind, e: kafkade_store::StoreError) -> Self {
+        use kafkade_store::StoreError as Runner;
+        match e {
+            Runner::AnotherSet | Runner::UnmarkedNumbered { .. } | Runner::UnmarkedNotEmpty => {
+                Self::NotAVault
+            }
+            Runner::Ahead { found, .. } if kind == crate::migration::Kind::Vault => {
+                Self::UnsupportedVaultFormat {
+                    found: format!("step {found}"),
+                }
+            }
+            Runner::ReadOnly => Self::Database {
+                message: e.to_string(),
+            },
+            Runner::Database(cause) => Self::from(cause),
+            other => Self::Migration {
+                message: other.to_string(),
+            },
+        }
+    }
+}
+
 impl From<std::io::Error> for StoreError {
     fn from(source: std::io::Error) -> Self {
         Self::Io { source }
