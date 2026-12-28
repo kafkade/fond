@@ -67,7 +67,7 @@ base64 = "0.23"
 # A released tag only: deny.toml's [sources] allows no other git source.
 kafkade-store = { git = "https://github.com/kafkade/kafkade-core", tag = "v0.1.0", version = "0.1.0" }
 unicode-normalization = "0.1"
-rpassword = "7"
+rpassword = "8"
 tempfile = "3"
 clap_complete = "4"
 comfy-table = "8"
