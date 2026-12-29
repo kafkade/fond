@@ -137,6 +137,7 @@ A `changes` job decides which jobs each run needs, with `.github/scripts/plan-ci
 - Vault format (tables, op drafts, outbox, projection guard): `docs/vault-format-v1.md`
 - Sync protocol (byte-exact; changes must update `test-vectors/sync-v1/` and pass `cargo test -p fond-store --test sync_v1_vectors`): `docs/adr/025-sync-protocol-v1.md`, partly superseded by ADR-027
 - Shared kafkade vault format (keys, sealed records, recovery, backup file), adopted by `docs/adr/027-shared-kafkade-vault-format.md`: <https://github.com/kafkade/kafkade-core/blob/main/docs/vault-format.md>
+- Order of work: issue [#202](https://github.com/kafkade/fond/issues/202) ("Roadmap: fond iPhone + Mac alpha"), whose numbered list and sub-issues run in the same order; session handoffs go first. `docs/release-alpha.md` still wins on scope.
 - Full product roadmap and domain research: `ROADMAP.md`
 - Architecture Decision Records: `docs/adr/`
 - CLI command reference: see ADR-004 (`docs/adr/004-cli-design.md`)
