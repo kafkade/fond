@@ -47,7 +47,7 @@ alternatives are in [research.md](research.md).
 | II. Product truth and scope | Pass | Pass | Traces to R-12 (M1.5) minus the meal plan (#191), R-14, R-15, R-16/R-17 (M2); reads R-11 |
 | III. Approval gates | Pass | Pass | Spec and plan accepted 2026-12-23; implementation needs its own authorization |
 | IV. Evidence over claims | Pass | Pass | Every FR and SC has a command or procedure below; device steps marked manual |
-| V. Git and tracker boundaries | Pass | Pass | Works on the maintainer's `grocery-list` branch; no branch, commit, PR, or issue change by agents |
+| V. Git and tracker boundaries | Pass | Pass | Works on the maintainer's `grocery-list` branch; agents never commit, push the default branch, or change PRs or issues unasked (`AGENTS.md`, Git Policy) |
 | VI. Specs are not releases | Pass | Pass | Changelog entry under `Unreleased` at implementation; no version bump |
 | Local-first, data ownership, no telemetry | Pass | Pass | No network; data in the vault; export unchanged |
 | Security and privacy by default | Pass | Pass | No new keys; nothing outside SQLCipher; errors name rules, not content; plaintext scan extended |
@@ -74,7 +74,10 @@ specs/003-grocery-lists/
 ├── contracts/
 │   ├── vault-and-ffi.md
 │   └── grocery-ops-fixtures.md
-├── checklists/requirements.md
+├── checklists/
+│   ├── requirements.md
+│   └── owner-walkthrough.md   # T051
+├── mockups/                   # T022, T034, T042
 └── tasks.md             # /speckit-tasks (not created here)
 ```
 

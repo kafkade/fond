@@ -10,6 +10,7 @@
 
 use std::fs;
 use std::path::Path;
+use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 
 use cooklang::{CooklangParser, Extensions};
@@ -1041,8 +1042,13 @@ fn reindex_nonexistent_directory() {
 // Tests: Performance
 // ═══════════════════════════════════════════════════════════════════
 
+/// The timing tests take turns, so the search is never timed during the other
+/// test's 1,000-recipe reindex (see `store_test.rs`).
+static TIMING: Mutex<()> = Mutex::new(());
+
 #[test]
 fn performance_1k_reindex() {
+    let _turn = TIMING.lock().unwrap_or_else(PoisonError::into_inner);
     let tmp = TempDir::new().unwrap();
     let recipes_dir = tmp.path().join("recipes");
     write_synthetic_recipes(&recipes_dir, 1000);
@@ -1069,6 +1075,7 @@ fn performance_1k_reindex() {
 
 #[test]
 fn performance_fts5_search_across_1k() {
+    let _turn = TIMING.lock().unwrap_or_else(PoisonError::into_inner);
     let tmp = TempDir::new().unwrap();
     let recipes_dir = tmp.path().join("recipes");
     write_synthetic_recipes(&recipes_dir, 1000);

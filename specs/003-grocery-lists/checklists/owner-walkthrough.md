@@ -15,6 +15,7 @@ Build: \_\_\_\_\_\_\_\_ (commit or TestFlight build number) · Date: \_\_\_\_\_\
 | 2 | Check Milk: it moves to In Cart. Relaunch, relock, unlock: still checked. Uncheck it. | FR-003, FR-004, SC-001 | | |
 | 3 | Delete Lemons, then Undo: back with its quantity. | FR-005 | | |
 | 4 | On a recipe the pantry partly covers, choose Add to Groceries: only missing ingredients are selected. Cancel: nothing added. Add again and confirm: only the selected ones, at the servings shown. Time it for a 12-ingredient recipe. | FR-007, FR-008, SC-002 | | |
+| 4a | Open a recipe with no ingredients: there is no Add to Groceries, and the Ingredients heading says "This recipe lists none." | FR-007 (edge case) | | |
 | 5 | Add a second recipe that shares an ingredient: one line, both recipes named, quantities added or side by side. Remove the first recipe (More ▸ Remove Recipe): only its items go. | FR-006, FR-009 | | |
 | 6 | Check two items that are out in the pantry, then Clear: "Back in stock?" lists them, none selected. Dismiss it: cleared, pantry unchanged. Repeat and select one: only that pantry item is in stock. | FR-010 | | |
 | 7 | Delete a recipe whose items are on the list: they hide and the footer counts them. Restore it: they're back. | FR-009 | | |
@@ -30,6 +31,7 @@ Build: \_\_\_\_\_\_\_\_ (commit or TestFlight build number) · Date: \_\_\_\_\_\
 | VoiceOver reads each row as name, quantity, recipes, then "To buy" or "In cart"; Put in Cart and Move Back to List are announced and work. | FR-015 | | |
 | VoiceOver reads the review and restock rows with whether they're selected, and the buttons with their count. | FR-015 | | |
 | At the largest accessibility text size, the list, Store Mode, review, and restock sheet stay readable and every button is reachable. | FR-015 | | |
+| A 200-character name and "味噌" / "Ψωμί" wrap in full in the list, the editor, and the review, and share a line with the same name typed again. | Edge cases | | |
 
 ## Dogfood (no single sitting)
 

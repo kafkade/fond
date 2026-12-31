@@ -18,6 +18,9 @@ through the store. In the store they tap items to check them off; checked items 
 visible until cleared. They can uncheck an item, edit it, move it to another aisle, delete it, and clear all
 checked items when done, with Undo.
 
+*In the app (plan Revisions, T022 and T042): checked items appear under **In Cart**, and Clear Checked is the
+**Clear** button.*
+
 **Why this priority**: a list you can add to and check off is the core of R-12 and is useful on its own, before
 any recipe or pantry link. It is also what the owner uses most, in the store, often with one hand.
 
@@ -106,8 +109,8 @@ unchanged; confirm one → only that pantry item is back in stock.
   never combined arithmetically with anything else.
 - The same ingredient written two ways ("1 onion" and "½ onion"; "200 g butter" and "1 stick butter") is shown
   per D2: combined only when it can be done honestly, otherwise listed side by side on the one line.
-- Adding a recipe twice adds its ingredients again (for example, cooking it twice this week); the review says
-  how many of them are already on the list.
+- Adding a recipe twice adds its ingredients again (for example, cooking it twice this week); the review marks
+  each ingredient already on the list ("Already on your list") and keeps it selected (plan Revisions, T034).
 - A recipe with no ingredients can't be added (the action is unavailable, with a reason).
 - When a recipe whose items are on the list is deleted, ADR-025 hides those items until the recipe is restored
   (dependents of a recipe are hidden, not deleted). The list says how many items are hidden this way so nothing
@@ -166,10 +169,11 @@ unchanged; confirm one → only that pantry item is back in stock.
 - **FR-016**: Grocery lists MUST be available on iPhone and Mac in the one multiplatform app (N-06).
 - **FR-017**: Op-model fixtures MUST define the sync ops and expected merged result for list create, item
   create, edit, check, uncheck, aisle move, delete, restore (Undo), clear checked, add from a recipe, and remove
-  a recipe, and for concurrent check versus uncheck, edit versus delete, check versus clear, and the same name
-  added on two devices. Each concurrent case lists its expected state and recorded losing values (ADR-025 §6.6)
-  and is checked in every permutation of delivery order and with a duplicate delivery. This is the M1.5 sync
-  gate; executable remote apply and live two-device proof are M2.
+  a recipe, and for concurrent check versus uncheck, edit versus delete, uncheck versus clear (plan Revisions:
+  a clear only removes checked items), and the same name added on two devices. Each concurrent case lists its
+  expected state and recorded losing values (ADR-025 §6.6) and is checked in every permutation of delivery
+  order and with a duplicate delivery. This is the M1.5 sync gate; executable remote apply and live two-device
+  proof are M2.
 - **FR-018**: Grocery calls across the app/core boundary MUST follow N-08: no panic escapes, network work never
   holds the vault, and lock, restore, and migration cancel or finish pending grocery work without a partial
   change.

@@ -265,6 +265,31 @@ fn a_recipes_items_are_added_and_removed_together() {
     assert_eq!(txns(&v), before + 3);
 }
 
+// US2 scenario 6: the list keeps what was added, not the recipe's current text.
+#[test]
+fn editing_a_recipe_leaves_its_items_on_the_list_as_added() {
+    let v = vault();
+    let adobo = recipe(&v, "Adobo");
+    let ids = v
+        .grocery_add_from_recipe(adobo, &[new("soy sauce", "1/2", "cup")])
+        .unwrap();
+    let base = v.recipe(adobo).unwrap().unwrap().displayed_rev;
+    let edited = ADOBO.replace("@soy sauce{1/2%cup}", "@tamari{2%tbsp}");
+    v.save_recipe_text(adobo, base, &edited).unwrap();
+    assert_ne!(v.recipe(adobo).unwrap().unwrap().displayed_rev, base);
+
+    let item = row(&v, ids[0]);
+    assert_eq!(
+        (
+            item.name.as_str(),
+            item.qty.as_deref(),
+            item.unit.as_deref()
+        ),
+        ("soy sauce", Some("1/2"), Some("cup"))
+    );
+    assert_eq!(item.recipe, Some(adobo));
+}
+
 #[test]
 fn a_deleted_recipe_refuses_adds_and_hides_its_items_until_restored() {
     let v = vault();

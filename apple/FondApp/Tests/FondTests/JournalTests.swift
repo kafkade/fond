@@ -60,7 +60,11 @@ final class JournalTests: XCTestCase {
         XCTAssertEqual(journal.notes.map(\.body), ["Rinse twice"])
         XCTAssertEqual(journal.rating, 4)
         XCTAssertEqual(journal.cooks.first?.notes, "Fluffy")
-        await wait("the list") { self.library.recipes.first?.rating == 4 }
+        // The rating's own reload can land before the cook's: wait for the
+        // list that has both.
+        await wait("the list") {
+            self.library.recipes.first?.rating == 4 && self.library.recipes.first?.lastCooked != nil
+        }
         XCTAssertEqual(library.recipes.first?.lastCooked, 1_800_001_200)
     }
 
