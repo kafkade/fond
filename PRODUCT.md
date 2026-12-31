@@ -42,14 +42,13 @@ See `docs/release-alpha.md` (source of truth, journeys J1–J11, R-xx/N-xx).
 ## Brand Commitments
 
 - Name is always lowercase: **fond**.
-- Mark: a round pan seen from above with the ember dot inset at its centre (the fond), straight handle to the right, on deep olive `#536907`; see `brand/brand-guidelines.md`.
+- Mark: a round pan seen from above, cut from paper, with the ember dot in it (the fond) and a straight handle to the right, on deep olive `#536907`; see `brand/brand-guidelines.md`.
 - The name: French *fond de cuisine*, the browned bits in a pan that form the
   foundation of a sauce; English *fondness*, warmth and affection.
-- fond is a kafkade app and shares the kafkade app system with brega and toku
-  (`kafkade/brega` and `kafkade/toku` `brand/brand-guidelines.md`): Flexoki palette,
-  flat bold mark of one or two shapes on the superellipse tile, the ember dot
-  (`#AF3029` light / `#D14D41` dark) as the family signature, a 96-unit stroke on
-  the 1024 grid, Space Grotesk SemiBold lowercase wordmark, IBM Plex for text.
+- fond is a kafkade app and shares the kafkade app system with the other apps:
+  Flexoki palette, a mark cut from paper on the rounded tile, the ember dot
+  (`#AF3029` light / `#D14D41` dark) as the family signature, and a lowercase
+  wordmark.
 - Each app owns one colour: brega signal yellow `#D0A215`, toku deep teal
   `#1C6C66`, fond deep olive `#536907`.
 - Rejected across kafkade marks: cartoonish or puffy rendering, literal category
