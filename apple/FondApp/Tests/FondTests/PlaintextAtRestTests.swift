@@ -150,7 +150,7 @@ final class PlaintextAtRestTests: XCTestCase {
         // Meal plan (#191): plan the marked recipe from its screen, move it,
         // and shop for the week, which puts its marked ingredient on the list.
         let plan = library.plan
-        let today = PlanDay.today()
+        let today = CalendarDay.today()
         try await plan.addWithUndo(id, title: "\(marker) Adobo", on: today, meal: .dinner)
         try await eventually("planned") { plan.days.contains { $0.entryCount == 1 } }
         let planned = try XCTUnwrap(plan.days.flatMap { $0.meals.flatMap(\.entries) }.first)

@@ -154,7 +154,7 @@ struct PlanRecipePicker: View {
     @State private var problem: String?
 
     private var title: String {
-        compact ? "\(request.meal.title), \(PlanDay.weekday(request.date))" : "Add to \(PlanDay.weekday(request.date))"
+        compact ? "\(request.meal.title), \(CalendarDay.weekday(request.date))" : "Add to \(CalendarDay.weekday(request.date))"
     }
 
     var body: some View {
@@ -180,7 +180,7 @@ struct PlanRecipePicker: View {
                     }
                     .padding(.horizontal)
                     .navigationTitle(title)
-                    .navigationSubtitle(PlanDay.short(request.date))
+                    .navigationSubtitle(CalendarDay.short(request.date))
                     #if os(iOS)
                     .navigationBarTitleDisplayMode(.inline)
                     #endif
@@ -268,7 +268,7 @@ struct PlanRecipePicker: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityHint("Adds it to \(request.meal.title.lowercased()), \(PlanDay.spoken(request.date))")
+                .accessibilityHint("Adds it to \(request.meal.title.lowercased()), \(CalendarDay.spoken(request.date))")
             }
             .listStyle(.plain)
         }
@@ -397,7 +397,7 @@ struct PlanDayScreen: View {
 
     private func dayView(_ day: PlanDayDto) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(day.date == plan.today ? "Today, \(PlanDay.weekday(day.date))" : PlanDay.weekday(day.date))
+            Text(day.date == plan.today ? "Today, \(CalendarDay.weekday(day.date))" : CalendarDay.weekday(day.date))
                 .font(.title2.weight(.bold))
                 .padding(.top, 16)
                 .padding(.bottom, 4)
@@ -505,10 +505,10 @@ private struct WeekStrip: View {
                 let today = day.date == plan.today
                 Button { plan.show(day.date) } label: {
                     VStack(spacing: 6) {
-                        Text(PlanDay.narrowWeekday(day.date))
+                        Text(CalendarDay.narrowWeekday(day.date))
                             .font(.caption.weight(.medium))
                             .foregroundStyle(.secondary)
-                        Text(PlanDay.dayNumber(day.date))
+                        Text(CalendarDay.dayNumber(day.date))
                             .font(.title3.weight(today || chosen ? .bold : .regular))
                             .monospacedDigit()
                             .foregroundStyle(chosen ? Color.white : today ? FondTheme.olive : .primary)
@@ -533,7 +533,7 @@ private struct WeekStrip: View {
 
     private func label(_ day: PlanDayDto, today: Bool) -> String {
         let meals = day.entryCount == 0 ? "nothing planned" : day.entryCount == 1 ? "1 meal" : "\(day.entryCount) meals"
-        return [PlanDay.spoken(day.date), today ? "today" : nil, meals].compactMap { $0 }.joined(separator: ", ")
+        return [CalendarDay.spoken(day.date), today ? "today" : nil, meals].compactMap { $0 }.joined(separator: ", ")
     }
 }
 
@@ -701,10 +701,10 @@ struct PlanBoard: View {
     private func header(_ day: PlanDayDto, width: CGFloat) -> some View {
         let today = day.date == plan.today
         return HStack(spacing: 6) {
-            Text(today ? "Today" : PlanDay.shortWeekday(day.date))
+            Text(today ? "Today" : CalendarDay.shortWeekday(day.date))
                 .foregroundStyle(today ? FondTheme.olive : .secondary)
                 .fontWeight(today ? .semibold : .regular)
-            Text(PlanDay.dayNumber(day.date))
+            Text(CalendarDay.dayNumber(day.date))
                 .fontWeight(.semibold)
                 .monospacedDigit()
                 .foregroundStyle(today ? Color.white : .primary)
@@ -718,7 +718,7 @@ struct PlanBoard: View {
         .padding(.vertical, 10)
         .background(today ? FondTheme.olive.opacity(0.06) : .clear)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel([PlanDay.spoken(day.date), today ? "today" : nil].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityLabel([CalendarDay.spoken(day.date), today ? "today" : nil].compactMap { $0 }.joined(separator: ", "))
         .accessibilityAddTraits(.isHeader)
     }
 
@@ -749,7 +749,7 @@ struct PlanBoard: View {
                 }
                 .buttonStyle(.plain)
                 .help("Open \(entry.title)")
-                .accessibilityLabel("\(entry.title), \(key), \(PlanDay.spoken(day.date))")
+                .accessibilityLabel("\(entry.title), \(key), \(CalendarDay.spoken(day.date))")
                 .draggable(PlanDrag.entry(entry.id)) {
                     Label(entry.title, systemImage: "fork.knife").padding(8)
                 }
@@ -760,7 +760,7 @@ struct PlanBoard: View {
                     failed: { problem = $0 }))
             }
             if let request {
-                addButton(request, label: "Add to \(request.meal.title), \(PlanDay.spoken(day.date))")
+                addButton(request, label: "Add to \(request.meal.title), \(CalendarDay.spoken(day.date))")
                     .opacity(plus ? 1 : 0)
                     .accessibilityHidden(!plus)
             }
@@ -872,7 +872,7 @@ struct PlanReviewSheet: View {
         NavigationStack {
             content
                 .navigationTitle("Add to Groceries")
-                .navigationSubtitle(PlanDay.range(review.from, review.to))
+                .navigationSubtitle(CalendarDay.range(review.from, review.to))
                 #if os(iOS)
                 .navigationBarTitleDisplayMode(.inline)
                 #endif
@@ -940,7 +940,7 @@ struct PlanReviewSheet: View {
                         NavigationLink {
                             PlanReviewRecipes(review: review, showsHint: true)
                                 .navigationTitle("Recipes")
-                                .navigationSubtitle(PlanDay.range(review.from, review.to))
+                                .navigationSubtitle(CalendarDay.range(review.from, review.to))
                         } label: {
                             recipesSummary
                         }
@@ -1151,7 +1151,7 @@ struct PlanWeekGrid: View {
     private var subtitle: String {
         switch request.mode {
         case .move(_, let date, let meal):
-            let day = date == plan.today ? "today" : PlanDay.weekday(date)
+            let day = date == plan.today ? "today" : CalendarDay.weekday(date)
             return "From \(day) \(MealDto.allCases.first { $0.title.lowercased() == meal }?.title.lowercased() ?? meal)"
         case .add(_, let title): return title
         }
@@ -1198,7 +1198,7 @@ struct PlanWeekGrid: View {
 
     private var range: String {
         guard let first = week?.days.first?.date, let last = week?.days.last?.date else { return "" }
-        return PlanDay.range(first, last)
+        return CalendarDay.range(first, last)
     }
 
     private var grid: some View {
@@ -1213,11 +1213,11 @@ struct PlanWeekGrid: View {
             ForEach(week?.days ?? []) { day in
                 GridRow {
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(day.date == plan.today ? "Today" : PlanDay.shortWeekday(day.date))
+                        Text(day.date == plan.today ? "Today" : CalendarDay.shortWeekday(day.date))
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(day.date == plan.today ? FondTheme.olive
                                              : day.date < plan.today ? .secondary : .primary)
-                        Text(PlanDay.short(day.date)).font(.caption2).foregroundStyle(.secondary)
+                        Text(CalendarDay.short(day.date)).font(.caption2).foregroundStyle(.secondary)
                     }
                     .frame(width: labelWidth, alignment: .leading)
                     .accessibilityHidden(true)
@@ -1265,7 +1265,7 @@ struct PlanWeekGrid: View {
 
     private func label(_ date: String, _ meal: MealDto, entries: Int, origin: Bool) -> String {
         let planned = entries == 0 ? "nothing planned" : entries == 1 ? "1 meal planned" : "\(entries) meals planned"
-        return [PlanDay.spoken(date), date == plan.today ? "today" : nil, meal.title.lowercased(),
+        return [CalendarDay.spoken(date), date == plan.today ? "today" : nil, meal.title.lowercased(),
                 origin ? "where it is now" : planned].compactMap { $0 }.joined(separator: ", ")
     }
 

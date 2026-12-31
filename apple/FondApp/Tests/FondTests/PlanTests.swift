@@ -3,7 +3,7 @@ import XCTest
 @testable import Fond
 
 /// The meal plan through the library on a real keyed vault (#191), and
-/// `PlanDay`'s date conversions (SC-006).
+/// `CalendarDay`'s date conversions (SC-006).
 @MainActor
 final class PlanTests: XCTestCase {
     private var directory: URL!
@@ -290,26 +290,26 @@ final class PlanTests: XCTestCase {
         await wait("taken off again") { self.planned == ["2027-01-08 dinner: Garlic rice"] }
     }
 
-    // MARK: - PlanDay (SC-006)
+    // MARK: - CalendarDay (SC-006)
 
     func testTodayIsTheDayInTheDevicesTimeZone() {
         // 23:30 UTC on 4 January is already 5 January in Tokyo, still 4 in LA.
         let late = Date(timeIntervalSince1970: 1_799_105_400)
-        XCTAssertEqual(PlanDay.today(now: late, in: utc), "2027-01-04")
-        XCTAssertEqual(PlanDay.today(now: late, in: TimeZone(identifier: "Asia/Tokyo")!), "2027-01-05")
-        XCTAssertEqual(PlanDay.today(now: late, in: TimeZone(identifier: "America/Los_Angeles")!), "2027-01-04")
+        XCTAssertEqual(CalendarDay.today(now: late, in: utc), "2027-01-04")
+        XCTAssertEqual(CalendarDay.today(now: late, in: TimeZone(identifier: "Asia/Tokyo")!), "2027-01-05")
+        XCTAssertEqual(CalendarDay.today(now: late, in: TimeZone(identifier: "America/Los_Angeles")!), "2027-01-04")
     }
 
     func testAStoredDayIsTheSameDayOnDaylightSavingDaysAndYearEnds() {
         let newYork = TimeZone(identifier: "America/New_York")!
         for day in ["2027-03-14", "2027-11-07", "2026-12-31", "2027-01-01", "2028-02-29"] {
-            let date = PlanDay.date(day, in: newYork)
+            let date = CalendarDay.date(day, in: newYork)
             XCTAssertNotNil(date, day)
-            XCTAssertEqual(date.map { PlanDay.text(for: $0, in: newYork) }, day)
+            XCTAssertEqual(date.map { CalendarDay.text(for: $0, in: newYork) }, day)
         }
-        XCTAssertNil(PlanDay.date("2027-02-29"))
-        XCTAssertNil(PlanDay.date("2027-1-5"))
-        XCTAssertNil(PlanDay.date("05/01/2027"))
+        XCTAssertNil(CalendarDay.date("2027-02-29"))
+        XCTAssertNil(CalendarDay.date("2027-1-5"))
+        XCTAssertNil(CalendarDay.date("05/01/2027"))
     }
 
     func testOtherCalendarsStillStoreGregorianDates() throws {
@@ -321,7 +321,7 @@ final class PlanTests: XCTestCase {
             let local = calendar.dateComponents([.era, .year, .month, .day], from: tuesday)
             XCTAssertNotEqual(local.year, 2027, "\(id) shows another year")
             let date = try XCTUnwrap(calendar.date(from: local))
-            XCTAssertEqual(PlanDay.text(for: date, in: utc), "2027-01-05", "\(id)")
+            XCTAssertEqual(CalendarDay.text(for: date, in: utc), "2027-01-05", "\(id)")
         }
     }
 }

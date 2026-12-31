@@ -113,17 +113,13 @@ extension PantryItemDto {
         return date.formatted(thisYear ? .dateTime.month(.abbreviated).day() : .dateTime.month(.abbreviated).year())
     }
 
-    /// `expiry` (`YYYY-MM-DD`) at noon local time, so no time zone moves the day.
-    var useByDate: Date? {
-        guard let expiry else { return nil }
-        let parts = expiry.split(separator: "-").compactMap { Int($0) }
-        guard parts.count == 3 else { return nil }
-        return Calendar.current.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2], hour: 12))
-    }
+    /// `expiry` (Gregorian `YYYY-MM-DD`) at noon local time, so no time zone
+    /// moves the day.
+    var useByDate: Date? { expiry.flatMap { CalendarDay.date($0) } }
 }
 
-/// `YYYY-MM-DD` for a calendar day.
-func pantryDateText(_ date: Date) -> String {
-    let c = Calendar.current.dateComponents([.year, .month, .day], from: date)
-    return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
+/// The stored `YYYY-MM-DD` for the calendar day `date` falls on, in the
+/// Gregorian calendar whatever calendar the device shows (#264).
+func pantryDateText(_ date: Date, in zone: TimeZone = .autoupdatingCurrent) -> String {
+    CalendarDay.text(for: date, in: zone)
 }

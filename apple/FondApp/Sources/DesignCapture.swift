@@ -251,7 +251,7 @@ enum DesignFixture {
             }
             return id
         }
-        let today = PlanDay.today()
+        let today = CalendarDay.today()
         let days = try vault.planWeek(day: today, firstWeekday: library.plan.firstWeekday).days.map(\.date)
         let meals: [(Int, MealDto, String)] = [
             (0, .dinner, "thai-green-curry"), (1, .breakfast, "cilbir"), (1, .dinner, "garlic-rice"),

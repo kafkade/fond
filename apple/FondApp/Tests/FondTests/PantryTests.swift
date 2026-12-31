@@ -69,6 +69,32 @@ final class PantryTests: XCTestCase {
         XCTAssertNil(pantry.items.first?.qty, "re-adding clears details")
     }
 
+    /// #264: a use-by date picked on a device set to the Buddhist or Japanese
+    /// calendar is stored as the Gregorian day, and reads back as that day.
+    func testUseByDatesAreStoredInTheGregorianCalendarWhateverTheDeviceShows() async throws {
+        let id = try await XCTUnwrapAsync(await pantry.add("Yeast")).id
+        let zone = TimeZone.autoupdatingCurrent
+        for (calendarID, year) in [(Calendar.Identifier.buddhist, 2570), (.japanese, 9)] {
+            var calendar = Calendar(identifier: calendarID)
+            calendar.timeZone = zone
+            // 2 March 2027, as that calendar numbers it (Buddhist 2570, Reiwa 9).
+            var parts = DateComponents(year: year, month: 3, day: 2, hour: 9)
+            if calendarID == .japanese { parts.era = 236 }
+            let picked = try XCTUnwrap(calendar.date(from: parts), "\(calendarID)")
+            XCTAssertEqual(pantryDateText(picked, in: zone), "2027-03-02", "\(calendarID)")
+
+            try await pantry.edit(id, PantryEditDto(
+                name: nil, qty: .keep, unit: .keep, par: .keep, expiry: .set(text: pantryDateText(picked, in: zone))))
+            await wait("saved") { self.pantry.item(id)?.expiry == "2027-03-02" }
+            let read = try XCTUnwrap(pantry.item(id)?.useByDate)
+            XCTAssertEqual(calendar.dateComponents([.year, .month, .day], from: read).day, 2, "\(calendarID)")
+            XCTAssertEqual(calendar.component(.year, from: read), year, "shown in the device's own calendar")
+        }
+        XCTAssertNil(PantryItemDto(id: "", name: "", present: true, qty: nil, unit: nil, par: nil,
+                                   expiry: "2569-02-30", deleted: false, updated: 0).useByDate,
+                     "a date that isn't real has none")
+    }
+
     func testDetailsAndUseByDateSaveAndRestoreKeepsThem() async throws {
         let id = try await XCTUnwrapAsync(await pantry.add("Flour")).id
         let day = try XCTUnwrap(Calendar.current.date(from: DateComponents(year: 2027, month: 3, day: 2, hour: 12)))

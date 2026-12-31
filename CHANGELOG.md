@@ -82,6 +82,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Pantry use-by dates are stored as the right day on devices set to a non-Gregorian calendar (#264). On the Buddhist calendar, for example, a date in 2027 was saved with the year 2570, which showed correctly on that device but was wrong in backups, open exports, and on other devices.
 - The library's recipe count and its list always agree: a slower, older refresh, or one that read while recipes were still being added, could show a count (or the "add recipes" screen) that didn't match the recipes listed, for example right after adding the samples.
 - Cook mode no longer crashes on a long step whose 60th byte falls inside an accented or other non-ASCII character (#182).
 - On iPad, each window now hides behind the privacy cover on its own when it isn't active, so the app switcher never shows a recipe from a window in the background (#182).

@@ -1,71 +1,6 @@
 import Foundation
 import FondKit
 
-/// Planned dates (#191): a calendar day stored as Gregorian `YYYY-MM-DD`
-/// text, never a moment, so travel and daylight saving can't move a meal. The
-/// only place the app converts between a device date and stored text; the week
-/// itself comes from Rust. Conversions use an explicit Gregorian calendar,
-/// never `Calendar.current`, which on a device set to the Buddhist or Japanese
-/// calendar would write another year.
-enum PlanDay {
-    private static func gregorian(_ zone: TimeZone) -> Calendar {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = zone
-        return calendar
-    }
-
-    /// The stored text for the day `date` falls on in `zone`.
-    static func text(for date: Date, in zone: TimeZone = .autoupdatingCurrent) -> String {
-        let c = gregorian(zone).dateComponents([.year, .month, .day], from: date)
-        return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
-    }
-
-    /// Today's stored text.
-    static func today(now: Date = Date(), in zone: TimeZone = .autoupdatingCurrent) -> String {
-        text(for: now, in: zone)
-    }
-
-    /// Noon on a stored day in `zone`, for display; `nil` unless `text` is a
-    /// real `YYYY-MM-DD` date.
-    static func date(_ text: String, in zone: TimeZone = .autoupdatingCurrent) -> Date? {
-        let parts = text.split(separator: "-", omittingEmptySubsequences: false)
-        guard parts.count == 3, parts[0].count == 4, parts[1].count == 2, parts[2].count == 2,
-              let y = Int(parts[0]), let m = Int(parts[1]), let d = Int(parts[2]) else { return nil }
-        let calendar = gregorian(zone)
-        let components = DateComponents(year: y, month: m, day: d, hour: 12)
-        guard let date = calendar.date(from: components) else { return nil }
-        let back = calendar.dateComponents([.year, .month, .day], from: date)
-        return back.year == y && back.month == m && back.day == d ? date : nil
-    }
-
-    /// The region's first day of the week, 1 (Sunday) to 7 (Saturday).
-    static var firstWeekday: UInt8 { UInt8(clamping: Calendar.autoupdatingCurrent.firstWeekday) }
-
-    // MARK: - Display, in the owner's own calendar and language
-
-    static func weekday(_ text: String) -> String { format(text, .dateTime.weekday(.wide)) }
-    static func shortWeekday(_ text: String) -> String { format(text, .dateTime.weekday(.abbreviated)) }
-    static func narrowWeekday(_ text: String) -> String { format(text, .dateTime.weekday(.narrow)) }
-    static func dayNumber(_ text: String) -> String { format(text, .dateTime.day()) }
-    static func month(_ text: String) -> String { format(text, .dateTime.month(.wide).year()) }
-    /// "Jan 8".
-    static func short(_ text: String) -> String { format(text, .dateTime.month(.abbreviated).day()) }
-    /// "Tuesday, January 5", for VoiceOver.
-    static func spoken(_ text: String) -> String {
-        format(text, .dateTime.weekday(.wide).month(.wide).day())
-    }
-
-    /// "Jan 3 – 9" for a week.
-    static func range(_ first: String, _ last: String) -> String {
-        guard let from = date(first), let to = date(last) else { return "" }
-        return (from..<to).formatted(.interval.month(.abbreviated).day())
-    }
-
-    private static func format(_ text: String, _ style: Date.FormatStyle) -> String {
-        date(text).map { $0.formatted(style) } ?? text
-    }
-}
-
 extension MealDto: @retroactive CaseIterable, @retroactive Identifiable {
     public static var allCases: [MealDto] { [.breakfast, .lunch, .dinner, .snack] }
     public var id: Self { self }
@@ -122,11 +57,11 @@ final class PlanModel: ObservableObject {
     /// Tests set the clock and zone.
     var now: () -> Date = Date.init
     var zone: TimeZone = .autoupdatingCurrent
-    var firstWeekday: UInt8 = PlanDay.firstWeekday
+    var firstWeekday: UInt8 = CalendarDay.firstWeekday
 
     init(library: LibraryModel) {
         self.library = library
-        let today = PlanDay.today()
+        let today = CalendarDay.today()
         self.today = today
         self.day = today
     }
@@ -136,10 +71,10 @@ final class PlanModel: ObservableObject {
     var days: [PlanDayDto] { week?.days ?? [] }
     var shownDay: PlanDayDto? { days.first { $0.date == day } }
     var isThisWeek: Bool { days.contains { $0.date == today } }
-    var title: String { days.first.map { PlanDay.month($0.date) } ?? "" }
+    var title: String { days.first.map { CalendarDay.month($0.date) } ?? "" }
     var range: String {
         guard let first = days.first?.date, let last = days.last?.date else { return "" }
-        return PlanDay.range(first, last)
+        return CalendarDay.range(first, last)
     }
 
     /// Meals this week from today on: what Add to Groceries would review.
@@ -157,7 +92,7 @@ final class PlanModel: ObservableObject {
         recipes = []
         undo = nil
         loaded = false
-        today = PlanDay.today(now: now(), in: zone)
+        today = CalendarDay.today(now: now(), in: zone)
         day = today
     }
 
@@ -196,18 +131,18 @@ final class PlanModel: ObservableObject {
     /// In another week, keep the same weekday shown. `target` is that week's
     /// first day.
     private func shiftedDay(to target: String) -> String {
-        guard let index = days.firstIndex(where: { $0.date == day }), let first = PlanDay.date(target, in: zone)
+        guard let index = days.firstIndex(where: { $0.date == day }), let first = CalendarDay.date(target, in: zone)
         else { return target }
         var gregorian = Calendar(identifier: .gregorian)
         gregorian.timeZone = zone
         guard let moved = gregorian.date(byAdding: .day, value: index, to: first) else { return target }
-        return PlanDay.text(for: moved, in: zone)
+        return CalendarDay.text(for: moved, in: zone)
     }
 
     /// The date changed (midnight, or back from the background): today moves,
     /// and a plan left on the old today follows it.
     func refreshToday() {
-        let fresh = PlanDay.today(now: now(), in: zone)
+        let fresh = CalendarDay.today(now: now(), in: zone)
         guard fresh != today else { return }
         let followed = day == today
         today = fresh
@@ -225,7 +160,7 @@ final class PlanModel: ObservableObject {
     /// Plan a recipe from the week grid; Undo takes it off again.
     func addWithUndo(_ recipe: String, title: String, on date: String, meal: MealDto) async throws {
         guard let id = try await add(recipe, on: date, meal: meal) else { return }
-        let when = date == today ? "today" : PlanDay.weekday(date)
+        let when = date == today ? "today" : CalendarDay.weekday(date)
         undo = Undo(change: .added(id), message: "\(title) planned for \(when), \(meal.title.lowercased()).")
     }
 
@@ -238,7 +173,7 @@ final class PlanModel: ObservableObject {
     func move(_ entry: PlanEntryDto, to date: String, meal: MealDto) async throws {
         guard let was = try await change({ try $0.planMove(id: entry.id, date: date, meal: meal) }),
               let from = was else { return }
-        let when = date == today ? "today" : PlanDay.weekday(date)
+        let when = date == today ? "today" : CalendarDay.weekday(date)
         undo = Undo(change: .moved(id: entry.id, from: from), message: "\(entry.title) moved to \(when).")
     }
 
@@ -360,7 +295,7 @@ final class PlanReviewModel: ObservableObject {
         if recipe.onList, !recipe.included { return "Already on your list" }
         let dated = recipe.entries.compactMap { dates[$0] }.sorted()
         let when = dated.map { day in
-            day == today ? "Today" : dated.count == 1 ? PlanDay.weekday(day) : PlanDay.shortWeekday(day)
+            day == today ? "Today" : dated.count == 1 ? CalendarDay.weekday(day) : CalendarDay.shortWeekday(day)
         }.joined(separator: ", ")
         let times = recipe.entries.count
         let planned = times == 2 ? "Planned twice" : times > 2 ? "Planned \(times) times" : nil
