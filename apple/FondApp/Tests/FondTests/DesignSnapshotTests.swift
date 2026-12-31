@@ -244,6 +244,37 @@ final class DesignSnapshotTests: XCTestCase {
         try await DesignFixture.waitUntil { library.groceries.undo != nil && library.groceries.list.inCart.isEmpty }
         try await shoot("\(device)-groceries-undo-light", groceryList(), .light, .large)
 
+        // Meal planning (#191): the week (one day at a time on iPhone, the
+        // board on iPad), and the recipe picker.
+        let today = try await DesignFixture.populatePlan(vault, library: library)
+        func planScreen() -> AnyView {
+            device == "ipad"
+                ? AnyView(screen(LibraryView(showingPlan: true)))
+                : AnyView(screen(PlanDayScreen(plan: library.plan)))
+        }
+        for (name, scheme, type) in [
+            ("light", UIUserInterfaceStyle.light, DynamicTypeSize.large), ("dark", .dark, .large), ("ax", .light, .accessibility2),
+        ] {
+            try await shoot("\(device)-plan-\(name)", planScreen(), scheme, type)
+        }
+        try await shoot("\(device)-plan-picker-light", AnyView(screen(
+            PlanRecipePicker(plan: library.plan, request: PlanAddRequest(date: today, meal: .lunch)))), .light, .large)
+        if let dinner = library.plan.days.first(where: { $0.date == today })?.meals.first(where: { $0.meal == .dinner }),
+           let rice = dinner.entries.last {
+            try await shoot("\(device)-plan-move-light", AnyView(screen(PlanWeekGrid(plan: library.plan, request: PlanGridRequest(
+                mode: .move(rice, from: today, meal: "dinner"))))), .light, .large)
+        }
+        try await shoot("\(device)-plan-add-light", AnyView(screen(PlanWeekGrid(plan: library.plan, request: PlanGridRequest(
+            mode: .add(recipe: adobo, title: "Classic Chicken Adobo"))))), .dark, .large)
+        if let range = library.plan.reviewRange {
+            func review() -> AnyView {
+                AnyView(screen(PlanReviewSheet(library: library, request: PlanReviewRequest(
+                    from: range.from, to: range.to, dates: library.plan.entryDates, today: library.plan.today)) { _ in }))
+            }
+            try await shoot("\(device)-plan-review-light", review(), .light, .large)
+            try await shoot("\(device)-plan-review-dark", review(), .dark, .large)
+        }
+
         // Notes, rating, and cooks (#183): the header stars, the section after
         // the method, its sheets, and library rows with rating and last cook.
         _ = try vault.setRating(recipe: adobo, score: 4)

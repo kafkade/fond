@@ -41,17 +41,34 @@ struct RecipeView: View {
     @State private var restoringPhotos = false
     /// How many ingredients just joined the grocery list (#190).
     @State private var addedToGroceries: Int?
+    /// Add to Plan (#191): the week grid, then its Undo notice here.
+    @State private var planning: PlanGridRequest?
+    @State private var planned: String?
 
     var body: some View {
         content
             .environment(\.groceriesAdded, $addedToGroceries)
             .overlay(alignment: .bottom) {
-                if let count = addedToGroceries {
+                if let planned {
+                    FloatingNotice(text: planned, action: "Undo") {
+                        self.planned = nil
+                        Task { try? await library.plan.undoLast() }
+                    }
+                } else if let count = addedToGroceries {
                     FloatingNotice(text: "\(count) \(count == 1 ? "item" : "items") added.", action: "Show List") {
                         addedToGroceries = nil
                         actions.showGroceries()
                     }
                 }
+            }
+            .task(id: planned) {
+                guard planned != nil else { return }
+                try? await Task.sleep(for: .seconds(8))
+                if !Task.isCancelled { planned = nil }
+            }
+            .sheet(item: $planning) { request in
+                PlanWeekGrid(plan: library.plan, request: request) { planned = $0 }
+                    .environmentObject(library)
             }
             .task(id: addedToGroceries) {
                 guard addedToGroceries != nil else { return }
@@ -77,6 +94,14 @@ struct RecipeView: View {
                     ToolbarItem(placement: .secondaryAction) {
                         Button("Edit", systemImage: "pencil") { actions.edit(recipeID) }
                             .help("Edit this recipe and its photos")
+                    }
+                }
+                if let parsed = detail?.parsed {
+                    ToolbarItem(placement: .secondaryAction) {
+                        Button("Add to Plan", systemImage: "calendar.badge.plus") {
+                            planning = PlanGridRequest(mode: .add(recipe: recipeID, title: parsed.title))
+                        }
+                        .help("Plan \(parsed.title) for a day and meal")
                     }
                 }
                 if let parsed = detail?.parsed {

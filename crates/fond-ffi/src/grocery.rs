@@ -217,26 +217,26 @@ pub enum GroceryClearDto {
     Stale,
 }
 
-fn parse_ids(ids: &[String]) -> Result<Vec<Uuid>, FondError> {
+pub(crate) fn parse_ids(ids: &[String]) -> Result<Vec<Uuid>, FondError> {
     ids.iter().map(|id| parse_id("id", id)).collect()
 }
 
-fn texts(ids: Vec<Uuid>) -> Vec<String> {
+pub(crate) fn texts(ids: Vec<Uuid>) -> Vec<String> {
     ids.into_iter().map(|id| id.to_string()).collect()
 }
 
-fn count(n: usize) -> u32 {
+pub(crate) fn count(n: usize) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
 }
 
-fn recipe_dto(id: Uuid, titles: &BTreeMap<Uuid, String>) -> GroceryRecipeDto {
+pub(crate) fn recipe_dto(id: Uuid, titles: &BTreeMap<Uuid, String>) -> GroceryRecipeDto {
     GroceryRecipeDto {
         id: id.to_string(),
         title: titles.get(&id).cloned().unwrap_or_default(),
     }
 }
 
-fn by_title(mut recipes: Vec<GroceryRecipeDto>) -> Vec<GroceryRecipeDto> {
+pub(crate) fn by_title(mut recipes: Vec<GroceryRecipeDto>) -> Vec<GroceryRecipeDto> {
     recipes.sort_by_cached_key(|r| (r.title.to_lowercase(), r.id.clone()));
     recipes
 }
@@ -307,7 +307,7 @@ fn list_dto(view: GroceryView) -> GroceryListDto {
 
 /// Parse, scale as the card does, and match against the pantry, off the vault
 /// handle; a panic becomes an error (N-08).
-fn review(
+pub(crate) fn review(
     text: &str,
     slug: &str,
     scale: Option<ScaleFactorDto>,

@@ -827,6 +827,80 @@ final class VaultControllerTests: XCTestCase {
         XCTAssertFalse(after.milkInStock)
     }
 
+    // MARK: - Meal plan (#191, FR-020, SC-010)
+
+    /// A meal planned today, the library attached, and the week's review open.
+    private func planReview(_ c: VaultController, library: LibraryModel) async throws -> PlanReviewModel {
+        let vault = try XCTUnwrap(c.vault)
+        let soup = try vault.createRecipe(text: "---\ntitle: Soup\n---\nBoil @leeks{2} and @stock{1%l}.\n", slug: nil)
+        let today = PlanDay.today()
+        _ = try vault.planAdd(recipe: soup, date: today, meal: .dinner)
+        library.attach(vault)
+        try await waitFor("the library") { library.phase == .ready }
+        let review = PlanReviewModel(library: library, from: today, to: today, dates: [:], today: today)
+        await review.load()
+        XCTAssertEqual(review.selected.count, 2)
+        return review
+    }
+
+    func testRelockDuringAddToGroceriesFromThePlanWritesNothing() async throws {
+        let c = controller()
+        c.evaluate()
+        await c.createVault()
+        let library = LibraryModel(samplesURL: nil)
+        c.onLock = { library.detach() }
+        let review = try await planReview(c, library: library)
+        let release = holdWrites(try XCTUnwrap(library.currentSession))
+        defer { release.signal() }
+        let adding = Task { await review.add() }
+        try await waitFor("the add to start") { review.adding }
+        c.lock()
+        release.signal()
+        let added = await adding.value
+        XCTAssertNil(added)
+        await c.drained()
+
+        await c.unlock()
+        library.attach(try XCTUnwrap(c.vault))
+        // The review left open from before the relock writes nothing now.
+        let late = await review.add()
+        XCTAssertNil(late)
+        XCTAssertTrue(try XCTUnwrap(c.vault).groceryList().toBuy.isEmpty)
+    }
+
+    func testRestoreDuringAddToGroceriesFromThePlanLeavesTheRestoredLibraryUntouched() async throws {
+        let c = controller()
+        c.evaluate()
+        await c.createVault()
+        let library = LibraryModel(samplesURL: nil)
+        c.onLock = { library.detach() }
+        let review = try await planReview(c, library: library)
+        let backupDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("fond-plan-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: backupDir, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: backupDir) }
+        let file = backupDir.appendingPathComponent("library.fondbackup")
+        _ = try XCTUnwrap(c.vault).writeSnapshot(path: file.path, passphrase: Self.passphrase, cancel: ScanCancel())
+        let staged = try await c.prepareReplacement(from: .snapshot(file, passphrase: Self.passphrase))
+
+        let release = holdWrites(try XCTUnwrap(library.currentSession))
+        defer { release.signal() }
+        let adding = Task { await review.add() }
+        try await waitFor("the add to start") { review.adding }
+        let replacing = Task { await c.replaceLibrary(with: staged) }
+        try await waitFor("the switch") { c.state == .switching }
+        release.signal()
+        let added = await adding.value
+        await replacing.value
+        XCTAssertNil(added)
+
+        await c.unlock()
+        let vault = try XCTUnwrap(c.vault)
+        XCTAssertTrue(try vault.groceryList().toBuy.isEmpty)
+        let planned = try vault.planWeek(day: PlanDay.today(), firstWeekday: 1).days.reduce(0) { $0 + $1.entryCount }
+        XCTAssertEqual(planned, 1, "the restored plan is the one backed up")
+    }
+
     func testEndingASessionNeverWaitsForAWriteInProgress() throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let vault = try FondVault.open(dataDir: directory.path, key: Data(repeating: 6, count: vaultKeyLength))

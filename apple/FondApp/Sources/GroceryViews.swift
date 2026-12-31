@@ -645,7 +645,7 @@ struct RestockSheet: View {
 }
 
 /// A row with a selection ring. The whole row toggles.
-private struct SelectableRow<Content: View>: View {
+struct SelectableRow<Content: View>: View {
     let selected: Bool
     let toggle: () -> Void
     @ViewBuilder let content: Content

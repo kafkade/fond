@@ -24,6 +24,11 @@ final class LibraryNavigationTests: XCTestCase {
         navigation.showGroceries(compact: false)
         XCTAssertTrue(navigation.showingGroceries)
         XCTAssertFalse(navigation.showingPantry)
+        XCTAssertFalse(LibraryNavigation(showingPlan: true).showingGroceries)
+        var planning = LibraryNavigation(showingPlan: true)
+        planning.showGroceries(compact: false)
+        XCTAssertFalse(planning.showingPlan)
+        XCTAssertTrue(planning.showingGroceries)
         XCTAssertFalse(navigation.showingDeleted)
         XCTAssertEqual(navigation.tab, .recipes)
     }
@@ -42,10 +47,11 @@ final class LibraryNavigationTests: XCTestCase {
     }
 
     func testRotatingKeepsThePlace() {
-        for tab in [LibraryTab.pantry, .groceries, .recipes] {
+        for tab in [LibraryTab.plan, .pantry, .groceries, .recipes] {
             let before = LibraryNavigation(tab: tab, selection: "a")
             var navigation = before
             navigation.resize(compact: false, searching: false)
+            XCTAssertEqual(navigation.showingPlan, tab == .plan)
             XCTAssertEqual(navigation.showingPantry, tab == .pantry)
             XCTAssertEqual(navigation.showingGroceries, tab == .groceries)
             XCTAssertEqual(navigation.selection, "a")

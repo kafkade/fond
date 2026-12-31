@@ -1,9 +1,9 @@
 import SwiftUI
 import FondKit
 
-/// The iPhone's tabs. Plan (#191) joins between Recipes and Pantry.
+/// The iPhone's tabs.
 enum LibraryTab: String {
-    case recipes, pantry, groceries, search
+    case recipes, plan, pantry, groceries, search
 }
 
 /// Where one library window is: the tab at compact width (iPhone), the content
@@ -15,6 +15,9 @@ struct LibraryNavigation: Equatable {
     /// The recipe pushed on the Search tab, so each tab keeps its place.
     var searchSelection: String?
     var showingDeleted = false
+    /// The content column shows the recipes to plan and the detail the week
+    /// (#191).
+    var showingPlan = false
     /// The content column shows the pantry (#189), with its own selection.
     var showingPantry = false
     var pantrySelection: String?
@@ -30,6 +33,7 @@ struct LibraryNavigation: Equatable {
             groceriesVisit += 1
         } else {
             showingPantry = false
+            showingPlan = false
             showingDeleted = false
             showingGroceries = true
         }
@@ -51,7 +55,9 @@ struct LibraryNavigation: Equatable {
     /// (rotating a large iPhone, resizing on iPad).
     mutating func resize(compact: Bool, searching: Bool) {
         if compact {
-            if showingPantry {
+            if showingPlan {
+                tab = .plan
+            } else if showingPantry {
                 tab = .pantry
             } else if showingGroceries {
                 tab = .groceries
@@ -63,6 +69,7 @@ struct LibraryNavigation: Equatable {
                 tab = .recipes
             }
         } else {
+            showingPlan = tab == .plan
             showingPantry = tab == .pantry
             showingGroceries = tab == .groceries
             if tab != .recipes { showingDeleted = false }
@@ -81,7 +88,7 @@ struct LibraryNavigation: Equatable {
 /// The library on the vault (R-03): tags | recipes | recipe.
 ///
 /// At regular width (Mac, iPad) all three columns show. At compact width
-/// (iPhone) a tab bar holds Recipes, Pantry, Groceries, and Search, and tags
+/// (iPhone) a tab bar holds Recipes, Plan, Pantry, Groceries, and Search, and tags
 /// become a filter menu in the recipe list's toolbar. A three-column split that
 /// starts on its content column drops that column's title on iPhone, so the
 /// recipe tabs use two columns instead.
@@ -111,11 +118,11 @@ struct LibraryView: View {
     init(
         selection: String? = nil, editor: EditorRequest? = nil, compare: String? = nil,
         showingDeleted: Bool = false, showingPantry: Bool = false, pantrySelection: String? = nil,
-        showingGroceries: Bool = false, grocerySelection: String? = nil
+        showingGroceries: Bool = false, grocerySelection: String? = nil, showingPlan: Bool = false
     ) {
         _navigation = State(initialValue: LibraryNavigation(
-            tab: showingPantry ? .pantry : showingGroceries ? .groceries : .recipes,
-            selection: selection, showingDeleted: showingDeleted,
+            tab: showingPlan ? .plan : showingPantry ? .pantry : showingGroceries ? .groceries : .recipes,
+            selection: selection, showingDeleted: showingDeleted, showingPlan: showingPlan,
             showingPantry: showingPantry, pantrySelection: pantrySelection,
             showingGroceries: showingGroceries, grocerySelection: grocerySelection))
         _editorRequest = State(initialValue: editor)
@@ -232,6 +239,9 @@ struct LibraryView: View {
             Tab("Recipes", systemImage: "book.closed", value: LibraryTab.recipes) {
                 recipes(.tab, selection: $navigation.selection)
             }
+            Tab("Plan", systemImage: "calendar", value: LibraryTab.plan) {
+                PlanDayScreen(plan: library.plan)
+            }
             Tab("Pantry", systemImage: "cabinet", value: LibraryTab.pantry) {
                 NavigationStack { PantryList(pantry: library.pantry) }
             }
@@ -262,12 +272,14 @@ struct LibraryView: View {
         NavigationSplitView(columnVisibility: $columns) {
             LibrarySidebar(
                 showingDeleted: $navigation.showingDeleted, showingPantry: $navigation.showingPantry,
-                showingGroceries: $navigation.showingGroceries)
+                showingGroceries: $navigation.showingGroceries, showingPlan: $navigation.showingPlan)
                 .navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 300)
                 .tint(FondTheme.olive)
         } content: {
             Group {
-                if navigation.showingPantry {
+                if navigation.showingPlan {
+                    PlanRecipeSource(plan: library.plan)
+                } else if navigation.showingPantry {
                     PantryList(pantry: library.pantry, selection: $navigation.pantrySelection)
                 } else if navigation.showingGroceries {
                     GroceryList(groceries: library.groceries, selection: $navigation.grocerySelection)
@@ -284,7 +296,18 @@ struct LibraryView: View {
         }
     }
 
+    @ViewBuilder
     private var detail: some View {
+        if navigation.showingPlan {
+            // The board has its own stack, to open the recipes on it.
+            PlanBoard(plan: library.plan)
+                .tint(FondTheme.olive)
+        } else {
+            stackedDetail
+        }
+    }
+
+    private var stackedDetail: some View {
         NavigationStack {
             if navigation.showingPantry {
                 if let id = navigation.pantrySelection {
@@ -325,6 +348,7 @@ struct LibraryView: View {
 
 enum SidebarItem: Hashable {
     case all
+    case plan
     case pantry
     case groceries
     case tag(String)
@@ -339,6 +363,8 @@ struct LibrarySidebar: View {
     var showingPantry: Binding<Bool> = .constant(false)
     /// The content column shows the grocery list.
     var showingGroceries: Binding<Bool> = .constant(false)
+    /// The content and detail columns show the meal plan.
+    var showingPlan: Binding<Bool> = .constant(false)
     #if os(iOS)
     @EnvironmentObject private var vault: VaultController
     @EnvironmentObject private var sync: SyncController
@@ -348,6 +374,7 @@ struct LibrarySidebar: View {
     private var selection: Binding<SidebarItem?> {
         Binding(
             get: {
+                if showingPlan.wrappedValue { return .plan }
                 if showingPantry.wrappedValue { return .pantry }
                 if showingGroceries.wrappedValue { return .groceries }
                 if showingDeleted.wrappedValue { return .deleted }
@@ -357,9 +384,10 @@ struct LibrarySidebar: View {
                 showingDeleted.wrappedValue = item == .deleted
                 showingPantry.wrappedValue = item == .pantry
                 showingGroceries.wrappedValue = item == .groceries
+                showingPlan.wrappedValue = item == .plan
                 switch item {
                 case .tag(let name): library.selectedTag = name
-                case .all, .pantry, .groceries, .deleted, nil: library.selectedTag = nil
+                case .all, .plan, .pantry, .groceries, .deleted, nil: library.selectedTag = nil
                 }
             }
         )
@@ -370,6 +398,8 @@ struct LibrarySidebar: View {
             Label("All Recipes", systemImage: "book.closed")
                 .badge(library.totalCount)
                 .tag(SidebarItem.all)
+            PlanSidebarLabel(plan: library.plan)
+                .tag(SidebarItem.plan)
             PantrySidebarLabel(pantry: library.pantry)
                 .tag(SidebarItem.pantry)
             GrocerySidebarLabel(groceries: library.groceries)
@@ -916,5 +946,16 @@ private struct GrocerySidebarLabel: View {
     var body: some View {
         Label("Groceries", systemImage: "cart")
             .badge(groceries.toBuyCount)
+    }
+}
+
+/// The Plan row in the sidebar, counting this week's meals from today.
+struct PlanSidebarLabel: View {
+    @ObservedObject var plan: PlanModel
+
+    var body: some View {
+        Label("Plan", systemImage: "calendar")
+            .badge(plan.isThisWeek ? plan.mealsFromToday : 0)
+            .onAppear { if !plan.loaded { plan.reload() } }
     }
 }
