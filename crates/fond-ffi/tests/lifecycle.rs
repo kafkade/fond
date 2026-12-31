@@ -813,4 +813,118 @@ mod encrypted {
         vault.close();
         reader.join().unwrap();
     }
+
+    /// #191 (FR-020, SC-010): relock while meals are planned, moved, shopped
+    /// for, and removed. Each Add to Groceries is five items in one change,
+    /// so a partial change would show as a count that isn't a multiple of
+    /// five; at most the last added meal is still planned.
+    #[test]
+    fn relock_during_plan_actions_leaves_no_partial_change() {
+        let dir = TempDir::new().unwrap();
+        let data_dir = dir.path().to_string_lossy().into_owned();
+        let vault = FondVault::open(data_dir.clone(), vec![7; 32]).unwrap();
+        let recipe = vault
+            .create_recipe(
+                "Mix @flour{1%cup}, @sugar{2%tbsp}, @eggs{2}, @milk{1%cup}, and @salt{1%pinch}.\n"
+                    .into(),
+                None,
+            )
+            .unwrap();
+        let writer = {
+            let vault = Arc::clone(&vault);
+            thread::spawn(move || {
+                let step = || -> Result<(), FondError> {
+                    let id = vault.plan_add(
+                        recipe.clone(),
+                        "2027-01-04".into(),
+                        fond_ffi::MealDto::Lunch,
+                    )?;
+                    vault.plan_move(id.clone(), "2027-01-05".into(), fond_ffi::MealDto::Dinner)?;
+                    let review = vault.plan_grocery_review(
+                        "2027-01-04".into(),
+                        "2027-01-10".into(),
+                        vec![fond_ffi::PlanChoiceDto {
+                            recipe: recipe.clone(),
+                            included: Some(true),
+                            servings: None,
+                        }],
+                    )?;
+                    let keys = review.lines.iter().map(|l| l.key.clone()).collect();
+                    vault.plan_add_to_groceries(review, keys)?;
+                    vault.plan_remove(vec![id])?;
+                    Ok(())
+                };
+                loop {
+                    match step() {
+                        Ok(()) => {}
+                        Err(FondError::Closed | FondError::Cancelled) => return,
+                        Err(other) => panic!("unexpected error: {other}"),
+                    }
+                }
+            })
+        };
+        thread::sleep(Duration::from_millis(30));
+        vault.close();
+        writer.join().unwrap();
+        assert!(matches!(
+            vault.plan_week("2027-01-04".into(), 2),
+            Err(FondError::Closed)
+        ));
+
+        let reopened = FondVault::open(data_dir, vec![7; 32]).unwrap();
+        let items: usize = reopened
+            .grocery_list()
+            .unwrap()
+            .to_buy
+            .iter()
+            .flat_map(|a| a.lines.iter())
+            .map(|l| l.items.len())
+            .sum();
+        assert_eq!(items % 5, 0, "{items} items");
+        let week = reopened.plan_week("2027-01-04".into(), 2).unwrap();
+        let planned: usize = week
+            .days
+            .iter()
+            .flat_map(|d| d.meals.iter())
+            .map(|m| m.entries.len())
+            .sum();
+        assert!(planned <= 1, "{planned} planned");
+    }
+
+    /// #191 (SC-010): week reviews racing a relock end in a result or
+    /// `Closed`/`Cancelled`, never a crash.
+    #[test]
+    fn relock_during_a_week_review_ends_cleanly() {
+        let dir = TempDir::new().unwrap();
+        let vault =
+            FondVault::open(dir.path().to_string_lossy().into_owned(), vec![7; 32]).unwrap();
+        let recipe = vault
+            .create_recipe("Whisk @eggs{3} with @milk{} and @salt{}.\n".into(), None)
+            .unwrap();
+        vault.pantry_add("eggs".into()).unwrap();
+        for day in ["2027-01-04", "2027-01-06"] {
+            vault
+                .plan_add(recipe.clone(), day.into(), fond_ffi::MealDto::Dinner)
+                .unwrap();
+        }
+        let reader = {
+            let vault = Arc::clone(&vault);
+            thread::spawn(move || {
+                loop {
+                    match vault.plan_grocery_review(
+                        "2027-01-04".into(),
+                        "2027-01-10".into(),
+                        vec![],
+                    ) {
+                        Ok(_) => {}
+                        Err(FondError::Closed | FondError::Cancelled) => return,
+                        Err(other) => panic!("unexpected error: {other}"),
+                    }
+                }
+            })
+        };
+        thread::sleep(Duration::from_millis(20));
+        vault.close();
+        reader.join().unwrap();
+    }
 }

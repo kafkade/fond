@@ -158,16 +158,16 @@ None.
 | Criterion | Command or procedure | Result | Evidence |
 | --- | --- | --- | --- |
 | FR-001 | `cargo test -p fond-store vault::plan` (add, several per meal, same recipe twice, hidden recipe refused) | Pass (core) | `the_first_add_creates_the_plan_and_later_adds_reuse_it`, `an_unknown_recipe_or_a_date_with_no_stored_form_is_refused` (2026-12-24) |
-| FR-002 | `cargo test -p fond-core plan` (weeks, meal order); `PlanTests` (previous, next, this week, today) | Pending | |
+| FR-002 | `cargo test -p fond-core plan` (weeks, meal order); `PlanTests` (previous, next, this week, today) | Pass | `fond_core::plan` tests; `testThePlanOpensOnTodayInAWeekFromTheRegionsFirstDay`, `testOtherWeeksKeepTheWeekdayAndTodayComesBack` (2026-12-31) |
 | FR-003 | `cargo test -p fond-core plan` (shuffled input gives one order) | Pass (core) | `days_group_meals_in_order_whatever_order_entries_arrive_in` (2026-12-24) |
 | FR-004 | `PlanTests` (search and tag in the picker; open from the plan); quickstart step 2 | Pending | |
 | FR-005 | `PlanTests` (add from a recipe); quickstart step 6 | Pending | |
 | FR-006 | `vault::plan` (both fields written, identity kept); fixtures 03, 07, 12; quickstart step 4 without dragging | Pass (core) | `a_move_writes_the_whole_slot_and_keeps_the_entry`; fixtures 03, 07, 12; moving without dragging pending in the app (2026-12-24) |
 | FR-007 | `vault::plan` (remove, restore, move back); `PlanTests` Undo; fixtures 04, 05 | Pass (core) | `removed_entries_come_back_exactly_and_the_recipe_is_untouched`; fixtures 04, 05; app Undo pending (2026-12-24) |
-| FR-008 | `vault::plan` (delete and restore a planned recipe); `PlanTests` hidden count | Pass (core) | `a_deleted_recipes_entries_are_hidden_and_counted_until_it_is_restored`; app count pending (2026-12-24) |
-| FR-009 | `cargo test -p fond-ffi --features sqlcipher --test plan` (sections, preselection, range); `PlanTests` confirm and cancel | Pending | |
-| FR-010 | `--test plan` (planned twice; already on the list; include and leave out) | Pending | |
-| FR-011 | `--test plan`: a one-recipe week equals `grocery_review`, at its own and at changed servings | Pending | |
+| FR-008 | `vault::plan` (delete and restore a planned recipe); `PlanTests` hidden count | Pass | `a_deleted_recipes_entries_are_hidden_and_counted_until_it_is_restored`; `testADeletedRecipesMealsAreHiddenUntilItIsRestored` (2026-12-31) |
+| FR-009 | `cargo test -p fond-ffi --features sqlcipher --test plan` (sections, preselection, range); `PlanTests` confirm and cancel | Pass (FFI) | `lines_are_sorted_into_sections_and_only_what_to_buy_starts_selected`, `only_the_range_is_reviewed_and_line_keys_survive_new_choices`, `confirming_adds_the_selected_lines_credited_to_their_recipes`; app pending (2026-12-31) |
+| FR-010 | `--test plan` (planned twice; already on the list; include and leave out) | Pass | `a_recipe_planned_twice_adds_twice_and_lines_combine_across_recipes`, `a_recipe_already_on_the_list_starts_left_out_and_can_be_included` (2026-12-31) |
+| FR-011 | `--test plan`: a one-recipe week equals `grocery_review`, at its own and at changed servings | Pass | `a_one_recipe_week_reviews_like_the_recipe_itself` (2026-12-31) |
 | FR-012 | `--test plan` and `vault::plan` (items record recipes; plan changes write no grocery op, grocery changes no plan op, neither a pantry op) | Pass (core) | `plan_actions_write_only_the_plan`, `a_reviewed_week_joins_the_grocery_list_as_one_change`; FFI pending (2026-12-24) |
 | FR-013 | Shape tests: one outbox entry per action with the fixture's ops (`vault::plan`, fixtures 01–06) | Pass | `the_api_writes_the_single_device_fixture_ops` (fixtures 01–06) (2026-12-24) |
 | FR-014 | `cargo test -p fond-store vault::` export and snapshot tests with removed entries | Pass | `meal_plans_round_trip_through_snapshots_and_open_exports` (2026-12-24) |
@@ -182,7 +182,7 @@ None.
 | SC-003 | Quickstart step 7, counting actions | Pending | |
 | SC-004 | `LibraryPerformanceTests` plan cases (Simulator, macOS); quickstart step 14 on owner devices | Pending | |
 | SC-005 | `--test plan` fixture weeks; `PlanTests` on both platforms | Pending | |
-| SC-006 | `cargo test -p fond-core plan` (year ends, leap day, every first weekday); `PlanTests` for `PlanDay` across time zones, daylight-saving days, and non-Gregorian calendars; quickstart step 11 | Pending | |
+| SC-006 | `cargo test -p fond-core plan` (year ends, leap day, every first weekday); `PlanTests` for `PlanDay` across time zones, daylight-saving days, and non-Gregorian calendars; quickstart step 11 | Pass (automated) | `fond_core::plan`; `testTodayIsTheDayInTheDevicesTimeZone`, `testAStoredDayIsTheSameDayOnDaylightSavingDaysAndYearEnds`, `testOtherCalendarsStillStoreGregorianDates`; owner-device step pending (2026-12-31) |
 | SC-007 | Snapshot and open-export round-trip tests with plan rows; quickstart step 13 | Pass (automated) | round-trip test above; owner-device step pending (2026-12-24) |
 | SC-008 | `PlaintextAtRestTests` with planned-recipe markers | Pending | |
 | SC-009 | `cargo test -p fond-store --test plan_ops_model` (all permutations and duplicates) | Pass | every permutation and duplicate delivery, up to 120 orders per fixture (2026-12-24) |
@@ -213,6 +213,13 @@ None.
   the search field. The tab's name, and nothing else, is kept in the scene's saved state, because fond relocks each
   time it leaves the screen and would otherwise always return to Recipes. Search still narrows to the tag chosen on
   Recipes, and its first row says so and offers Search All Recipes. Pantry's own search field sits under its title.
+
+- 2026-12-31 (T016–T019, found while building; **for the maintainer's review**): the week buttons and the swipe wait
+  until the shown week has loaded, so a quick second tap can't step from the week before. On iPhone the week strip's
+  text stops growing at the xxLarge size, because seven days in a row can't take accessibility sizes (VoiceOver reads
+  each day in full), and at accessibility sizes "Nothing planned" moves under the meal's name. On the board the days
+  share the width, at least 96 pt each; narrower, the board scrolls sideways and opens on today's column (iPad in
+  portrait with the sidebar showing). Add to Groceries on the week arrives with US2 (T028).
 
 ## Approval
 

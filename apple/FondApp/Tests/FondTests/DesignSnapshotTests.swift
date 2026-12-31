@@ -244,6 +244,22 @@ final class DesignSnapshotTests: XCTestCase {
         try await DesignFixture.waitUntil { library.groceries.undo != nil && library.groceries.list.inCart.isEmpty }
         try await shoot("\(device)-groceries-undo-light", groceryList(), .light, .large)
 
+        // Meal planning (#191): the week (one day at a time on iPhone, the
+        // board on iPad), and the recipe picker.
+        let today = try await DesignFixture.populatePlan(vault, library: library)
+        func planScreen() -> AnyView {
+            device == "ipad"
+                ? AnyView(screen(LibraryView(showingPlan: true)))
+                : AnyView(screen(PlanDayScreen(plan: library.plan)))
+        }
+        for (name, scheme, type) in [
+            ("light", UIUserInterfaceStyle.light, DynamicTypeSize.large), ("dark", .dark, .large), ("ax", .light, .accessibility2),
+        ] {
+            try await shoot("\(device)-plan-\(name)", planScreen(), scheme, type)
+        }
+        try await shoot("\(device)-plan-picker-light", AnyView(screen(
+            PlanRecipePicker(plan: library.plan, request: PlanAddRequest(date: today, meal: .lunch)))), .light, .large)
+
         // Notes, rating, and cooks (#183): the header stars, the section after
         // the method, its sheets, and library rows with rating and last cook.
         _ = try vault.setRating(recipe: adobo, score: 4)

@@ -231,6 +231,49 @@ enum DesignFixture {
         return onions
     }
 
+    /// This week's meal plan (#191): dinner most days, two meals today, and
+    /// three on the last day. Returns today's stored date.
+    static func populatePlan(_ vault: FondVault, library: LibraryModel) async throws -> String {
+        // Two of the mockups' recipes; the samples may have been deleted.
+        let made = [
+            "garlic-rice": try vault.createRecipe(
+                text: "---\ntitle: Garlic Rice\ntime: 20 min\n---\nFry @garlic{4%cloves} in @oil{2%tbsp}, then @cooked rice{3%cups}.\n",
+                slug: nil),
+            "cilbir": try vault.createRecipe(
+                text: "---\ntitle: Çılbır\ntime: 25 min\n---\nPoach @eggs{2} over @yogurt{1%cup} with @chili butter{2%tbsp}.\n",
+                slug: nil),
+        ]
+        // Every recipe, whatever tag the library is filtered by.
+        let all = try vault.listRecipes(tag: nil)
+        func recipe(_ slug: String) throws -> String {
+            guard let id = made[slug] ?? all.first(where: { $0.slug == slug })?.id else {
+                throw Failure(description: "the sample \(slug) is missing")
+            }
+            return id
+        }
+        let today = PlanDay.today()
+        let days = try vault.planWeek(day: today, firstWeekday: library.plan.firstWeekday).days.map(\.date)
+        let meals: [(Int, MealDto, String)] = [
+            (0, .dinner, "thai-green-curry"), (1, .breakfast, "cilbir"), (1, .dinner, "garlic-rice"),
+            (3, .dinner, "thai-green-curry"), (4, .lunch, "cilbir"), (4, .dinner, "chicken-adobo"),
+            (6, .breakfast, "cilbir"), (6, .dinner, "chicken-adobo"), (6, .snack, "chocolate-chip-cookies"),
+        ]
+        for (index, meal, slug) in meals where index < days.count {
+            _ = try vault.planAdd(recipe: try recipe(slug), date: days[index], meal: meal)
+        }
+        // Today: Adobo (with its photo) and Garlic Rice share dinner.
+        if let i = days.firstIndex(of: today) {
+            let dinner = try vault.planWeek(day: today, firstWeekday: library.plan.firstWeekday).days[i]
+                .meals.first { $0.meal == .dinner }?.entries ?? []
+            _ = try vault.planRemove(ids: dinner.map(\.id))
+            _ = try vault.planAdd(recipe: try recipe("chicken-adobo"), date: days[i], meal: .dinner)
+            _ = try vault.planAdd(recipe: try recipe("garlic-rice"), date: days[i], meal: .dinner)
+        }
+        library.plan.reload()
+        try await waitUntil { library.plan.loaded && library.plan.days.reduce(0) { $0 + $1.entryCount } >= meals.count - 1 }
+        return today
+    }
+
     static func waitUntil(_ condition: () -> Bool) async throws {
         let deadline = Date().addingTimeInterval(15)
         while !condition() {
