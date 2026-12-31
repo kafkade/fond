@@ -39,14 +39,6 @@ checked by `deny.toml`.
   treated as authoritative (tracked via the `validation` label on
   [#78](https://github.com/kafkade/fond/issues/78)).
 
-## Fonts
-
-- **IBM Plex** and **Space Grotesk**, used by `brand/build.py` for the wordmark
-  and lockups.
-- **License**: SIL Open Font License 1.1, with the licence files alongside
-  (`brand/fonts/OFL-IBMPlex.txt`, `brand/fonts/OFL-SpaceGrotesk.txt`).
-- **Files**: `brand/fonts/`
-
 ## Sample and test recipes
 
 The app bundles five sample recipes (`apple/SampleData/recipes/`), and the

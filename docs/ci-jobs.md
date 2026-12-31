@@ -18,8 +18,9 @@ its changes can affect, and a merge doesn't repeat them.
 | Every night, if `main` changed | Yes | Yes | Yes | Yes |
 | By hand | Yes | Yes | Yes | Yes |
 
-Markdown is always linted. "Rust on the Mac" is a step of the Apple job: clippy and tests of the
-active crates with SQLCipher, as the app ships them. The Linux job tests them with plain SQLite.
+Markdown is always linted, and the brand files always checked against `brand/SHA256SUMS`. "Rust
+on the Mac" is a step of the Apple job: clippy and tests of the active crates with SQLCipher, as
+the app ships them. The Linux job tests them with plain SQLite.
 
 [`.github/scripts/plan-ci.sh`](../.github/scripts/plan-ci.sh) makes this choice. A path it doesn't
 know runs everything. `CI`, the required check, passes only if each job succeeded or was skipped

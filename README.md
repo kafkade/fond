@@ -143,7 +143,7 @@ its own file-based home:
 - [Architecture Decision Records](docs/adr/) — 24 ADRs covering load-bearing decisions
 - [What fond protects](docs/book/src/security.md) — what's encrypted, what isn't, and recovery honesty
 - [Native Apple apps](apple/) — building the SwiftUI app over the UniFFI bridge
-- [Brand guidelines](brand/brand-guidelines.md) — logo, app icon, colours, and lockups
+- [Brand files](brand/brand-guidelines.md) — the logo, app icon and lockups, and how they may be used
 - [Contributing Guide](CONTRIBUTING.md) — development setup and contribution guidelines
 
 ## License

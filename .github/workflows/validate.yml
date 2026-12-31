@@ -113,6 +113,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # The files in brand/ are drawn upstream and copied in; they must match the list they
+      # came with (brand/brand-guidelines.md).
+      - name: Check the brand files
+        run: shasum -a 256 -c brand/SHA256SUMS
+
       - name: Lint markdown
         uses: DavidAnson/markdownlint-cli2-action@v25
         with:

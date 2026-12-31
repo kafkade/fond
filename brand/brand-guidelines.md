@@ -1,145 +1,52 @@
-# fond — Brand Guidelines
+# fond brand files
 
-fond is a kafkade app. It shares the kafkade app system with its siblings
-[brega](https://github.com/kafkade/brega/blob/main/brand/brand-guidelines.md) and
-[toku](https://github.com/kafkade/toku/blob/main/brand/brand-guidelines.md): the
-Flexoki palette, Space Grotesk and IBM Plex, a flat mark on the rounded tile, and
-the ember dot as the family signature. Each app owns one colour; fond's is deep
-olive.
+These are fond's name, mark, and icons. They are generated files: kafkade draws them in
+its private brand repository and copies them in here. Don't edit them in this repository;
+ask the maintainer for a change to the mark. CI checks every file against
+[`SHA256SUMS`](SHA256SUMS).
 
-Open [preview.html](preview.html) in a browser to see every variation side by
-side.
+The mark is a pan seen from above, with the ember dot in it: the *fond*, the browned bits a
+good sauce is built on. The pan is cut from paper, with an opening that shows its base
+underneath, and a straight handle to the right, on fond's deep olive tile.
 
-## The mark
+## What the files are
 
-A round pan seen from directly above, with the ember dot at its centre. The dot is
-the *fond*: the browned bits left in the pan that a good sauce is built on.
+| Folder | Files |
+| --- | --- |
+| `assets/` | `fond-icon-{light,dark,tinted}.svg`: the icon on its rounded tile, for documents, websites, and presentations; `fond-glyph.svg`: the single-colour mark; `fond-wordmark.svg`: the name alone; `fond-lockup-horizontal-{paper,night,olive}.svg` and `fond-lockup-stacked-{paper,night}.svg`: mark and name together, for light, dark, and olive backgrounds |
+| `assets/app-icon/` | `fond.icon`: the Icon Composer document the app uses (`apple/FondApp/project.yml`), with flat layers (the system adds the light and shadows); `fond-appicon-{light,dark,tinted}-1024.svg` and `.png`: 1024 px full-bleed masters with the shadows drawn in, for the web and older asset catalogs; `layers/`: the inside of the pan, the pan, and the dot as separate layers, back to front |
+| `social/` | `banner-github-1280x640.svg` and `.png`: the repository's social preview |
+| `SHA256SUMS` | The checksum of every file above |
 
-- **The pan** is a solid circle with a straight handle pointing right and a
-  hanging hole at its end. The handle never angles: a diagonal handle turns the
-  pan into a magnifying glass.
-- **The dot** is the kafkade signature. It sits at the pan's centre inside a
-  20-unit inset ring that is cut out of the pan, so the ring always shows the
-  colour behind the icon.
-- Like brega, the dot leads and a horizontal shape runs to the right; like toku,
-  the dot is held in paper by an inset ring.
-- Keep the dot ember (`#AF3029`, or `#D14D41` on dark) in every colour rendering.
-
-## Name
-
-- Always lowercase: **fond**, including the wordmark and the app's display name.
-- The endorsement line is **by kafkade**, set in IBM Plex Mono.
-
-## Colour
+## Colours
 
 | Name | Hex | Role |
 | --- | --- | --- |
-| Deep olive | `#536907` | Light tile. fond's own colour (Flexoki green-700). |
-| Light olive | `#879A39` | Pan on the dark tile. |
-| Ember | `#AF3029` | The dot (light). kafkade's accent. |
-| Ember, dark | `#D14D41` | The dot (dark). |
-| Night | `#1C1B1A` | Dark tile; wordmark on light backgrounds. |
-| Paper | `#FFFCF0` | Pan on olive; light background; wordmark on dark. |
+| Deep olive | `#536907` | fond's colour: the light tile, and the app's accent in light mode |
+| Light olive | `#879A39` | The pan on the dark tile, and the app's accent in dark mode |
+| Ember | `#AF3029` | The dot (light); kafkade's accent |
+| Ember, dark | `#D14D41` | The dot (dark) |
+| Night | `#1C1B1A` | The dark tile; the wordmark on light backgrounds |
+| Paper | `#FFFCF0` | The pan on olive; the wordmark on dark backgrounds |
 
-Paper on deep olive is 6.0 : 1, matching brega (6.3 : 1) and toku (6.0 : 1), so
-the three icons carry the same weight side by side.
+## Using the logo
 
-**Never put the ember dot directly on olive.** The two are almost equally light,
-so the dot only reads because the paper of the pan sits between them.
+Do:
 
-Every kafkade app's tile colour and measured contrast are in the
-[colour registry](https://github.com/kafkade/brand/blob/main/docs/colour-registry.md).
+- write the name in lowercase: **fond**;
+- use the files as they are, with the lockup that suits the background;
+- keep at least one dot diameter clear around the icon and any lockup.
 
-## Typography
+Don't:
 
-- **Wordmark:** Space Grotesk SemiBold, tracking −0.02em, outlined in the SVGs so
-  it renders without the font installed.
-- **Display:** Space Grotesk. **Body:** IBM Plex Sans. **Labels and code:** IBM
-  Plex Mono.
-- In the app, use the platform system fonts for interface text and keep the brand
-  faces for marketing surfaces.
+- angle the handle, or draw the pan in perspective;
+- put the ember dot directly on olive (the two are almost equally light), recolour it, or
+  shade it into a ball;
+- put the light icon on an olive background (use the dark icon, as the olive lockup does);
+- stretch, rotate, mirror, outline, or add effects to any file;
+- set the wordmark in another typeface, in capitals, or with a capital F;
+- use another kafkade app's colour as fond's tile;
+- use the name or logo to suggest that kafkade made or endorses something it didn't.
 
-## Variations
-
-| Use | File |
-| --- | --- |
-| App icon, light (default) | `assets/fond-icon-light.svg` |
-| App icon, dark | `assets/fond-icon-dark.svg` |
-| App icon, tinted | `assets/fond-icon-tinted.svg` |
-| App icon, dimensional finish (marketing only) | `assets/fond-icon-dimensional.svg` |
-| Single-colour glyph (menu bar, templates, favicons on busy backgrounds) | `assets/fond-glyph.svg` |
-| Wordmark only | `assets/fond-wordmark.svg` |
-| Horizontal lockup, light backgrounds | `assets/fond-lockup-horizontal-paper.svg` |
-| Horizontal lockup, dark backgrounds | `assets/fond-lockup-horizontal-night.svg` |
-| Horizontal lockup, on deep olive | `assets/fond-lockup-horizontal-olive.svg` |
-| Stacked lockup, light / dark | `assets/fond-lockup-stacked-paper.svg`, `assets/fond-lockup-stacked-night.svg` |
-| GitHub social preview | `social/banner-github-1280x640.png` (upload in repository settings) |
-
-`fond-icon-*.svg` include the rounded tile and are for documents, websites, and
-presentations. Use the full-bleed sources below for the real app icon.
-
-## App icon
-
-`assets/app-icon/` holds full-bleed squares with no rounded corners and no
-transparency; iOS and macOS apply the mask:
-
-- `fond-appicon-{light,dark,tinted}-1024.svg` and `.png`: one 1024×1024 image per
-  iOS 26 appearance.
-- `layers/pan.svg` and `layers/dot.svg`: separate foreground layers for Icon
-  Composer (`.icon`), with deep olive `#536907` as the background fill. The inset
-  ring and hanging hole are already cut out of the pan layer. Let the system add
-  the Liquid Glass highlights; don't bake shadows or gradients into the layers.
-
-## Clear space and minimum size
-
-- Keep at least one dot diameter clear around the icon and around any lockup.
-- The icon holds down to 16 px. Below 24 px in a lockup, drop "by kafkade".
-
-## Don't
-
-- Angle or tilt the handle, or draw the pan in perspective; the dot stays a
-  perfect circle.
-- Recolour the dot, fill the inset ring, or put the dot directly on olive.
-- Put the light icon on a deep-olive background (use the dark icon, as in the
-  olive lockup).
-- Use brega's signal yellow or toku's deep teal as fond's tile.
-- Set the wordmark in another typeface, in capitals, or with a capital F.
-- Stretch, rotate, outline, or add effects to any asset.
-
-## Rollout
-
-Applying the brand is tracked in two milestones:
-
-- [Brand rollout](https://github.com/kafkade/fond/milestone/13): app icon and accent
-  colour (#204), lowercase display name and App Store name (#205), onboarding and unlock
-  (#206), and the dormant watch, web, and CLI surfaces when they return (#207).
-- The website, fond.kafkade.com, is built in
-  [kafkade/app-sites](https://github.com/kafkade/app-sites) (milestone
-  [fond.kafkade.com](https://github.com/kafkade/app-sites/milestone/4)) alongside the
-  other kafkade app sites. Linking it from this repo stays here (#214).
-- Rules shared by every kafkade app live in [kafkade/brand](https://github.com/kafkade/brand).
-
-## Regenerating
-
-Every SVG and `preview.html` is generated by [build.py](build.py), which outlines
-the wordmark from the fonts in `fonts/`. Edit `build.py` rather than the outputs,
-then run from the repository root:
-
-```sh
-python3 -m venv /tmp/fond-brand
-/tmp/fond-brand/bin/pip install -r brand/requirements.txt
-/tmp/fond-brand/bin/python brand/build.py
-```
-
-PNGs are exported from the SVGs at their native size (1024×1024 for app icons,
-1280×640 for the banner) with any SVG renderer, for example
-`rsvg-convert -w 1024 in.svg -o out.png`.
-
-## Licensing
-
-- The fond name, mark, wordmark, lockups and app icon identify kafkade's app.
-  They aren't part of the code's licence (AGPL-3.0-only, see
-  [`LICENSE`](../LICENSE)); the [names policy](../TRADEMARKS.md) says how they
-  may be used.
-- The fonts in `fonts/` are distributed under the SIL Open Font License 1.1
-  (`fonts/OFL-*.txt`).
+The code is licensed AGPL-3.0-only; the name, mark, wordmark, lockups, and app icon
+aren't part of that licence. [`TRADEMARKS.md`](../TRADEMARKS.md) says how they may be used.
