@@ -355,13 +355,14 @@ owner's vault or the Keychain. The capture library is the samples plus a descrip
 - iPhone and iPad: `DesignSnapshotTests` renders the library and recipe screens (light, dark,
   accessibility text size, scaled, a rule explanation), the folder import sheet (preview and
   result), the editor (form, Cooklang, photo strip), Recently Deleted, Compare Versions, cook mode
-  (plan, step with timers, finish, the lock screen with timers), and the empty library when
+  (plan, step with timers, finish, the lock screen with timers), the meal plan (the week, the
+  recipe picker, the week's grocery review, moving, and Add to Plan), and the empty library when
   `FOND_SNAPSHOT_DIR` is set, for example
   `TEST_RUNNER_FOND_SNAPSHOT_DIR=/tmp/fond-shots xcodebuild … test -only-testing:FondTests/DesignSnapshotTests`.
   With `TEST_RUNNER_FOND_SNAPSHOT_EXTERNAL=1` it instead keeps each window on screen and writes
   `<name>.ready`, so a host loop can grab real frames with `xcrun simctl io <udid> screenshot`.
 - Mac: the `FondDesignCapture` scheme (not part of `Fond` or CI) runs `FondDesignUITests`, which
-  launches the Debug app with `FOND_DESIGN_CAPTURE=<split|scaled|rule|empty|importPreview|importResult|editor|deleted|versions|pantry|coverage|groceries>` (a throwaway vault in a
+  launches the Debug app with `FOND_DESIGN_CAPTURE=<split|scaled|rule|empty|importPreview|importResult|editor|deleted|versions|pantry|coverage|groceries|plan>` (a throwaway vault in a
   temp folder) and grabs the real window, sidebar material, toolbar, and popovers included. Run it
   with `TEST_RUNNER_FOND_DESIGN_OUT=1` and optionally
   `TEST_RUNNER_FOND_DESIGN_PHOTOS="<slug>:<base64 JPEG>;…"`; PNGs land in the runner's sandbox temp

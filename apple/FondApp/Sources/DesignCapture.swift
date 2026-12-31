@@ -14,7 +14,7 @@ import AppKit
 /// scheme's UI tests use it to grab real on-screen Mac windows.
 struct DesignCapture {
     enum Scene: String {
-        case split, empty, scaled, rule, importPreview, importResult, editor, deleted, versions, pantry, coverage, groceries
+        case split, empty, scaled, rule, importPreview, importResult, editor, deleted, versions, pantry, coverage, groceries, plan
     }
 
     let scene: Scene
@@ -295,6 +295,7 @@ struct DesignCaptureRoot: View {
     @State private var initialShowingDeleted = false
     @State private var initialPantry: String?
     @State private var initialGrocery: String?
+    @State private var initialPlan = false
     @State private var failure: String?
 
     var body: some View {
@@ -303,7 +304,8 @@ struct DesignCaptureRoot: View {
                 LibraryView(selection: adobo, editor: initialEditor, compare: initialCompare,
                             showingDeleted: initialShowingDeleted,
                             showingPantry: initialPantry != nil, pantrySelection: initialPantry,
-                            showingGroceries: initialGrocery != nil, grocerySelection: initialGrocery)
+                            showingGroceries: initialGrocery != nil, grocerySelection: initialGrocery,
+                            showingPlan: initialPlan)
                     .environment(\.scalePreview, capture.preview)
                     .environmentObject(library)
                     .environmentObject(session)
@@ -362,6 +364,12 @@ struct DesignCaptureRoot: View {
                 try await DesignFixture.waitUntil { library.recipes.count > 4 }
                 _ = try await DesignFixture.populatePantry(vault, library: library)
                 initialGrocery = try await DesignFixture.populateGroceries(vault, library: library, adobo: adobo)
+            }
+            if capture.scene == .plan {
+                try await DesignFixture.waitUntil { library.recipes.count > 4 }
+                _ = try await DesignFixture.populatePantry(vault, library: library)
+                _ = try await DesignFixture.populatePlan(vault, library: library)
+                initialPlan = true
             }
             if capture.scene == .versions,
                let curry = library.recipes.first(where: { $0.slug == "thai-green-curry" })?.id,

@@ -22,8 +22,11 @@ final class PlanTests: XCTestCase {
             .appendingPathComponent("fond-plan-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         vault = try FondVault.open(dataDir: directory.path, key: Data(repeating: 4, count: 32))
-        adobo = try vault.createRecipe(text: "---\ntitle: Adobo\n---\nMix @soy sauce{1/2%cup}.\n", slug: nil)
-        rice = try vault.createRecipe(text: "---\ntitle: Garlic rice\n---\nFry @rice{2%cups}.\n", slug: nil)
+        adobo = try vault.createRecipe(
+            text: "---\ntitle: Adobo\nservings: 4\n---\nMix @soy sauce{1/2%cup} and @garlic{6%cloves}. "
+                + "Add @chicken thighs{2%lbs}.\n", slug: nil)
+        rice = try vault.createRecipe(
+            text: "---\ntitle: Garlic rice\n---\nFry @garlic{2%cloves}, then @rice{2%cups}.\n", slug: nil)
         try await open()
     }
 
@@ -159,6 +162,132 @@ final class PlanTests: XCTestCase {
         plan.refreshToday()
         XCTAssertEqual(plan.today, "2027-01-07")
         XCTAssertEqual(plan.day, "2027-01-08", "a day the owner chose stays")
+    }
+
+    // MARK: - Shopping for the week (US2)
+
+    private func review() async throws -> PlanReviewModel {
+        let range = try XCTUnwrap(plan.reviewRange, "the week has meals from today on")
+        let model = PlanReviewModel(
+            library: library, from: range.from, to: range.to, dates: plan.entryDates, today: plan.today)
+        await model.load()
+        XCTAssertEqual(model.phase, .ready)
+        return model
+    }
+
+    private func line(_ model: PlanReviewModel, _ name: String) throws -> PlanReviewLineDto {
+        try XCTUnwrap(model.lines.first { $0.name == name }, name)
+    }
+
+    /// "name quantity" of the lines to buy on the grocery list.
+    private func groceries() throws -> [String] {
+        try vault.groceryList().toBuy.flatMap(\.lines).map { "\($0.name) \($0.quantity ?? "-")" }.sorted()
+    }
+
+    func testTheReviewStartsTodaySelectsWhatThePantryLacksAndCancelAddsNothing() async throws {
+        try await add(adobo, "2027-01-04", .dinner) // yesterday
+        try await add(rice, "2027-01-05", .dinner)
+        _ = try vault.pantryAdd(name: "Rice")
+        let model = try await review()
+        XCTAssertEqual(model.from, "2027-01-05")
+        XCTAssertEqual(model.recipes.map(\.title), ["Garlic rice"], "yesterday is left out")
+        XCTAssertTrue(model.isSelected(try line(model, "garlic")))
+        XCTAssertEqual(try line(model, "rice").section, .inPantry)
+        XCTAssertFalse(model.isSelected(try line(model, "rice")))
+        XCTAssertEqual(model.detail(model.recipes[0]), "Today")
+        // Closing the sheet without adding:
+        XCTAssertTrue(try groceries().isEmpty)
+    }
+
+    func testLeavingOutIncludingAndServingsChangeTheLinesAndConfirmAddsTheSelection() async throws {
+        try await add(adobo, "2027-01-06", .dinner)
+        try await add(adobo, "2027-01-09", .dinner)
+        try await add(rice, "2027-01-06", .dinner)
+        let model = try await review()
+        XCTAssertEqual(model.detail(try XCTUnwrap(model.recipes.first { $0.id == adobo })), "Planned twice · Wed, Sat")
+        XCTAssertEqual(try line(model, "garlic").quantity, "14 cloves")
+        XCTAssertEqual(try line(model, "chicken thighs").quantity, "4 lbs")
+
+        let adoboRow = try XCTUnwrap(model.recipes.first { $0.id == adobo })
+        await model.setServings(adoboRow, 8)
+        XCTAssertEqual(try line(model, "chicken thighs").quantity, "8 lbs")
+        model.toggle(try line(model, "soy sauce"))
+        XCTAssertFalse(model.isSelected(try line(model, "soy sauce")))
+
+        let riceRow = try XCTUnwrap(model.recipes.first { $0.id == rice })
+        await model.setIncluded(riceRow, false)
+        XCTAssertEqual(try line(model, "garlic").quantity, "24 cloves", "rice left out; adobo at 8 servings, twice")
+        XCTAssertFalse(model.isSelected(try line(model, "soy sauce")), "choices survive a recalculation")
+        await model.setIncluded(try XCTUnwrap(model.recipes.first { $0.id == rice }), true)
+        XCTAssertNotNil(model.lines.first { $0.name == "rice" })
+
+        let added = await model.add()
+        XCTAssertEqual(added, model.selected.count)
+        XCTAssertEqual(try groceries(), ["chicken thighs 8 lbs", "garlic 26 cloves", "rice 2 cups"])
+        let credited = try vault.groceryList().recipes.map(\.title).sorted()
+        XCTAssertEqual(credited, ["Adobo", "Garlic rice"])
+    }
+
+    func testAChangedPlanReloadsTheReviewAndLaterPlanChangesLeaveTheList() async throws {
+        try await add(adobo, "2027-01-06", .dinner)
+        try await add(rice, "2027-01-06", .dinner)
+        let model = try await review()
+        // Adobo is planned again while the review is open.
+        try await add(adobo, "2027-01-07", .lunch)
+        let first = await model.add()
+        XCTAssertNil(first, "nothing is added from a review the plan has moved past")
+        XCTAssertTrue(model.refreshed)
+        XCTAssertEqual(model.recipes.first { $0.id == adobo }?.entries.count, 2)
+        XCTAssertTrue(try groceries().isEmpty)
+
+        let second = await model.add()
+        XCTAssertNotNil(second)
+        let list = try groceries()
+        try await plan.move(entry("Adobo"), to: "2027-01-08", meal: .lunch)
+        try await plan.remove(entry("Garlic rice"))
+        await wait("moved and removed") { self.planned == ["2027-01-07 lunch: Adobo", "2027-01-08 lunch: Adobo"] }
+        XCTAssertEqual(try groceries(), list, "the grocery list doesn't follow the plan")
+    }
+
+    func testAWeekWithNothingFromTodayOnHasNoReview() async throws {
+        try await add(adobo, "2027-01-04", .dinner)
+        XCTAssertNil(plan.reviewRange, "only yesterday is planned")
+        try await add(adobo, "2027-01-05", .lunch)
+        XCTAssertNotNil(plan.reviewRange)
+        plan.previousWeek()
+        await wait("last week") { self.plan.days.first?.date == "2026-12-28" }
+        XCTAssertNil(plan.reviewRange, "a past week")
+    }
+
+    // MARK: - Changing the plan (US3)
+
+    func testAMoveKeepsTheMealAcrossDaysMealsAndWeeksAndUndoPutsItBack() async throws {
+        try await add(adobo, "2027-01-05", .dinner)
+        let id = try entry("Adobo").id
+        try await plan.move(entry("Adobo"), to: "2027-01-07", meal: .lunch)
+        await wait("moved") { self.planned == ["2027-01-07 lunch: Adobo"] }
+        XCTAssertEqual(try entry("Adobo").id, id, "the same meal, not a copy")
+        XCTAssertEqual(plan.undo?.message, "Adobo moved to Thursday.")
+
+        try await plan.move(entry("Adobo"), to: "2027-01-12", meal: .breakfast)
+        await wait("next week") { self.planned.isEmpty }
+        try await plan.undoLast()
+        await wait("back on Thursday") { self.planned == ["2027-01-07 lunch: Adobo"] }
+
+        // A move to where it already is changes nothing and offers no Undo.
+        plan.undo = nil
+        try await plan.move(entry("Adobo"), to: "2027-01-07", meal: .lunch)
+        XCTAssertNil(plan.undo)
+    }
+
+    func testPlanningFromARecipeCanBeUndone() async throws {
+        try await plan.addWithUndo(rice, title: "Garlic rice", on: "2027-01-08", meal: .dinner)
+        await wait("planned") { self.planned == ["2027-01-08 dinner: Garlic rice"] }
+        XCTAssertEqual(plan.undo?.message, "Garlic rice planned for Friday, dinner.")
+        try await plan.addWithUndo(rice, title: "Garlic rice", on: "2027-01-05", meal: .lunch)
+        XCTAssertEqual(plan.undo?.message, "Garlic rice planned for today, lunch.")
+        try await plan.undoLast()
+        await wait("taken off again") { self.planned == ["2027-01-08 dinner: Garlic rice"] }
     }
 
     // MARK: - PlanDay (SC-006)

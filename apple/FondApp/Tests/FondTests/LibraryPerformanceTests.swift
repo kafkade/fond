@@ -222,5 +222,41 @@ final class LibraryPerformanceTests: XCTestCase {
             XCTAssertEqual(ids.count, 150)
             XCTAssertEqual(try vault.groceryRestore(ids: ids), 150)
         }
+
+        // Meal plan (#191, SC-004): 1,000 entries over about five months, 14
+        // recipes in the timed week (Monday 4 January 2027).
+        var gregorian = Calendar(identifier: .gregorian)
+        gregorian.timeZone = TimeZone(identifier: "UTC")!
+        let monday = try XCTUnwrap(PlanDay.date("2027-01-04", in: gregorian.timeZone))
+        func day(_ offset: Int) -> String {
+            PlanDay.text(for: gregorian.date(byAdding: .day, value: offset, to: monday)!, in: gregorian.timeZone)
+        }
+        let week = (0..<7).map(day)
+        let weekRecipes = [stew] + (1..<14).map { ids[$0 * 97] }
+        for (i, recipe) in weekRecipes.enumerated() {
+            _ = try vault.planAdd(recipe: recipe, date: week[i / 2], meal: i % 2 == 0 ? .dinner : .lunch)
+        }
+        for i in 0..<(1_000 - weekRecipes.count) {
+            let offset = i % 2 == 0 ? -(i / 14 + 1) : 7 + i / 14
+            _ = try vault.planAdd(recipe: ids[i % Self.recipes], date: day(offset), meal: MealDto.allCases[i % 4])
+        }
+        try time("plan week (1,000 entries)") {
+            let shown = try vault.planWeek(day: week[2], firstWeekday: 2)
+            XCTAssertEqual(shown.days.reduce(0) { $0 + $1.entryCount }, 14)
+        }
+        try time("plan add, move, and remove") {
+            let id = try vault.planAdd(recipe: probe, date: week[3], meal: .breakfast)
+            _ = try vault.planMove(id: id, date: week[4], meal: .snack)
+            XCTAssertEqual(try vault.planRemove(ids: [id]), [id])
+        }
+        try time("week review and add to groceries (14 recipes)") {
+            let choices = weekRecipes.map { PlanChoiceDto(recipe: $0, included: true, servings: nil) }
+            let review = try vault.planGroceryReview(from: week[0], to: week[6], choices: choices)
+            XCTAssertEqual(review.recipes.count, 14)
+            guard case .added(let added) = try vault.planAddToGroceries(
+                review: review, selected: review.lines.map(\.key)) else { return XCTFail("stale") }
+            XCTAssertFalse(added.isEmpty)
+            _ = try vault.groceryDelete(ids: added)
+        }
     }
 }

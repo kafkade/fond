@@ -41,20 +41,24 @@ private struct PlanEntryThumb: View {
     }
 }
 
-/// Open and Remove, on touch and hold or right-click.
+/// Move, Open, and Remove, on touch and hold or right-click, and as
+/// VoiceOver actions.
 private struct PlanEntryMenu: ViewModifier {
     @ObservedObject var plan: PlanModel
     let entry: PlanEntryDto
+    let move: () -> Void
     let open: () -> Void
     let failed: (String) -> Void
 
     func body(content: Content) -> some View {
         content
             .contextMenu {
+                Button("Move…", systemImage: "calendar", action: move)
                 Button("Open Recipe", systemImage: "book.closed", action: open)
                 Divider()
                 Button("Remove", systemImage: "trash", role: .destructive, action: remove)
             }
+            .accessibilityAction(named: "Move", move)
             .accessibilityAction(named: "Remove", remove)
     }
 
@@ -65,15 +69,24 @@ private struct PlanEntryMenu: ViewModifier {
     }
 }
 
-/// The Undo notice for the last remove or move, gone after eight seconds.
+/// The notice under the plan, gone after eight seconds: "8 items added."
+/// with Show List after shopping for the week, otherwise Undo for the last
+/// remove or move.
 private struct PlanUndoNotice: ViewModifier {
     @ObservedObject var plan: PlanModel
+    @Binding var added: Int?
     let failed: (String) -> Void
+    @Environment(\.libraryActions) private var actions
 
     func body(content: Content) -> some View {
         content
             .safeAreaInset(edge: .bottom) {
-                if let undo = plan.undo {
+                if let added {
+                    FloatingNotice(text: "\(added) \(added == 1 ? "item" : "items") added.", action: "Show List") {
+                        self.added = nil
+                        actions.showGroceries()
+                    }
+                } else if let undo = plan.undo {
                     FloatingNotice(text: undo.message, action: "Undo") {
                         Task {
                             do { try await plan.undoLast() } catch { failed("That couldn’t be undone.") }
@@ -85,6 +98,11 @@ private struct PlanUndoNotice: ViewModifier {
                 guard plan.undo != nil else { return }
                 try? await Task.sleep(for: .seconds(8))
                 if !Task.isCancelled { plan.undo = nil }
+            }
+            .task(id: added) {
+                guard added != nil else { return }
+                try? await Task.sleep(for: .seconds(8))
+                if !Task.isCancelled { added = nil }
             }
     }
 }
@@ -184,7 +202,13 @@ struct PlanRecipePicker: View {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
             TextField("Search", text: $query)
                 .textFieldStyle(.plain)
-                .onSubmit { if let first = found?.first { add(first) } }
+                // Return adds only an unambiguous match; otherwise it just
+                // closes the keyboard.
+                .onSubmit {
+                    if !query.trimmingCharacters(in: .whitespaces).isEmpty, let found, found.count == 1 {
+                        add(found[0])
+                    }
+                }
                 #if os(iOS)
                 .submitLabel(.done)
                 #endif
@@ -262,7 +286,7 @@ struct PlanRecipePicker: View {
         let request = request
         Task {
             do {
-                try await plan.add(recipe.id, on: request.date, meal: request.meal)
+                try await plan.addWithUndo(recipe.id, title: recipe.title, on: request.date, meal: request.meal)
                 dismiss()
             } catch {
                 problem = "\(recipe.title) couldn’t be planned."
@@ -282,6 +306,10 @@ struct PlanDayScreen: View {
     @State private var adding: PlanAddRequest?
     @State private var path: [PlanRecipeLink] = []
     @State private var problem: String?
+    @State private var shopping: PlanReviewRequest?
+    @State private var added: Int?
+    @State private var moving: PlanGridRequest?
+    @EnvironmentObject private var library: LibraryModel
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -311,11 +339,15 @@ struct PlanDayScreen: View {
             .navigationBarTitleDisplayMode(.large)
             #endif
             .navigationDestination(for: PlanRecipeLink.self) { RecipeView(recipeID: $0.id).id($0.id) }
-            .modifier(PlanUndoNotice(plan: plan, failed: { problem = $0 }))
+            .modifier(PlanUndoNotice(plan: plan, added: $added, failed: { problem = $0 }))
             .sheet(item: $adding) { request in
                 PlanRecipePicker(plan: plan, request: request)
                     .presentationDetents([.large])
             }
+            .sheet(item: $shopping) { request in
+                PlanReviewSheet(library: library, request: request) { added = $0 }
+            }
+            .sheet(item: $moving) { request in PlanWeekGrid(plan: plan, request: request) }
             .modifier(PlanProblemAlert(problem: $problem))
             .animation(reduceMotion ? nil : .default, value: plan.week)
         }
@@ -344,10 +376,22 @@ struct PlanDayScreen: View {
     private var summary: some View {
         if plan.isThisWeek || (plan.days.first?.date ?? "") > plan.today {
             let n = plan.mealsFromToday
-            Text(n == 1 ? "1 meal from today" : "\(n) meals from today")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .padding(.top, 6)
+            let layout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout())
+            layout {
+                Text(n == 1 ? "1 meal from today" : "\(n) meals from today")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                if !typeSize.isAccessibilitySize { Spacer() }
+                if let range = plan.reviewRange {
+                    Button("Add to Groceries", systemImage: "cart.badge.plus") {
+                        shopping = PlanReviewRequest(
+                            from: range.from, to: range.to, dates: plan.entryDates, today: plan.today)
+                    }
+                    .font(.subheadline)
+                }
+            }
+            .padding(.top, 6)
         }
     }
 
@@ -366,7 +410,7 @@ struct PlanDayScreen: View {
     }
 
     private func mealView(_ meal: PlanMealDto, on date: String) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 10) {
                 let layout = typeSize.isAccessibilitySize
                     ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
@@ -383,18 +427,18 @@ struct PlanDayScreen: View {
                     Button("Add to \(m.title)", systemImage: "plus") { adding = PlanAddRequest(date: date, meal: m) }
                         .labelStyle(.iconOnly)
                         .font(.title3)
-                        .frame(minWidth: 44, minHeight: 44)
+                        .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
                 }
             }
             ForEach(meal.entries, id: \.id) { entry in
-                entryView(entry, meal: meal)
+                entryView(entry, meal: meal, on: date)
             }
         }
         .padding(.vertical, 4)
     }
 
     @ViewBuilder
-    private func entryView(_ entry: PlanEntryDto, meal: PlanMealDto) -> some View {
+    private func entryView(_ entry: PlanEntryDto, meal: PlanMealDto, on date: String) -> some View {
         let recipe = plan.recipe(entry.recipe)
         let time = recipe.map { RecipeFormat.duration($0.totalTimeMinutes, fallback: $0.totalTime) } ?? ""
         NavigationLink(value: PlanRecipeLink(id: entry.recipe)) {
@@ -419,7 +463,9 @@ struct PlanDayScreen: View {
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(entry.title), \(meal.title.lowercased())")
         .modifier(PlanEntryMenu(
-            plan: plan, entry: entry, open: { path.append(PlanRecipeLink(id: entry.recipe)) },
+            plan: plan, entry: entry,
+            move: { moving = PlanGridRequest(mode: .move(entry, from: date, meal: meal.key)) },
+            open: { path.append(PlanRecipeLink(id: entry.recipe)) },
             failed: { problem = $0 }))
     }
 }
@@ -525,12 +571,18 @@ struct PlanRecipeSource: View {
     }
 }
 
-/// What is dragged onto the board: a recipe to plan.
+/// What is dragged onto the board: a recipe to plan, or a planned meal to
+/// move.
 enum PlanDrag {
-    private static let prefix = "fond-plan-recipe:"
+    private static let recipePrefix = "fond-plan-recipe:"
+    private static let entryPrefix = "fond-plan-entry:"
 
-    static func recipe(_ id: String) -> String { prefix + id }
-    static func recipeID(_ text: String) -> String? {
+    static func recipe(_ id: String) -> String { recipePrefix + id }
+    static func entry(_ id: String) -> String { entryPrefix + id }
+    static func recipeID(_ text: String) -> String? { strip(recipePrefix, text) }
+    static func entryID(_ text: String) -> String? { strip(entryPrefix, text) }
+
+    private static func strip(_ prefix: String, _ text: String) -> String? {
         text.hasPrefix(prefix) ? String(text.dropFirst(prefix.count)) : nil
     }
 }
@@ -543,7 +595,12 @@ struct PlanBoard: View {
     @State private var path: [PlanRecipeLink] = []
     @State private var adding: PlanAddRequest?
     @State private var target: PlanAddRequest?
+    @State private var hovered: String?
     @State private var problem: String?
+    @State private var shopping: PlanReviewRequest?
+    @State private var added: Int?
+    @State private var moving: PlanGridRequest?
+    @EnvironmentObject private var library: LibraryModel
 
     /// The four meals, then any other meal planned this week.
     private var rows: [(key: String, meal: MealDto?, title: String)] {
@@ -567,12 +624,11 @@ struct PlanBoard: View {
                     // The week shares the width; narrower than 96 pt a day,
                     // it scrolls sideways instead.
                     let column = max(96, (space.size.width - Self.labelWidth) / 7)
-                    ScrollViewReader { scroller in
                     ScrollView([.horizontal, .vertical]) {
                         Grid(horizontalSpacing: 0, verticalSpacing: 0) {
                             GridRow {
                                 Color.clear.frame(width: Self.labelWidth, height: 1)
-                                ForEach(plan.days) { header($0, width: column).id($0.date) }
+                                ForEach(plan.days) { header($0, width: column).id($0.date).scrollTargetLayout() }
                             }
                             ForEach(rows, id: \.key) { row in
                                 Divider().gridCellUnsizedAxes(.horizontal)
@@ -592,12 +648,8 @@ struct PlanBoard: View {
                         }
                     }
                     .defaultScrollAnchor(.topLeading)
-                    // When the week doesn't fit, open on today's column.
-                    .task(id: plan.week?.days.first?.date) {
-                        guard plan.isThisWeek, column * 7 + Self.labelWidth > space.size.width else { return }
-                        scroller.scrollTo(plan.today, anchor: .topLeading)
-                    }
-                    }
+                    // Narrower than the week, it scrolls a whole day at a time.
+                    .scrollTargetBehavior(.viewAligned)
                 }
             }
             .navigationTitle("Plan")
@@ -607,13 +659,35 @@ struct PlanBoard: View {
                     ControlGroup {
                         Button("Previous Week", systemImage: "chevron.left") { plan.previousWeek() }
                         Button("This Week") { plan.showToday() }
-                            .disabled(plan.isThisWeek)
                         Button("Next Week", systemImage: "chevron.right") { plan.nextWeek() }
                     }
                 }
+                ToolbarItem {
+                    // Title and icon, which a toolbar would otherwise reduce to
+                    // the icon on iPad.
+                    Button {
+                        if let range = plan.reviewRange {
+                            shopping = PlanReviewRequest(
+                                from: range.from, to: range.to, dates: plan.entryDates, today: plan.today)
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "cart.badge.plus")
+                            Text("Add to Groceries")
+                        }
+                    }
+                    .accessibilityLabel("Add to Groceries")
+                    .disabled(plan.reviewRange == nil)
+                    .help(plan.reviewRange == nil
+                          ? "Plan meals from today on to shop for them" : "Add this week’s ingredients to the grocery list")
+                }
             }
+            .sheet(item: $shopping) { request in
+                PlanReviewSheet(library: library, request: request) { added = $0 }
+            }
+            .sheet(item: $moving) { request in PlanWeekGrid(plan: plan, request: request) }
             .navigationDestination(for: PlanRecipeLink.self) { RecipeView(recipeID: $0.id).id($0.id) }
-            .modifier(PlanUndoNotice(plan: plan, failed: { problem = $0 }))
+            .modifier(PlanUndoNotice(plan: plan, added: $added, failed: { problem = $0 }))
             #if os(iOS)
             .sheet(item: $adding) { request in PlanRecipePicker(plan: plan, request: request) }
             #endif
@@ -652,6 +726,15 @@ struct PlanBoard: View {
         let entries = day.meals.first { $0.key == key }?.entries ?? []
         let request = meal.map { PlanAddRequest(date: day.date, meal: $0) }
         let targeted = request != nil && target == request
+        // + only where there's room to plan: empty squares from today on.
+        // Filled or past squares show it on hover (Mac); iPad keeps it on
+        // filled ones, since touch has no hover. Every square has an Add
+        // action for VoiceOver.
+        #if os(macOS)
+        let plus = (entries.isEmpty && day.date >= plan.today) || hovered == request?.id
+        #else
+        let plus = day.date >= plan.today || !entries.isEmpty
+        #endif
         return VStack(alignment: .leading, spacing: 8) {
             ForEach(entries, id: \.id) { entry in
                 Button { path.append(PlanRecipeLink(id: entry.recipe)) } label: {
@@ -667,17 +750,31 @@ struct PlanBoard: View {
                 .buttonStyle(.plain)
                 .help("Open \(entry.title)")
                 .accessibilityLabel("\(entry.title), \(key), \(PlanDay.spoken(day.date))")
+                .draggable(PlanDrag.entry(entry.id)) {
+                    Label(entry.title, systemImage: "fork.knife").padding(8)
+                }
                 .modifier(PlanEntryMenu(
-                    plan: plan, entry: entry, open: { path.append(PlanRecipeLink(id: entry.recipe)) },
+                    plan: plan, entry: entry,
+                    move: { moving = PlanGridRequest(mode: .move(entry, from: day.date, meal: key)) },
+                    open: { path.append(PlanRecipeLink(id: entry.recipe)) },
                     failed: { problem = $0 }))
             }
             if let request {
                 addButton(request, label: "Add to \(request.meal.title), \(PlanDay.spoken(day.date))")
+                    .opacity(plus ? 1 : 0)
+                    .accessibilityHidden(!plus)
             }
         }
         .padding(8)
         .frame(width: width, alignment: .topLeading)
-        .frame(minHeight: 110, alignment: .topLeading)
+        .frame(minHeight: 110, maxHeight: .infinity, alignment: .topLeading)
+        .contentShape(Rectangle())
+        #if os(macOS)
+        .onHover { inside in
+            if inside { hovered = request?.id } else if hovered == request?.id { hovered = nil }
+        }
+        #endif
+        .accessibilityAction(named: "Add") { if let request { adding = request } }
         .background(day.date == plan.today ? FondTheme.olive.opacity(0.06) : .clear)
         .overlay {
             if targeted {
@@ -687,10 +784,21 @@ struct PlanBoard: View {
             }
         }
         .dropDestination(for: String.self) { items, _ in
-            guard let request, let id = items.compactMap(PlanDrag.recipeID).first else { return false }
+            guard let request else { return false }
+            if let id = items.compactMap(PlanDrag.recipeID).first {
+                Task {
+                    do { try await plan.add(id, on: request.date, meal: request.meal) } catch {
+                        problem = "The recipe couldn’t be planned."
+                    }
+                }
+                return true
+            }
+            guard let id = items.compactMap(PlanDrag.entryID).first,
+                  let entry = plan.days.flatMap({ $0.meals.flatMap(\.entries) }).first(where: { $0.id == id })
+            else { return false }
             Task {
-                do { try await plan.add(id, on: request.date, meal: request.meal) } catch {
-                    problem = "The recipe couldn’t be planned."
+                do { try await plan.move(entry, to: request.date, meal: request.meal) } catch {
+                    problem = "The meal couldn’t be moved."
                 }
             }
             return true
@@ -719,5 +827,482 @@ struct PlanBoard: View {
             .foregroundStyle(.secondary)
             .frame(minWidth: 44, minHeight: 44, alignment: .topLeading)
         #endif
+    }
+}
+
+// MARK: - Shop for the week
+
+/// The week's review to open: the days it covers.
+struct PlanReviewRequest: Identifiable {
+    let id = UUID()
+    let from: String
+    let to: String
+    let dates: [String: String]
+    let today: String
+}
+
+/// Add to Groceries for the week (D3-A), as the owner chose it (T026): one
+/// combined list, To Buy selected, with the recipes a row away (iPhone) or
+/// beside it (Mac, iPad) to leave one out or change its servings.
+struct PlanReviewSheet: View {
+    @StateObject private var review: PlanReviewModel
+    private let library: LibraryModel
+    let added: (Int) -> Void
+    @Environment(\.dismiss) private var dismiss
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    #endif
+
+    init(library: LibraryModel, request: PlanReviewRequest, added: @escaping (Int) -> Void) {
+        _review = StateObject(wrappedValue: PlanReviewModel(
+            library: library, from: request.from, to: request.to, dates: request.dates, today: request.today))
+        self.library = library
+        self.added = added
+    }
+
+    private var sideBySide: Bool {
+        #if os(iOS)
+        sizeClass == .regular
+        #else
+        true
+        #endif
+    }
+
+    var body: some View {
+        NavigationStack {
+            content
+                .navigationTitle("Add to Groceries")
+                .navigationSubtitle(PlanDay.range(review.from, review.to))
+                #if os(iOS)
+                .navigationBarTitleDisplayMode(.inline)
+                #endif
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                    ToolbarItem(placement: .confirmationAction) {
+                        let n = review.selected.count
+                        Button(n == 0 ? "Add" : "Add \(n)") { add() }
+                            #if os(iOS)
+                            .buttonStyle(.borderedProminent)
+                            #endif
+                            .disabled(review.phase != .ready || n == 0 || review.adding)
+                            .accessibilityLabel("Add \(n) to Groceries")
+                    }
+                }
+        }
+        .tint(FondTheme.olive)
+        #if os(macOS)
+        .frame(width: 860, height: 560)
+        #endif
+        .task { await review.load() }
+        .alert("Too many items to add at once", isPresented: $review.tooLarge) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Nothing was added. Leave out a recipe or two, then add those separately.")
+        }
+        .alert("Groceries", isPresented: $review.failed) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Those items couldn’t be added.")
+        }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch review.phase {
+        case .loading:
+            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+        case .unavailable(let message):
+            ContentUnavailableView("Nothing to add", systemImage: "cart", description: Text(message))
+        case .ready:
+            if sideBySide {
+                HStack(spacing: 0) {
+                    PlanReviewRecipes(review: review, showsHint: false)
+                        .frame(width: 360)
+                    Divider()
+                    lineList(withRecipesRow: false)
+                }
+            } else {
+                lineList(withRecipesRow: true)
+            }
+        }
+    }
+
+    private func lineList(withRecipesRow: Bool) -> some View {
+        List {
+            if review.refreshed || withRecipesRow || (review.toBuy.isEmpty && !review.inPantry.isEmpty) {
+                Section {
+                    if review.refreshed {
+                        Text("Your plan changed, so check this again. Nothing was added yet.")
+                            .font(.subheadline)
+                            .listRowSeparator(.hidden)
+                    }
+                    if withRecipesRow {
+                        NavigationLink {
+                            PlanReviewRecipes(review: review, showsHint: true)
+                                .navigationTitle("Recipes")
+                                .navigationSubtitle(PlanDay.range(review.from, review.to))
+                        } label: {
+                            recipesSummary
+                        }
+                    }
+                    if review.toBuy.isEmpty, !review.inPantry.isEmpty {
+                        Text("Your pantry has everything. Select anything you’re low on.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .listRowSeparator(.hidden)
+                    }
+                }
+            }
+            section("To Buy", review.toBuy)
+            section("In Your Pantry", review.inPantry)
+            section("Optional", review.optional)
+        }
+        .listStyle(.plain)
+    }
+
+    private var recipesSummary: some View {
+        HStack(spacing: 12) {
+            HStack(spacing: 4) {
+                ForEach(review.included.prefix(5), id: \.id) { recipe in
+                    if let summary = library.plan.recipe(recipe.id) {
+                        RecipeThumbnail(recipe: summary, side: 30)
+                    } else {
+                        Text(recipe.title.first.map { String($0).uppercased() } ?? "·")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(FondTheme.olive)
+                            .frame(width: 30, height: 30)
+                            .background(FondTheme.olive.opacity(0.12), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    }
+                }
+            }
+            .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                let n = review.included.count
+                Text(n == 1 ? "1 recipe" : "\(n) recipes").font(.headline)
+                Text(review.leftOut == 0 ? "None left out" : "\(review.leftOut) left out")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(10)
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .listRowSeparator(.hidden)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Leave one out, or change servings")
+    }
+
+    @ViewBuilder
+    private func section(_ title: String, _ lines: [PlanReviewLineDto]) -> some View {
+        if !lines.isEmpty {
+            Section("\(title) · \(lines.count)") {
+                ForEach(lines, id: \.key) { line in
+                    SelectableRow(selected: review.isSelected(line)) {
+                        review.toggle(line)
+                    } content: {
+                        PlanReviewLineRow(line: line)
+                    }
+                    #if os(iOS)
+                    .listRowInsets(.vertical, 0)
+                    #endif
+                }
+            }
+        }
+    }
+
+    private func add() {
+        Task {
+            if let count = await review.add() {
+                added(count)
+                dismiss()
+            }
+        }
+    }
+}
+
+/// The planned recipes in the review: include each or leave it out, and
+/// change its servings.
+private struct PlanReviewRecipes: View {
+    @ObservedObject var review: PlanReviewModel
+    let showsHint: Bool
+
+    var body: some View {
+        List {
+            if showsHint {
+                Text("Leave one out, or change how many you’re cooking for. Amounts update as you go.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .listRowSeparator(.hidden)
+            }
+            Section("Recipes · \(review.included.count)") {
+                ForEach(review.recipes, id: \.id) { recipe in
+                    row(recipe)
+                }
+            }
+        }
+        .listStyle(.plain)
+    }
+
+    private func row(_ recipe: PlanReviewRecipeDto) -> some View {
+        HStack(spacing: 12) {
+            SelectableRow(selected: recipe.included) {
+                Task { await review.setIncluded(recipe, !recipe.included) }
+            } content: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(recipe.title).foregroundStyle(recipe.included ? .primary : .secondary)
+                    Text(review.detail(recipe)).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            if recipe.included, let servings = recipe.servings, recipe.baseServings != nil {
+                Stepper(value: Binding(
+                    get: { Int(servings) },
+                    set: { new in Task { await review.setServings(recipe, UInt32(max(1, new))) } }
+                ), in: 1...99) {
+                    Text("\(servings)").monospacedDigit()
+                }
+                .fixedSize()
+                .accessibilityLabel("Servings for \(recipe.title)")
+                .accessibilityValue("\(servings)")
+            }
+        }
+    }
+}
+
+/// One line of the review: the name over the recipes it's for, and the
+/// combined amount.
+private struct PlanReviewLineRow: View {
+    let line: PlanReviewLineDto
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var quantity: String { line.quantity.map(KitchenNumerals.typographic) ?? "" }
+
+    private var note: String {
+        let pantry = line.matchedName.flatMap { name in
+            name.compare(line.name, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame ? nil : "as \(name)"
+        }
+        return ([pantry] + [line.recipes.map(\.title).joined(separator: " · ")]
+                + [line.onList ? "Already on your list" : nil])
+            .compactMap { $0?.isEmpty == false ? $0 : nil }.joined(separator: " · ")
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(line.name)
+                if typeSize.isAccessibilitySize, !quantity.isEmpty { amount }
+                if !note.isEmpty {
+                    Text(note).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                }
+            }
+            if !typeSize.isAccessibilitySize {
+                Spacer(minLength: 8)
+                amount.layoutPriority(1)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(
+            [line.name, quantity.isEmpty ? nil : KitchenNumerals.spoken(quantity), note.isEmpty ? nil : note]
+                .compactMap { $0 }.joined(separator: ", "))
+    }
+
+    private var amount: some View {
+        Text(quantity).monospacedDigit().foregroundStyle(.secondary)
+    }
+}
+
+
+// MARK: - The week grid
+
+/// Moving a meal, or planning a recipe from its screen.
+struct PlanGridRequest: Identifiable {
+    enum Mode {
+        /// A planned meal and the day and meal (stored key) it is in.
+        case move(PlanEntryDto, from: String, meal: String)
+        case add(recipe: String, title: String)
+    }
+
+    let id = UUID()
+    let mode: Mode
+}
+
+/// One week of days by meals, showing what's planned: one tap on a square
+/// moves the meal there, or plans the recipe, with Undo (plan Revisions, T015).
+struct PlanWeekGrid: View {
+    @ObservedObject var plan: PlanModel
+    let request: PlanGridRequest
+    /// Called with the Undo message after a recipe is planned.
+    var planned: ((String) -> Void)?
+    @EnvironmentObject private var library: LibraryModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var day: String?
+    @State private var week: PlanWeekDto?
+    @State private var chosen: String?
+    @State private var problem: String?
+    @ScaledMetric(relativeTo: .subheadline) private var labelWidth: CGFloat = 52
+    @ScaledMetric(relativeTo: .body) private var squareHeight: CGFloat = 48
+
+    private var title: String {
+        switch request.mode {
+        case .move(let entry, _, _): "Move \(entry.title)"
+        case .add: "Add to Plan"
+        }
+    }
+
+    private var subtitle: String {
+        switch request.mode {
+        case .move(_, let date, let meal):
+            let day = date == plan.today ? "today" : PlanDay.weekday(date)
+            return "From \(day) \(MealDto.allCases.first { $0.title.lowercased() == meal }?.title.lowercased() ?? meal)"
+        case .add(_, let title): return title
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Text(range).font(.headline)
+                    Spacer()
+                    Button("Previous Week", systemImage: "chevron.left") { show(week?.previous) }
+                        .labelStyle(.iconOnly)
+                        .disabled(week?.previous == nil)
+                    Button("Next Week", systemImage: "chevron.right") { show(week?.next) }
+                        .labelStyle(.iconOnly)
+                        .disabled(week?.next == nil)
+                }
+                .font(.title3)
+                grid
+                Spacer(minLength: 0)
+            }
+            .padding()
+            .navigationTitle(title)
+            .navigationSubtitle(subtitle)
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel", systemImage: "xmark") { dismiss() }
+                }
+            }
+        }
+        .tint(FondTheme.olive)
+        #if os(macOS)
+        .frame(width: 460, height: 520)
+        #else
+        .presentationDetents([.large])
+        #endif
+        .task(id: day) { await load() }
+        .modifier(PlanProblemAlert(problem: $problem))
+    }
+
+    private var range: String {
+        guard let first = week?.days.first?.date, let last = week?.days.last?.date else { return "" }
+        return PlanDay.range(first, last)
+    }
+
+    private var grid: some View {
+        Grid(horizontalSpacing: 6, verticalSpacing: 6) {
+            GridRow {
+                Color.clear.frame(width: labelWidth, height: 1)
+                ForEach(MealDto.allCases) { meal in
+                    Text(meal.title).font(.caption).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity)
+                }
+            }
+            ForEach(week?.days ?? []) { day in
+                GridRow {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(day.date == plan.today ? "Today" : PlanDay.shortWeekday(day.date))
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(day.date == plan.today ? FondTheme.olive
+                                             : day.date < plan.today ? .secondary : .primary)
+                        Text(PlanDay.short(day.date)).font(.caption2).foregroundStyle(.secondary)
+                    }
+                    .frame(width: labelWidth, alignment: .leading)
+                    .accessibilityHidden(true)
+                    ForEach(MealDto.allCases) { meal in square(day, meal) }
+                }
+            }
+        }
+    }
+
+    private func isOrigin(_ date: String, _ meal: MealDto) -> Bool {
+        if case .move(_, let from, let key) = request.mode { return from == date && key == meal.title.lowercased() }
+        return false
+    }
+
+    private func square(_ day: PlanDayDto, _ meal: MealDto) -> some View {
+        let entries = day.meals.first { $0.meal == meal }?.entries ?? []
+        let origin = isOrigin(day.date, meal)
+        let key = "\(day.date):\(meal)"
+        let picked = chosen == key
+        return Button { choose(day.date, meal) } label: {
+            ZStack {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(picked ? AnyShapeStyle(FondTheme.olive) : AnyShapeStyle(.quaternary.opacity(0.5)))
+                if picked {
+                    Image(systemName: "checkmark").font(.headline).foregroundStyle(.white)
+                } else if origin {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(.secondary, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                    Text("Here").font(.caption).foregroundStyle(.secondary)
+                } else {
+                    HStack(spacing: 2) {
+                        ForEach(entries.prefix(2), id: \.id) { entry in
+                            PlanEntryThumb(plan: plan, entry: entry, side: 26)
+                        }
+                    }
+                }
+            }
+            .frame(height: squareHeight)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(origin || chosen != nil)
+        .accessibilityLabel(label(day.date, meal, entries: entries.count, origin: origin))
+    }
+
+    private func label(_ date: String, _ meal: MealDto, entries: Int, origin: Bool) -> String {
+        let planned = entries == 0 ? "nothing planned" : entries == 1 ? "1 meal planned" : "\(entries) meals planned"
+        return [PlanDay.spoken(date), date == plan.today ? "today" : nil, meal.title.lowercased(),
+                origin ? "where it is now" : planned].compactMap { $0 }.joined(separator: ", ")
+    }
+
+    private func show(_ date: String?) {
+        if let date { day = date }
+    }
+
+    private func load() async {
+        let (day, first) = (day ?? start, plan.firstWeekday)
+        if self.day == nil { self.day = day }
+        let found = try? await library.perform { vault, _ in try vault.planWeek(day: day, firstWeekday: first) }
+        if let found { week = found }
+    }
+
+    /// The meal's own week, or this week when adding.
+    private var start: String {
+        if case .move(_, let from, _) = request.mode { return from }
+        return plan.today
+    }
+
+    private func choose(_ date: String, _ meal: MealDto) {
+        chosen = "\(date):\(meal)"
+        Task {
+            do {
+                switch request.mode {
+                case .move(let entry, _, _):
+                    try await plan.move(entry, to: date, meal: meal)
+                case .add(let recipe, let title):
+                    try await plan.addWithUndo(recipe, title: title, on: date, meal: meal)
+                    if let message = plan.undo?.message { planned?(message) }
+                }
+                try? await Task.sleep(for: .milliseconds(250))
+                dismiss()
+            } catch {
+                chosen = nil
+                problem = "That couldn’t be saved."
+            }
+        }
     }
 }

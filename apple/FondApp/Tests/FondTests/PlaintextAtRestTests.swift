@@ -147,6 +147,21 @@ final class PlaintextAtRestTests: XCTestCase {
         try await groceries.undoLast()
         try await eventually("back in the cart") { groceries.list.inCart.count == 2 }
 
+        // Meal plan (#191): plan the marked recipe from its screen, move it,
+        // and shop for the week, which puts its marked ingredient on the list.
+        let plan = library.plan
+        let today = PlanDay.today()
+        try await plan.addWithUndo(id, title: "\(marker) Adobo", on: today, meal: .dinner)
+        try await eventually("planned") { plan.days.contains { $0.entryCount == 1 } }
+        let planned = try XCTUnwrap(plan.days.flatMap { $0.meals.flatMap(\.entries) }.first)
+        try await plan.move(planned, to: today, meal: .lunch)
+        try await eventually("moved") { plan.undo != nil }
+        let week = PlanReviewModel(library: library, from: today, to: today, dates: plan.entryDates, today: today)
+        await week.load()
+        await week.setIncluded(try XCTUnwrap(week.recipes.first), true)
+        let shopped = await week.add()
+        XCTAssertNotNil(shopped)
+
         // Delete and restore.
         _ = try vault.deleteRecipe(id: id)
         _ = try vault.restoreRecipeWithPhotos(id: id)

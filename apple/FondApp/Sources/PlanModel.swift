@@ -99,6 +99,7 @@ final class PlanModel: ObservableObject {
     /// entry was: no text but the title shown in the notice.
     struct Undo: Equatable {
         enum Change: Equatable {
+            case added(String)
             case removed([String])
             case moved(id: String, from: PlanSlotDto)
         }
@@ -221,6 +222,13 @@ final class PlanModel: ObservableObject {
         try await change { try $0.planAdd(recipe: recipe, date: date, meal: meal) }
     }
 
+    /// Plan a recipe from the week grid; Undo takes it off again.
+    func addWithUndo(_ recipe: String, title: String, on date: String, meal: MealDto) async throws {
+        guard let id = try await add(recipe, on: date, meal: meal) else { return }
+        let when = date == today ? "today" : PlanDay.weekday(date)
+        undo = Undo(change: .added(id), message: "\(title) planned for \(when), \(meal.title.lowercased()).")
+    }
+
     func remove(_ entry: PlanEntryDto) async throws {
         guard let ids = try await change({ try $0.planRemove(ids: [entry.id]) }), !ids.isEmpty else { return }
         undo = Undo(change: .removed(ids), message: "\(entry.title) removed.")
@@ -239,6 +247,7 @@ final class PlanModel: ObservableObject {
         self.undo = nil
         do {
             switch undo.change {
+            case .added(let id): try await change { try $0.planRemove(ids: [id]) }
             case .removed(let ids): try await change { try $0.planRestore(ids: ids) }
             case .moved(let id, let slot): try await change { try $0.planMoveBack(id: id, slot: slot) }
             }
@@ -257,5 +266,148 @@ final class PlanModel: ObservableObject {
         }
         if library.isLive(session) { reload() }
         return value ?? nil
+    }
+}
+
+extension PlanModel {
+    /// The days Add to Groceries reviews: from the later of today and the
+    /// week's first day to its last. `nil` for a past week or one with
+    /// nothing planned from today on.
+    var reviewRange: (from: String, to: String)? {
+        guard let first = days.first?.date, let last = days.last?.date, last >= today, mealsFromToday > 0
+        else { return nil }
+        return (max(first, today), last)
+    }
+
+    /// Where each entry of the shown week is, for the review's "Today, Sat".
+    var entryDates: [String: String] {
+        var out: [String: String] = [:]
+        for day in days { for meal in day.meals { for e in meal.entries { out[e.id] = day.date } } }
+        return out
+    }
+}
+
+/// The week's grocery review (#191, D3-A): every planned recipe from today on,
+/// as one list. What the pantry doesn't cover starts selected; recipes already
+/// on the list start left out. Tied to the session it opened in, so a relock
+/// can never add to the next one.
+@MainActor
+final class PlanReviewModel: ObservableObject {
+    enum Phase: Equatable {
+        case loading
+        case ready
+        case unavailable(String)
+    }
+
+    @Published private(set) var phase: Phase = .loading
+    @Published private(set) var review: PlanReviewDto?
+    /// The plan or a recipe changed since the review was shown; nothing was
+    /// added.
+    @Published private(set) var refreshed = false
+    @Published private(set) var adding = false
+    @Published var tooLarge = false
+    @Published var failed = false
+
+    let from: String
+    let to: String
+    /// Entry ID → its date, from the week on screen.
+    let dates: [String: String]
+    let today: String
+    private let library: LibraryModel
+    private let session: LibrarySession?
+    private var choices: [String: PlanChoiceDto] = [:]
+    /// Lines the owner turned on or off, by key, so a reload keeps them.
+    private var overrides: [String: Bool] = [:]
+
+    init(library: LibraryModel, from: String, to: String, dates: [String: String], today: String) {
+        self.library = library
+        self.from = from
+        self.to = to
+        self.dates = dates
+        self.today = today
+        session = library.currentSession
+    }
+
+    var recipes: [PlanReviewRecipeDto] { review?.recipes ?? [] }
+    var lines: [PlanReviewLineDto] { review?.lines ?? [] }
+    var toBuy: [PlanReviewLineDto] { lines.filter { $0.section == .toBuy } }
+    var inPantry: [PlanReviewLineDto] { lines.filter { $0.section == .inPantry } }
+    var optional: [PlanReviewLineDto] { lines.filter { $0.section == .optional } }
+    var included: [PlanReviewRecipeDto] { recipes.filter(\.included) }
+    var leftOut: Int { recipes.count - included.count }
+
+    func isSelected(_ line: PlanReviewLineDto) -> Bool { overrides[line.key] ?? line.selected }
+    var selected: [PlanReviewLineDto] { lines.filter(isSelected) }
+
+    func toggle(_ line: PlanReviewLineDto) { overrides[line.key] = !isSelected(line) }
+
+    func setIncluded(_ recipe: PlanReviewRecipeDto, _ on: Bool) async {
+        choices[recipe.id] = PlanChoiceDto(recipe: recipe.id, included: on, servings: choices[recipe.id]?.servings)
+        await load()
+    }
+
+    func setServings(_ recipe: PlanReviewRecipeDto, _ servings: UInt32) async {
+        guard servings >= 1 else { return }
+        choices[recipe.id] = PlanChoiceDto(recipe: recipe.id, included: choices[recipe.id]?.included, servings: servings)
+        await load()
+    }
+
+    /// "Planned twice · Today, Sat", "Wednesday", or why it's left out.
+    func detail(_ recipe: PlanReviewRecipeDto) -> String {
+        if let problem = recipe.problem {
+            return problem == .noIngredients ? "Lists no ingredients" : "Its ingredients couldn’t be read"
+        }
+        if recipe.onList, !recipe.included { return "Already on your list" }
+        let dated = recipe.entries.compactMap { dates[$0] }.sorted()
+        let when = dated.map { day in
+            day == today ? "Today" : dated.count == 1 ? PlanDay.weekday(day) : PlanDay.shortWeekday(day)
+        }.joined(separator: ", ")
+        let times = recipe.entries.count
+        let planned = times == 2 ? "Planned twice" : times > 2 ? "Planned \(times) times" : nil
+        return [planned, when.isEmpty ? nil : when].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    func load() async {
+        guard let session else { return phase = .unavailable("The library is locked.") }
+        let (from, to, choices) = (from, to, Array(choices.values))
+        do {
+            guard let found = try await library.perform(in: session, { vault, _ in
+                try vault.planGroceryReview(from: from, to: to, choices: choices)
+            }) else { return }
+            review = found
+            phase = found.recipes.isEmpty ? .unavailable("Nothing is planned from today on.") : .ready
+        } catch {
+            phase = .unavailable("The plan couldn’t be read.")
+        }
+    }
+
+    /// Add the selected lines as one change. Returns how many lines were
+    /// added, or `nil` when nothing was (stale, too large, or failed).
+    func add() async -> Int? {
+        guard let session, let review, phase == .ready, !adding else { return nil }
+        let keys = selected.map(\.key)
+        guard !keys.isEmpty else { return nil }
+        adding = true
+        defer { adding = false }
+        do {
+            let outcome = try await library.perform(in: session) { vault, session in
+                try session.admit { try vault.planAddToGroceries(review: review, selected: keys) }
+            } ?? nil
+            switch outcome {
+            case .added?:
+                library.groceries.reload()
+                return keys.count
+            case .stale?:
+                refreshed = true
+                await load()
+            case nil:
+                break
+            }
+        } catch FondError.TooLarge {
+            tooLarge = true
+        } catch {
+            failed = true
+        }
+        return nil
     }
 }
