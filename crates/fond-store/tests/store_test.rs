@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::path::Path;
+use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 
 use fond_domain::parse_cook;
@@ -578,8 +579,14 @@ fn recovery_after_db_deletion() {
 // Performance
 // ═══════════════════════════════════════════════════════════════════
 
+/// The timing tests take turns: run in parallel, the search was timed during
+/// the other test's 1,000-recipe reindex, which on CI's 3-core Mac pushed it
+/// past its budget.
+static TIMING: Mutex<()> = Mutex::new(());
+
 #[test]
 fn performance_1k_reindex() {
+    let _turn = TIMING.lock().unwrap_or_else(PoisonError::into_inner);
     let tmp = TempDir::new().unwrap();
     let recipes_dir = tmp.path().join("recipes");
     generate_synthetic(&recipes_dir, 1000);
@@ -606,6 +613,7 @@ fn performance_1k_reindex() {
 
 #[test]
 fn performance_search_1k() {
+    let _turn = TIMING.lock().unwrap_or_else(PoisonError::into_inner);
     let tmp = TempDir::new().unwrap();
     let recipes_dir = tmp.path().join("recipes");
     generate_synthetic(&recipes_dir, 1000);
