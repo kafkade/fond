@@ -227,9 +227,9 @@ final class LibraryPerformanceTests: XCTestCase {
         // recipes in the timed week (Monday 4 January 2027).
         var gregorian = Calendar(identifier: .gregorian)
         gregorian.timeZone = TimeZone(identifier: "UTC")!
-        let monday = try XCTUnwrap(PlanDay.date("2027-01-04", in: gregorian.timeZone))
+        let monday = try XCTUnwrap(CalendarDay.date("2027-01-04", in: gregorian.timeZone))
         func day(_ offset: Int) -> String {
-            PlanDay.text(for: gregorian.date(byAdding: .day, value: offset, to: monday)!, in: gregorian.timeZone)
+            CalendarDay.text(for: gregorian.date(byAdding: .day, value: offset, to: monday)!, in: gregorian.timeZone)
         }
         let week = (0..<7).map(day)
         let weekRecipes = [stew] + (1..<14).map { ids[$0 * 97] }

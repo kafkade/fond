@@ -833,7 +833,7 @@ final class VaultControllerTests: XCTestCase {
     private func planReview(_ c: VaultController, library: LibraryModel) async throws -> PlanReviewModel {
         let vault = try XCTUnwrap(c.vault)
         let soup = try vault.createRecipe(text: "---\ntitle: Soup\n---\nBoil @leeks{2} and @stock{1%l}.\n", slug: nil)
-        let today = PlanDay.today()
+        let today = CalendarDay.today()
         _ = try vault.planAdd(recipe: soup, date: today, meal: .dinner)
         library.attach(vault)
         try await waitFor("the library") { library.phase == .ready }
@@ -897,7 +897,7 @@ final class VaultControllerTests: XCTestCase {
         await c.unlock()
         let vault = try XCTUnwrap(c.vault)
         XCTAssertTrue(try vault.groceryList().toBuy.isEmpty)
-        let planned = try vault.planWeek(day: PlanDay.today(), firstWeekday: 1).days.reduce(0) { $0 + $1.entryCount }
+        let planned = try vault.planWeek(day: CalendarDay.today(), firstWeekday: 1).days.reduce(0) { $0 + $1.entryCount }
         XCTAssertEqual(planned, 1, "the restored plan is the one backed up")
     }
 
