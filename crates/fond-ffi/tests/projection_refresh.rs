@@ -191,8 +191,17 @@ fn a_relock_between_steps_leaves_whole_recipes_and_the_refresh_due() {
     let v = open(dir.path());
     let running = Arc::clone(&v);
     let refresh = std::thread::spawn(move || running.refresh_projections_if_due());
-    // Let a few steps commit, then relock.
-    std::thread::sleep(std::time::Duration::from_millis(60));
+    // Relock as soon as a step has committed, seen from a second connection
+    // (WAL lets it read while the vault writes). A fixed sleep isn't enough
+    // on a slow runner.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while row_states(dir.path()).1 == 0 {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "no refresh step committed"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
     v.invalidate();
     let ended = refresh.join().unwrap();
     assert!(
