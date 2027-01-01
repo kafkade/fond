@@ -78,6 +78,7 @@ Later additions (not yet scaffolded):
 - **Import idempotency**: Every importer stores namespaced source IDs (e.g., normalized source URL, Paprika UID) for dedup on re-import; in the app they sync, so re-import on any device is idempotent. User edits are never overwritten.
 - **Scope**: Check `docs/release-alpha.md` before adding features; dormant crates and surfaces (web, voice, Watch, sharing, self-hosted sync) are not extended.
 - **Cooklang round-trip**: Any `.cook` file parsed by fond must emit back to identical content. If extensions are needed, they go in metadata or the DB overlay.
+- **Projection version**: Raise `PROJECTION_VERSION` in `crates/fond-store/src/vault/projection.rs` whenever parsing or projection output changes (a parser upgrade, a new projected field), so the app refreshes existing libraries after unlock (#265). `crates/fond-store/tests/projection_golden.rs` fails until you do; regenerate its golden file with `FOND_UPDATE_PROJECTION_GOLDEN=1 cargo test -p fond-store --features sqlcipher --test projection_golden` (after `source apple/scripts/sqlcipher-env.sh` on a Mac).
 
 ## Spec-Driven Workflow
 
