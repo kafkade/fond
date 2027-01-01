@@ -12,7 +12,7 @@ added to `vault_meta`; everything else is the existing projection ([vault format
 | --- | --- |
 | Value | Decimal text of a whole number ≥ 1 |
 | Meaning | The `PROJECTION_VERSION` the vault's stored recipe data was last fully made with |
-| Written by | The last refresh step (same transaction as its rows); a snapshot restore (same transaction as its rebuild); the due check, for a library with no recipe |
+| Written by | The last refresh step (same transaction as its rows); a snapshot restore (same transaction as its rebuild); an open-export import and a sync join, each into a fresh library and in its own transaction (every recipe in them was just projected by this build); the due check, for a library with no recipe |
 | Missing | A library made before this feature, or never checked: due if it has a recipe |
 | Older builds | Ignore the key (it is like the other device-local keys); they never write it |
 
@@ -35,7 +35,7 @@ rebuilt per recipe by `project_recipe`, with display slugs by `refresh_display_s
         │ unlock, no recipe                                  ▼
         └──────────────▶ current (key = VERSION) ◀──── last step writes the key
                              ▲        │
-         restore writes key ─┘        │ an update raises VERSION
+      restore, import, join ─┘        │ an update raises VERSION
                                       ▼
                                      due
   key > VERSION (a newer build's library): never due, never rebuilt (FR-010)

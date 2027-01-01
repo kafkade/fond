@@ -11,6 +11,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use rusqlite::functions::FunctionFlags;
 use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
@@ -21,6 +22,68 @@ use super::Vault;
 use super::ids::{parse_uuid, uuid_text};
 use super::recipe::{Graph, in_conflict, revision_text};
 use crate::StoreError;
+
+/// fond's current reading of recipes: how a recipe's text becomes its
+/// projection. **Raise it whenever parsing or projection output changes** (a
+/// parser upgrade, a new projected field, a change to tags or search text), so
+/// existing libraries are refreshed once (#265). The golden-file test
+/// (`tests/projection_golden.rs`) fails when the output changes without it.
+pub const PROJECTION_VERSION: u32 = 1;
+
+/// Device-local `vault_meta` key: the [`PROJECTION_VERSION`] the stored
+/// projection was last fully made with (never synced, never in snapshots).
+pub(crate) const PROJECTION_VERSION_KEY: &str = "projection_version";
+
+/// Whether a vault's stored projection matches this build's reading.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProjectionStatus {
+    /// Made with this build's version, or an empty library.
+    Current,
+    /// Made with an earlier version, or never recorded and the library has
+    /// recipes: refresh it.
+    Due,
+    /// Made by a newer build: never rebuilt backwards.
+    Newer,
+}
+
+/// The result of [`Vault::refresh_step`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RefreshStep {
+    /// More recipes remain after `after`.
+    Next {
+        after: Uuid,
+        projected: usize,
+        parse_errors: usize,
+    },
+    /// Every recipe is refreshed and the version recorded.
+    Done {
+        projected: usize,
+        parse_errors: usize,
+    },
+}
+
+/// Record that the stored projection matches this build, inside the caller's
+/// transaction (after any projection guard is dropped).
+pub(crate) fn mark_current_in(conn: &Connection) -> Result<(), StoreError> {
+    conn.execute(
+        "INSERT INTO vault_meta (key, value) VALUES (?1, ?2) \
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        params![PROJECTION_VERSION_KEY, PROJECTION_VERSION.to_string()],
+    )?;
+    Ok(())
+}
+
+fn recorded_version(conn: &Connection) -> Result<Option<u32>, StoreError> {
+    let text: Option<String> = conn
+        .query_row(
+            "SELECT value FROM vault_meta WHERE key = ?1",
+            [PROJECTION_VERSION_KEY],
+            |r| r.get(0),
+        )
+        .optional()?;
+    // Anything that isn't a whole number counts as never recorded.
+    Ok(text.and_then(|t| t.trim().parse().ok()))
+}
 
 /// Tables a projection may write (the FTS5 shadow tables included).
 const PROJECTION_TABLES: &[&str] = &[
@@ -420,6 +483,94 @@ impl Vault {
         tx.commit()?;
         drop(guard);
         Ok(report)
+    }
+
+    /// Whether the stored projection matches this build's
+    /// [`PROJECTION_VERSION`]. Reads only.
+    pub fn projection_status(&self) -> Result<ProjectionStatus, StoreError> {
+        let conn = self.conn();
+        Ok(match recorded_version(conn)? {
+            Some(v) if v > PROJECTION_VERSION => ProjectionStatus::Newer,
+            Some(v) if v == PROJECTION_VERSION => ProjectionStatus::Current,
+            Some(_) => ProjectionStatus::Due,
+            None => {
+                let any: bool =
+                    conn.query_row("SELECT EXISTS (SELECT 1 FROM recipes)", [], |r| r.get(0))?;
+                if any {
+                    ProjectionStatus::Due
+                } else {
+                    ProjectionStatus::Current
+                }
+            }
+        })
+    }
+
+    /// Record a library with no recipe as current, so its first recipes,
+    /// projected by this build, never trigger a refresh.
+    pub fn mark_projection_current(&self) -> Result<(), StoreError> {
+        mark_current_in(self.conn())
+    }
+
+    /// Refresh the stored projection one step at a time (#265): re-project
+    /// recipes after `after`, in ID order, until the next one would run past
+    /// `budget` (at least one recipe) or none remain, and reassign display slugs, in one
+    /// transaction under the projection guard. The last step also records
+    /// [`PROJECTION_VERSION`]. Each step replaces whole recipes, so an
+    /// interruption between steps leaves every recipe complete.
+    pub fn refresh_step(
+        &self,
+        after: Option<Uuid>,
+        budget: Duration,
+    ) -> Result<RefreshStep, StoreError> {
+        let started = Instant::now();
+        let conn = self.conn();
+        let tx = conn.unchecked_transaction()?;
+        let guard = self.projection_guard()?;
+        let floor = after.map(uuid_text).unwrap_or_default();
+        let mut ids = tx.prepare("SELECT id FROM recipes WHERE id > ?1 ORDER BY id")?;
+        let mut rows = ids.query([floor])?;
+        let (mut projected, mut parse_errors) = (0, 0);
+        let mut last: Option<Uuid> = None;
+        let mut more = false;
+        // The slowest recipe so far: stop before one would overrun the budget.
+        let mut slowest = Duration::ZERO;
+        while let Some(row) = rows.next()? {
+            if last.is_some() && started.elapsed() + slowest >= budget {
+                more = true;
+                break;
+            }
+            let id: String = row.get(0)?;
+            let Some(uuid) = parse_uuid(&id) else {
+                continue;
+            };
+            let recipe_started = Instant::now();
+            if let Some(parse_error) = project_recipe(&tx, uuid)? {
+                projected += 1;
+                parse_errors += usize::from(parse_error);
+            }
+            slowest = slowest.max(recipe_started.elapsed());
+            last = Some(uuid);
+        }
+        drop(rows);
+        drop(ids);
+        refresh_display_slugs(&tx)?;
+        drop(guard);
+        let step = match (more, last) {
+            (true, Some(after)) => RefreshStep::Next {
+                after,
+                projected,
+                parse_errors,
+            },
+            _ => {
+                mark_current_in(&tx)?;
+                RefreshStep::Done {
+                    projected,
+                    parse_errors,
+                }
+            }
+        };
+        tx.commit()?;
+        Ok(step)
     }
 
     /// Visible recipes, by display slug; only those carrying `tag` when given.

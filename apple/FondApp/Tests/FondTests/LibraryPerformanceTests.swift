@@ -258,5 +258,69 @@ final class LibraryPerformanceTests: XCTestCase {
             XCTAssertFalse(added.isEmpty)
             _ = try vault.groceryDelete(ids: added)
         }
+
+        try refreshStaysOutOfTheWay(vault, probe: probe, budget: budget)
     }
+
+    /// The projection refresh after an update (#265, spec 006 SC-002): this
+    /// library was never checked, so a refresh is due. While it runs, a list,
+    /// a search, and an edit each stay under the budget, and no vault call
+    /// waits longer than one step, which may include a WAL checkpoint (50 ms,
+    /// scaled like the budget; spec 006 plan, Revisions). It finishes within
+    /// 10 s.
+    private func refreshStaysOutOfTheWay(_ vault: FondVault, probe: String, budget: Double) throws {
+        let stepLimit = 50 * budget / Self.budget
+        let finished = DispatchSemaphore(value: 0)
+        let outcome = SharedBox<Result<ProjectionRefreshDto, Error>?>(nil)
+        let started = DispatchTime.now().uptimeNanoseconds
+        DispatchQueue.global(qos: .utility).async {
+            outcome.set(Result { try vault.refreshProjectionsIfDue() })
+            finished.signal()
+        }
+        func ms(since start: UInt64) -> Double {
+            Double(DispatchTime.now().uptimeNanoseconds - start) / 1_000_000
+        }
+        func during(_ label: String, _ body: () throws -> Void) rethrows {
+            let start = DispatchTime.now().uptimeNanoseconds
+            try body()
+            let took = ms(since: start)
+            print(String(format: "N-09 %@ during refresh: %.1f ms", label, took))
+            XCTAssertLessThan(took, budget, "\(label) during the refresh took \(took) ms")
+        }
+        try during("list all") { XCTAssertGreaterThanOrEqual(try vault.listRecipes(tag: nil).count, Self.recipes) }
+        try during("search common") { XCTAssertFalse(try vault.search(query: "chicken", tag: nil).isEmpty) }
+        try during("edit") {
+            let base = try XCTUnwrap(try vault.getRecipe(id: probe)).displayedRev
+            let text = try XCTUnwrap(try vault.getRecipe(id: probe)).text + "\nRest before serving.\n"
+            _ = try vault.saveRecipeText(id: probe, baseRev: base, text: text)
+        }
+        var longestWait = 0.0
+        var probes = 0
+        while finished.wait(timeout: .now() + .milliseconds(2)) == .timedOut {
+            let start = DispatchTime.now().uptimeNanoseconds
+            _ = try vault.countRecipes()
+            longestWait = max(longestWait, ms(since: start))
+            probes += 1
+            XCTAssertLessThan(ms(since: started), 10_000, "the refresh takes under 10 s")
+        }
+        let total = ms(since: started)
+        print(String(format: "N-09 projection refresh: %.0f ms in all; longest wait for the vault %.1f ms over %d calls",
+                     total, longestWait, probes))
+        guard case .success(.refreshed(let projected, _)) = outcome.get() else {
+            return XCTFail("the refresh didn't run: \(String(describing: outcome.get()))")
+        }
+        XCTAssertGreaterThanOrEqual(projected, UInt64(Self.recipes))
+        XCTAssertGreaterThan(probes, 0, "the refresh outlasted the probes")
+        XCTAssertLessThan(longestWait, stepLimit, "a vault call waited \(longestWait) ms behind a refresh step")
+        XCTAssertLessThan(total, 10_000)
+    }
+}
+
+/// A value shared with a background queue.
+private final class SharedBox<Value>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: Value
+    init(_ value: Value) { self.value = value }
+    func set(_ new: Value) { lock.withLock { value = new } }
+    func get() -> Value { lock.withLock { value } }
 }

@@ -1214,6 +1214,8 @@ impl Vault {
         if cancelled() {
             return Err(StoreError::Cancelled);
         }
+        // The projection was just rebuilt by this build (#265).
+        super::projection::mark_current_in(&tx)?;
         tx.commit()?;
         Ok(summary)
     }

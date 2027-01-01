@@ -933,6 +933,9 @@ impl Vault {
                 [k, v],
             )?;
         }
+        // Every recipe was just projected by this build into a fresh
+        // library (#265).
+        super::projection::mark_current_in(self.conn())?;
         Ok(report)
     }
 }

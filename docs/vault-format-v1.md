@@ -39,7 +39,7 @@ what is in it, which rows are authoritative, and what later work (#184, #186, #1
 | Provenance | `sources` | Synced import source IDs |
 | People | `users`, `notes`, `ratings`, `cook_logs`, `diets` | Personal rows carry `owner` |
 | Kitchen | `pantry_items`, `grocery_lists`, `grocery_items`, `meal_plans`, `meal_entries` | Household |
-| Device-local | `vault_meta`, `hlc_state`, `photo_thumbnails` | Never synced; thumbnails are regenerable; `vault_meta.sync_opt_in` holds the owner's sync choice (below) |
+| Device-local | `vault_meta`, `hlc_state`, `photo_thumbnails` | Never synced; thumbnails are regenerable; `vault_meta.sync_opt_in` holds the owner's sync choice and `vault_meta.projection_version` the projection's version (below) |
 | Sync (device-local) | `sync_writer`, `sync_batches`, `sync_assets`, `sync_published`, `sync_txn_frontier`, `sync_streams`, `sync_inbox`, `sync_heads`, `sync_evidence`, `sync_zone`, `sync_remote_assets` | Upload and inbox state (#187, below); never ops, never in snapshots or exports, cleared when the library is forgotten |
 | Projection | `proj_recipes`, `proj_ingredients`, `proj_steps`, `proj_cookware`, `proj_tags`, `proj_fts` | Rebuildable; never authored |
 
@@ -347,6 +347,34 @@ A device with no authored rows joins an existing library in one step, after it h
   `-2`, `-3`, … in ID order, skipping names another recipe holds.
 - A displayed text that does not parse is projected with `parse_error` and a title from the slug; it is never
   dropped.
+
+### Projection version (#265)
+
+Projections are made by the build that writes them, so a parser or projection change would leave existing recipes'
+search text and structured rows as an older build made them. `PROJECTION_VERSION` (in
+`crates/fond-store/src/vault/projection.rs`, starting at 1) names the current reading of recipes, and the
+device-local `vault_meta.projection_version` records the version the stored projection was last fully made with.
+It is not an op, never synced, and not in snapshots or exports. The format is unchanged: no table or migration is
+added, and builds without it ignore the key.
+
+- `Vault::projection_status` reads it: **due** when the key is missing and the library has any recipe row, or the
+  key is lower than `PROJECTION_VERSION`; **newer** when it is higher (an older build never rebuilds a newer
+  build's rows); otherwise **current**. A value that isn't a whole number counts as missing.
+- `Vault::refresh_step(after, budget)` refreshes in steps: in one transaction under the projection guard it
+  re-projects recipes with an ID after `after`, in ID order, until the next one would run past the budget (at least
+  one recipe), then reassigns display slugs and commits. The last step drops the guard, writes the key, and commits.
+  Each step replaces whole recipes, so an interruption leaves every recipe either as it was or refreshed, and the
+  refresh still due; the next one starts over. Ordinary edits between steps re-project as usual, so the result
+  equals `rebuild_projections`.
+- The app checks after each unlock, in the background (`FondVault::refresh_projections_if_due`, 15 ms steps, each
+  its own vault job so the owner's work runs between them), and reloads the library when a refresh ran. A new,
+  empty library is marked current on that first check (`mark_projection_current`).
+- Snapshot restore, open-export import, and sync join project every recipe themselves and write the key in the same
+  transaction (the import, after its last recipe), so they leave nothing due.
+- Raise `PROJECTION_VERSION` whenever parsing or projection output changes. `tests/projection_golden.rs` projects
+  a fixed set of recipes and compares every projection table with `tests/fixtures/projection/golden.json`, which
+  records the version it was made with; it fails when the output changes without a raise, and says to regenerate the
+  file (`FOND_UPDATE_PROJECTION_GOLDEN=1`) when the version changes.
 
 ## Not in v1
 

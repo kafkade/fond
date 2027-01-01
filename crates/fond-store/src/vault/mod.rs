@@ -64,7 +64,9 @@ pub use photo::{MAX_PHOTO_BYTES, MAX_THUMBNAIL_BYTES, PhotoInfo, StoredThumbnail
 pub use plan::{
     PlanGroceries, PlanGroceriesResult, PlanGroceryItem, PlanRow, PlanSlot, PlanView, PlannedRecipe,
 };
-pub use projection::{ProjectedRecipe, RebuildReport, TagCount};
+pub use projection::{
+    PROJECTION_VERSION, ProjectedRecipe, ProjectionStatus, RebuildReport, RefreshStep, TagCount,
+};
 pub use recipe::{
     CookImportOutcome, CookImportStatus, ImportOutcome, MAX_IMPORT_PHOTO_BYTES, MAX_IMPORT_PHOTOS,
     MAX_IMPORT_TEXT_JSON_LEN, RecipeDocument, RecipeView, SaveOutcome, SourceInfo,

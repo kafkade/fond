@@ -31,11 +31,11 @@ proposed below for the maintainer.
 
 **Project Type**: mobile and desktop app over a Rust core (Cargo workspace + XcodeGen project)
 
-**Performance Goals**: no refresh step longer than about 15 ms of work (25 ms measured, with margin), so every list, search, and action stays within N-09's 100 ms while a refresh runs; the whole refresh of 3,000 recipes within a few seconds on the owner's devices (SC-002)
+**Performance Goals**: each refresh step stops after about 15 ms of work, and the test fails any step over 50 ms (Revisions, T015), so every list, search, and action stays within N-09's 100 ms while a refresh runs; the whole refresh of 3,000 recipes within 10 seconds on the owner's devices (SC-002)
 
 **Constraints**: offline (N-03); nothing outside SQLCipher (N-02); cancellation on lock and restore (N-08); no format, migration, or sync change; authored rows never written (ADR-024 D-04, ADR-026)
 
-**Scale/Scope**: ≤ ~3,000 recipes; 1 constant, 3 vault methods, 1 FFI method, a change to snapshot restore, 1 golden-file test, a few lines in `LibraryModel`
+**Scale/Scope**: ≤ ~3,000 recipes; 1 constant, 3 vault methods, 1 FFI method, changes to snapshot restore, open-export import, and sync join, 1 golden-file test, a few lines in `LibraryModel`
 
 No unknowns remain; research R1–R8 resolves each design question.
 
@@ -137,23 +137,31 @@ None.
 
 | Criterion | Command or procedure | Result | Evidence |
 | --- | --- | --- | --- |
-| FR-001 | `cargo test -p fond-store vault::` (the key is written by the last step and by restore; read by status) | Pending | |
-| FR-002 | Same: status `Due` for a missing key with recipes and for an older key; refresh writes the key | Pending | |
-| FR-003 | Same: a new, empty library is marked current; restore writes the key; import and join leave it current | Pending | |
-| FR-004 | Fingerprint every non-projection table and the outbox before and after a refresh (`vault::`; FFI test) | Pending | |
-| FR-005 | `LibraryPerformanceTests`: longest step and list, search, and edit actions during a refresh on the N-09 library | Pending | |
-| FR-006 | `cargo test -p fond-ffi --features sqlcipher --test projection_refresh`: relock between steps leaves whole recipes and the refresh due; `ProjectionRefreshTests` relock case | Pending | |
-| FR-007 | FFI test: edit, add, delete, and restore recipes between steps; final rows equal a full rebuild | Pending | |
-| FR-008 | `ProjectionRefreshTests`: the list and an active search show refreshed results after attach | Pending | |
-| FR-009 | `cargo test -p fond-store --test projection_golden`, and a deliberate output change failing it | Pending | |
-| FR-010 | `vault::`: a key above the constant is `Newer` and never refreshed | Pending | |
-| FR-011 | Review: the refresh logs nothing; errors carry no text; `PlaintextAtRestTests` unchanged | Pending | |
-| SC-001 | FFI test: after a refresh of a stale fixture library, every fixture query returns what a full rebuild returns | Pending | |
-| SC-002 | `LibraryPerformanceTests` (Simulator, macOS); quickstart §3 on owner devices | Pending | |
-| SC-003 | As FR-004 | Pending | |
-| SC-004 | As FR-006, repeated across step boundaries | Pending | |
-| SC-005 | `vault::` and `ProjectionRefreshTests`: a second attach, and restored, imported, joined, and new libraries, run no rebuild | Pending | |
-| SC-006 | As FR-009 | Pending | |
+| FR-001 | `cargo test -p fond-store vault::` (the key is written by the last step and by restore; read by status) | Pass | `projection_status_follows_the_recorded_version`, `a_stepped_refresh_equals_a_full_rebuild_and_writes_nothing_authored`, `restore_and_import_leave_the_projection_current` (2026-12-31) |
+| FR-002 | Same: status `Due` for a missing key with recipes and for an older key; refresh writes the key | Pass | Status `Due` for a missing key, `0`, and non-numbers; the last step writes `1` (same tests) |
+| FR-003 | Same: a new, empty library is marked current; restore writes the key; import and join leave it current | Pass | `a_new_library_is_current_and_marked` (FFI); `restore_and_import_leave_the_projection_current`; the join assertion in `a_clean_vault_joins_with_exactly_the_creators_library` |
+| FR-004 | Fingerprint every non-projection table and the outbox before and after a refresh (`vault::`; FFI test) | Pass | `authored_fingerprint` (key aside), outbox length, and op drafts unchanged across a stepped refresh |
+| FR-005 | `LibraryPerformanceTests`: longest step and list, search, and edit actions during a refresh on the N-09 library | Pass | Mac: list 35.5 ms, search 35.6 ms, edit 58.8 ms during the refresh; longest wait 24.7 ms (ceiling 50 ms, Revisions); iPhone Air Simulator: passed |
+| FR-006 | `cargo test -p fond-ffi --features sqlcipher --test projection_refresh`: relock between steps leaves whole recipes and the refresh due; `ProjectionRefreshTests` relock case | Pass | `a_relock_between_steps_leaves_whole_recipes_and_the_refresh_due` (5 of 5 runs); `a_refresh_interrupted_between_steps_leaves_whole_recipes`; `testARelockDuringARefreshLeavesAUsableLibraryAndTheNextUnlockFinishesIt`, `testRestoringDuringARefreshEndsItAndTheRestoredLibraryIsCurrent` |
+| FR-007 | FFI test: edit, add, delete, and restore recipes between steps; final rows equal a full rebuild | Pass | `edits_between_steps_end_equal_to_a_full_rebuild`: list rows equal; search hits equal as sets (equal-scoring hits come in storage order, which any edit changes) |
+| FR-008 | `ProjectionRefreshTests`: the list and an active search show refreshed results after attach | Pass | `testAStaleLibraryIsRefreshedOnceAndReloads`; `testAFailedRefreshShowsNothingAndTheNextUnlockRetries` |
+| FR-009 | `cargo test -p fond-store --test projection_golden`, and a deliberate output change failing it | Pass | `cargo test -p fond-store --features sqlcipher --test projection_golden` passes; altering `description` failed with the raise message, and `PROJECTION_VERSION = 2` failed with the regenerate message; both reverted |
+| FR-010 | `vault::`: a key above the constant is `Newer` and never refreshed | Pass | Status `Newer` for `2`; `a_library_made_by_a_newer_build_is_left_alone` keeps the key `99` and its rows |
+| FR-011 | Review: the refresh logs nothing; errors carry no text; `PlaintextAtRestTests` unchanged | Pass | Review: no logging added in Rust or Swift; errors are the existing `Cancelled`/`Closed` with no text; `PlaintextAtRestTests` pass unchanged |
+| SC-001 | FFI test: after a refresh of a stale fixture library, every fixture query returns what a full rebuild returns | Pass | `a_stale_library_is_refreshed_once` (FFI): searches equal those before staleness and after `rebuild_projections` |
+| SC-002 | `LibraryPerformanceTests` (Simulator, macOS); quickstart §3 on owner devices | Pass (tests); owner devices pending | Mac refresh of 3,000 recipes 431–475 ms; `LibraryPerformanceTests` passed on macOS and the iPhone Air Simulator; quickstart §3 is T020 |
+| SC-003 | As FR-004 | Pass | As FR-004 |
+| SC-004 | As FR-006, repeated across step boundaries | Pass | As FR-006: interrupted after two steps (store) and mid-run (FFI, app), then completed |
+| SC-005 | `vault::` and `ProjectionRefreshTests`: a second attach, and restored, imported, joined, and new libraries, run no rebuild | Pass | `testAStaleLibraryIsRefreshedOnceAndReloads` (second attach), `testANewLibraryRunsNoRefresh`, restore/import/join tests |
+| SC-006 | As FR-009 | Pass | As FR-009 |
+
+Checks for T019 (2026-12-31): `cargo fmt --all --check` passed; `cargo clippy` on the active crates (`-D warnings`)
+and `--all-targets` on `fond-store` and `fond-ffi`, plain and with SQLCipher, passed; `cargo test` on the active
+crates: 996 passed, 1 ignored; with `--features fond-ffi/sqlcipher`: 1,057 passed, 3 ignored; `sync_v1_vectors`: 9
+passed; Markdown lint of the changed files: 0 issues; `ARCHS=arm64 apple/build-xcframework.sh` built; `Fond` scheme on
+macOS and the iPhone Air Simulator: 172 tests, 1 skipped, 0 failures each. (`cargo clippy --all-targets` on every
+active crate also flags an existing `needless_range_loop` in `fond-timeline`'s tests, which CI doesn't lint and this
+feature doesn't touch.)
 
 ## Revisions
 
@@ -162,8 +170,28 @@ None.
   termination, a replaced library, or a failure MUST leave every recipe with complete stored data from one reading
   or the other, and the refresh still due; the next unlock MUST run it again." SC-004 is unchanged. Recorded in the spec.
 
+- 2026-12-31 (/speckit-analyze; **accepted by the maintainer, "apply"**): an open-export import and a sync join also
+  write `projection_version`, each in its own transaction, because each fills a fresh library that may never pass an
+  empty due check before it has recipes (research R4, data-model.md, contracts; new task T008a). SC-002's limit for
+  the whole refresh is 10 seconds; the step budget reads "about 15 ms, failing any step over 25 ms".
+- 2026-12-31 (implementation, T015; **chosen by the maintainer, option A**): the per-step ceiling is 50 ms, not 25 ms.
+  Measured on the encrypted 3,000-recipe library on the Mac: a step with the 15 ms budget takes about 19 ms (display
+  slugs and the commit add about 4 ms), and every 5–7 steps a commit runs a WAL checkpoint that takes a step to
+  24–35 ms whatever the budget (a 10 ms budget still reached 35 ms). The longest wait of an app call was 26–29 ms.
+  The budget stays 15 ms; a step now stops before a recipe that would run past it (the slowest recipe so far). The
+  user-facing limit is unchanged and met: a list, a search, and an edit made during a refresh took 36, 34, and
+  57 ms, and the whole refresh 462 ms. Rejected: an 8 ms budget (checkpoint spikes don't shrink with the step, so it
+  could flake on slower devices) and reassigning display slugs only on the last step (saves 2–3 ms, not the spikes).
+- 2026-12-31 (implementation, T016): a vault opens only keyed outside `fond-store`, so the golden test is
+  SQLCipher-gated like `vault_keyed.rs` and runs as `cargo test -p fond-store --features sqlcipher --test
+  projection_golden` (CI runs it in the Mac job). It reads `apple/SampleData/recipes`, so `.github/scripts/plan-ci.sh`
+  now runs the Mac Rust job for changes there (`docs/ci-jobs.md`); no job is renamed and the required `CI` check is
+  unchanged. Tests set up with recipes written before the unlock's check now wait for it
+  (`VaultControllerTests.finishedCookWithAnOffer`), because the refresh's reload makes an open cook plan read again.
+
 ## Approval
 
 | Date | Gate | Decision |
 | --- | --- | --- |
 | 2026-12-31 | Plan | Accepted by the maintainer, with the FR-006 revision |
+| 2026-12-31 | Implementation | Authorized by the maintainer (ran `/speckit-implement`) |

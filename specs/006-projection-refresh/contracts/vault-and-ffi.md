@@ -11,7 +11,7 @@ listed behavior.
 | `Vault::projection_status() -> ProjectionStatus { Current, Due, Newer }` | Reads only. `Due` when the key is missing and the library has any recipe, or the key is lower than the constant; `Newer` when it is higher; otherwise `Current` |
 | `Vault::refresh_step(after: Option<Uuid>, budget: Duration) -> RefreshStep { Next { after, projected, parse_errors }, Done { projected, parse_errors } }` | One transaction under the projection guard: re-project recipes with ID greater than `after`, in ID order, until `budget` has elapsed (at least one recipe) or none remain; reassign display slugs; on the last step, drop the guard and write `projection_version`; commit. Writes nothing outside the projection tables and that key |
 | `Vault::mark_projection_current()` | Write the key when the library has no recipe (the due check of a new library) |
-| Snapshot restore | Also writes `projection_version` in its transaction, after its existing rebuild |
+| Snapshot restore, open-export import, sync join | Each also writes `projection_version` in its transaction (restore after its existing rebuild) |
 
 ## `fond-ffi` — `FondVault`
 

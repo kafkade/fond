@@ -1188,6 +1188,21 @@ fn a_clean_vault_joins_with_exactly_the_creators_library() {
     );
     assert_eq!(authored_rows(&b), authored_rows(&a));
     assert_eq!(b.owner().unwrap(), a.owner().unwrap(), "the library's user");
+    // Every recipe was projected by this build: no refresh is due (#265).
+    assert_eq!(
+        b.projection_status().unwrap(),
+        crate::vault::ProjectionStatus::Current
+    );
+    assert_eq!(
+        b.conn()
+            .query_row(
+                "SELECT value FROM vault_meta WHERE key = 'projection_version'",
+                [],
+                |r| r.get::<_, String>(0)
+            )
+            .unwrap(),
+        crate::vault::PROJECTION_VERSION.to_string()
+    );
     // What the owner sees.
     let view = |v: &Vault| {
         v.list_recipes(None)

@@ -13,7 +13,8 @@ use fond_core::scale::{ScaleFactor, ScaleOptions, scale_recipe_with};
 use fond_domain::Recipe;
 use fond_store::vault::{
     CookImportOutcome, CookImportStatus, ImportOutcome, MAX_IMPORT_TEXT_JSON_LEN, PhotoInfo,
-    ProjectedRecipe, RebuildReport, RecipeView, SaveOutcome, SourceKey, TagCount, Thumbnail,
+    ProjectedRecipe, ProjectionStatus, RebuildReport, RecipeView, RefreshStep, SaveOutcome,
+    SourceKey, TagCount, Thumbnail,
 };
 use fond_store::{DB_KEY_LEN, DbKey, Vault};
 use fond_timeline::{build_timeline, try_schedule_backward};
@@ -27,6 +28,20 @@ use crate::handle::{Ctx, DbHandle};
 
 /// File name of the vault inside the data directory.
 const VAULT_FILE: &str = "vault.db";
+
+/// The time one projection refresh step may take before yielding to queued
+/// jobs (spec 006, research R6).
+const REFRESH_STEP_BUDGET: std::time::Duration = std::time::Duration::from_millis(15);
+
+/// What [`FondVault::refresh_projections_if_due`] did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum ProjectionRefreshDto {
+    /// Nothing was due (or a newer build made the stored rows).
+    Current,
+    /// Every recipe was re-projected; `parse_errors` of them kept their raw
+    /// row because their text doesn't parse.
+    Refreshed { projected: u64, parse_errors: u64 },
+}
 
 /// A visible recipe in the vault, from the projection.
 #[derive(Debug, Clone, uniffi::Record)]
@@ -731,6 +746,54 @@ impl FondVault {
     pub fn rebuild_projections(&self) -> Result<VaultRebuildReportDto, FondError> {
         self.handle
             .run(|ctx| Ok(ctx.db.rebuild_projections(&|| ctx.is_cancelled())?.into()))
+    }
+
+    /// Bring stored search text and structured recipe rows up to this
+    /// build's reading of recipes, if an earlier build made them (#265).
+    /// Runs in short steps, each its own vault job, so the owner's own work
+    /// interleaves; every step replaces whole recipes. Closing or replacing
+    /// the vault ends it with `Closed` or `Cancelled`, and the next call
+    /// carries on from the start.
+    pub fn refresh_projections_if_due(&self) -> Result<ProjectionRefreshDto, FondError> {
+        let status = self.handle.run(|ctx| {
+            let status = ctx.db.projection_status()?;
+            if status == ProjectionStatus::Current && ctx.db.count_recipes()? == 0 {
+                ctx.db.mark_projection_current()?;
+            }
+            Ok(status)
+        })?;
+        if status != ProjectionStatus::Due {
+            return Ok(ProjectionRefreshDto::Current);
+        }
+        let (mut projected, mut parse_errors) = (0u64, 0u64);
+        let mut after = None;
+        loop {
+            let step = self
+                .handle
+                .run(move |ctx| Ok(ctx.db.refresh_step(after, REFRESH_STEP_BUDGET)?))?;
+            let (p, e) = match step {
+                RefreshStep::Next {
+                    after: next,
+                    projected,
+                    parse_errors,
+                } => {
+                    after = Some(next);
+                    (projected, parse_errors)
+                }
+                RefreshStep::Done {
+                    projected,
+                    parse_errors,
+                } => (projected, parse_errors),
+            };
+            projected += p as u64;
+            parse_errors += e as u64;
+            if matches!(step, RefreshStep::Done { .. }) {
+                return Ok(ProjectionRefreshDto::Refreshed {
+                    projected,
+                    parse_errors,
+                });
+            }
+        }
     }
 }
 

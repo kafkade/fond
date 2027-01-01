@@ -1,0 +1,3985 @@
+{
+  "projection_version": 1,
+  "tables": {
+    "proj_cookware": [
+      {
+        "name": "baking dish",
+        "quantity": "",
+        "recipe": "domain/creme-brulee"
+      },
+      {
+        "name": "baking sheets",
+        "quantity": "",
+        "recipe": "domain/chocolate-chip-cookies"
+      },
+      {
+        "name": "baking sheets",
+        "quantity": "",
+        "recipe": "sample/chocolate-chip-cookies"
+      },
+      {
+        "name": "bannetons",
+        "quantity": "2",
+        "recipe": "domain/sourdough-bread"
+      },
+      {
+        "name": "bannetons",
+        "quantity": "2",
+        "recipe": "sample/sourdough-bread"
+      },
+      {
+        "name": "blender",
+        "quantity": "",
+        "recipe": "domain/birria-tacos"
+      },
+      {
+        "name": "bowl",
+        "quantity": "",
+        "recipe": "domain/birria-tacos"
+      },
+      {
+        "name": "bowl",
+        "quantity": "",
+        "recipe": "domain/chicken-adobo"
+      },
+      {
+        "name": "bowl",
+        "quantity": "",
+        "recipe": "domain/cilbir"
+      },
+      {
+        "name": "bowl",
+        "quantity": "",
+        "recipe": "sample/chicken-adobo"
+      },
+      {
+        "name": "cast iron skillet",
+        "quantity": "",
+        "recipe": "domain/birria-tacos"
+      },
+      {
+        "name": "colander",
+        "quantity": "",
+        "recipe": "domain/pasta-alla-norma"
+      },
+      {
+        "name": "comal",
+        "quantity": "",
+        "recipe": "domain/birria-tacos"
+      },
+      {
+        "name": "dutch oven",
+        "quantity": "",
+        "recipe": "domain/birria-tacos"
+      },
+      {
+        "name": "dutch oven",
+        "quantity": "",
+        "recipe": "domain/chicken-adobo"
+      },
+      {
+        "name": "dutch oven",
+        "quantity": "",
+        "recipe": "domain/sourdough-bread"
+      },
+      {
+        "name": "dutch oven",
+        "quantity": "",
+        "recipe": "sample/chicken-adobo"
+      },
+      {
+        "name": "dutch oven",
+        "quantity": "",
+        "recipe": "sample/sourdough-bread"
+      },
+      {
+        "name": "fine-mesh sieve",
+        "quantity": "",
+        "recipe": "domain/creme-brulee"
+      },
+      {
+        "name": "food processor",
+        "quantity": "",
+        "recipe": "domain/thai-green-curry"
+      },
+      {
+        "name": "food processor",
+        "quantity": "",
+        "recipe": "sample/thai-green-curry"
+      },
+      {
+        "name": "heatproof bowl",
+        "quantity": "",
+        "recipe": "domain/chocolate-chip-cookies"
+      },
+      {
+        "name": "heatproof bowl",
+        "quantity": "",
+        "recipe": "sample/chocolate-chip-cookies"
+      },
+      {
+        "name": "kettle",
+        "quantity": "",
+        "recipe": "domain/creme-brulee"
+      },
+      {
+        "name": "kitchen torch",
+        "quantity": "",
+        "recipe": "domain/creme-brulee"
+      },
+      {
+        "name": "lame",
+        "quantity": "",
+        "recipe": "domain/sourdough-bread"
+      },
+      {
+        "name": "lame",
+        "quantity": "",
+        "recipe": "sample/sourdough-bread"
+      },
+      {
+        "name": "large bowl",
+        "quantity": "",
+        "recipe": "domain/creme-brulee"
+      },
+      {
+        "name": "large mixing bowl",
+        "quantity": "",
+        "recipe": "domain/sourdough-bread"
+      },
+      {
+        "name": "large mixing bowl",
+        "quantity": "",
+        "recipe": "sample/sourdough-bread"
+      },
+      {
+        "name": "large pot",
+        "quantity": "",
+        "recipe": "domain/miso-ramen"
+      },
+      {
+        "name": "large pot",
+        "quantity": "",
+        "recipe": "domain/pasta-alla-norma"
+      },
+      {
+        "name": "large skillet",
+        "quantity": "",
+        "recipe": "domain/pasta-alla-norma"
+      },
+      {
+        "name": "measuring cup",
+        "quantity": "",
+        "recipe": "domain/creme-brulee"
+      },
+      {
+        "name": "medium bowl",
+        "quantity": "",
+        "recipe": "domain/chocolate-chip-cookies"
+      },
+      {
+        "name": "medium bowl",
+        "quantity": "",
+        "recipe": "domain/sourdough-bread"
+      },
+      {
+        "name": "medium bowl",
+        "quantity": "",
+        "recipe": "sample/chocolate-chip-cookies"
+      },
+      {
+        "name": "medium bowl",
+        "quantity": "",
+        "recipe": "sample/sourdough-bread"
+      },
+      {
+        "name": "medium saucepan",
+        "quantity": "",
+        "recipe": "domain/creme-brulee"
+      },
+      {
+        "name": "medium saucepan",
+        "quantity": "",
+        "recipe": "domain/mapo-tofu"
+      },
+      {
+        "name": "mortar and pestle",
+        "quantity": "",
+        "recipe": "domain/thai-green-curry"
+      },
+      {
+        "name": "mortar and pestle",
+        "quantity": "",
+        "recipe": "sample/thai-green-curry"
+      },
+      {
+        "name": "oven",
+        "quantity": "",
+        "recipe": "domain/birria-tacos"
+      },
+      {
+        "name": "oven",
+        "quantity": "",
+        "recipe": "domain/chocolate-chip-cookies"
+      },
+      {
+        "name": "oven",
+        "quantity": "",
+        "recipe": "domain/creme-brulee"
+      },
+      {
+        "name": "oven",
+        "quantity": "",
+        "recipe": "domain/sourdough-bread"
+      },
+      {
+        "name": "oven",
+        "quantity": "",
+        "recipe": "sample/chocolate-chip-cookies"
+      },
+      {
+        "name": "oven",
+        "quantity": "",
+        "recipe": "sample/sourdough-bread"
+      },
+      {
+        "name": "pan",
+        "quantity": "",
+        "recipe": "lossless/body-metadata"
+      },
+      {
+        "name": "plate",
+        "quantity": "",
+        "recipe": "domain/pasta-alla-norma"
+      },
+      {
+        "name": "pot",
+        "quantity": "",
+        "recipe": "extra/notes-links-sections"
+      },
+      {
+        "name": "ramekins",
+        "quantity": "",
+        "recipe": "domain/creme-brulee"
+      },
+      {
+        "name": "saucepan",
+        "quantity": "",
+        "recipe": "domain/cilbir"
+      },
+      {
+        "name": "skillet",
+        "quantity": "",
+        "recipe": "domain/birria-tacos"
+      },
+      {
+        "name": "skillet",
+        "quantity": "",
+        "recipe": "domain/simple-eggs"
+      },
+      {
+        "name": "skillet",
+        "quantity": "",
+        "recipe": "sample/simple-eggs"
+      },
+      {
+        "name": "skillet",
+        "quantity": "1",
+        "recipe": "extra/notes-links-sections"
+      },
+      {
+        "name": "small bowl",
+        "quantity": "",
+        "recipe": "domain/miso-ramen"
+      },
+      {
+        "name": "small saucepan",
+        "quantity": "",
+        "recipe": "domain/cilbir"
+      },
+      {
+        "name": "spatula",
+        "quantity": "",
+        "recipe": "domain/chocolate-chip-cookies"
+      },
+      {
+        "name": "spatula",
+        "quantity": "",
+        "recipe": "sample/chocolate-chip-cookies"
+      },
+      {
+        "name": "stainless steel saucepan",
+        "quantity": "",
+        "recipe": "domain/chocolate-chip-cookies"
+      },
+      {
+        "name": "stainless steel saucepan",
+        "quantity": "",
+        "recipe": "sample/chocolate-chip-cookies"
+      },
+      {
+        "name": "stand mixer",
+        "quantity": "",
+        "recipe": "domain/chocolate-chip-cookies"
+      },
+      {
+        "name": "stand mixer",
+        "quantity": "",
+        "recipe": "sample/chocolate-chip-cookies"
+      },
+      {
+        "name": "wire rack",
+        "quantity": "",
+        "recipe": "domain/chocolate-chip-cookies"
+      },
+      {
+        "name": "wire rack",
+        "quantity": "",
+        "recipe": "sample/chocolate-chip-cookies"
+      },
+      {
+        "name": "wok",
+        "quantity": "",
+        "recipe": "domain/mapo-tofu"
+      },
+      {
+        "name": "wok",
+        "quantity": "",
+        "recipe": "domain/thai-green-curry"
+      },
+      {
+        "name": "wok",
+        "quantity": "",
+        "recipe": "sample/thai-green-curry"
+      }
+    ],
+    "proj_fts": [
+      {
+        "ingredients_text": "",
+        "recipe": "extra/frontmatter-only",
+        "steps_text": "",
+        "tags_text": "single",
+        "title": "Just a title"
+      },
+      {
+        "ingredients_text": "",
+        "recipe": "extra/unparseable",
+        "steps_text": "",
+        "tags_text": "",
+        "title": "Extra Unparseable"
+      },
+      {
+        "ingredients_text": "bones eggs",
+        "recipe": "lossless/sections",
+        "steps_text": "Simmer bones for 6 hours. Soft-boil eggs.",
+        "tags_text": "",
+        "title": "Ramen"
+      },
+      {
+        "ingredients_text": "bread butter",
+        "recipe": "lossless/crlf",
+        "steps_text": "Toast bread. Turn once. Spread butter.",
+        "tags_text": "quick breakfast",
+        "title": "Toast"
+      },
+      {
+        "ingredients_text": "bread flour whole wheat flour water sourdough starter bread flour whole wheat flour water salt",
+        "recipe": "domain/sourdough-bread",
+        "steps_text": "Stir together bread flour, whole wheat flour, water, and sourdough starter in a medium bowl. Cover it and leave it at room temperature for 12 hours. Mix bread flour, whole wheat flour and water in a large mixing bowl until no dry flour is left. Leave it to rest for 1 hour. Work the levain and salt into the dough by squeezing and folding. For the first 2 hours, stretch and fold the dough every 30 minutes. Then leave it alone for 2 hours. Tip the dough onto a lightly floured counter and cut it in 2. Round each piece loosely and let them rest for 20 minutes. Shape them tightly and set them seam side up in floured bannetons. Cover them and proof them in the fridge for 12-16 hours. Heat the oven with a dutch oven inside to 500 °F for 1 hour. Slash the top of each loaf with a lame or a razor blade. Bake with the lid on for 20 minutes at 500 °F. Take the lid off, turn the oven down to 450 °F, and bake 20-25 minutes more, until the crust is a deep brown.",
+        "tags_text": "bread sourdough fermentation",
+        "title": "Sourdough Bread"
+      },
+      {
+        "ingredients_text": "bread flour whole wheat flour water sourdough starter bread flour whole wheat flour water salt",
+        "recipe": "sample/sourdough-bread",
+        "steps_text": "Stir together bread flour, whole wheat flour, water, and sourdough starter in a medium bowl. Cover it and leave it at room temperature for 12 hours. Mix bread flour, whole wheat flour and water in a large mixing bowl until no dry flour is left. Leave it to rest for 1 hour. Work the levain and salt into the dough by squeezing and folding. For the first 2 hours, stretch and fold the dough every 30 minutes. Then leave it alone for 2 hours. Tip the dough onto a lightly floured counter and cut it in 2. Round each piece loosely and let them rest for 20 minutes. Shape them tightly and set them seam side up in floured bannetons. Cover them and proof them in the fridge for 12-16 hours. Heat the oven with a dutch oven inside to 500 °F for 1 hour. Slash the top of each loaf with a lame or a razor blade. Bake with the lid on for 20 minutes at 500 °F. Take the lid off, turn the oven down to 450 °F, and bake 20-25 minutes more, until the crust is a deep brown.",
+        "tags_text": "bread sourdough fermentation",
+        "title": "Sourdough Bread"
+      },
+      {
+        "ingredients_text": "butter Aleppo pepper red pepper flakes Greek yogurt garlic salt white vinegar eggs fresh dill sumac crusty bread",
+        "recipe": "domain/cilbir",
+        "steps_text": "Set a small saucepan over medium heat and let butter melt in it. Stir in Aleppo pepper, or red pepper flakes if that's what you have. Give it 1 minute, until the butter turns red and starts to foam, then take it off the heat and set aside. Stir Greek yogurt together with garlic and salt in a bowl. Fill a saucepan with water, bring it to a bare simmer, and add white vinegar. Poach the eggs for 3 minutes, until the whites have set and the yolks still run. Tip each cracked egg into a fine sieve before it goes in the water: the loose white drains away and the poached egg keeps a tidier shape. Spread the yogurt over 2 plates and press a hollow into the middle of each. Set 2 poached eggs in each hollow and spoon the red butter over them. Finish with fresh dill and sumac. Eat right away, with crusty bread to mop up the yogurt.",
+        "tags_text": "turkish eggs breakfast vegetarian",
+        "title": "Çilbir (Turkish Eggs)"
+      },
+      {
+        "ingredients_text": "butter eggs salt pepper",
+        "recipe": "domain/simple-eggs",
+        "steps_text": "Add butter to a skillet over medium heat. Crack eggs into the pan. Season with salt and pepper. Cook for 3 minutes until whites are set. Serve immediately.",
+        "tags_text": "",
+        "title": "Domain Simple Eggs"
+      },
+      {
+        "ingredients_text": "butter eggs salt pepper",
+        "recipe": "sample/simple-eggs",
+        "steps_text": "Add butter to a skillet over medium heat. Crack eggs into the pan. Season with salt and pepper. Cook for 3 minutes until whites are set. Serve immediately.",
+        "tags_text": "",
+        "title": "Sample Simple Eggs"
+      },
+      {
+        "ingredients_text": "eggplant salt olive oil garlic red pepper flakes canned San Marzano tomatoes fresh basil rigatoni pasta water ricotta salata basil",
+        "recipe": "domain/pasta-alla-norma",
+        "steps_text": "Cube the eggplant and toss it with salt. Leave it in a colander to drain for 30 minutes, then dry it well with paper towels. Get olive oil hot in a large skillet over medium-high heat. Fry the eggplant a batch at a time, 4-5 minutes each, turning until every side is golden. Lift it onto a plate lined with paper towels. Using the same skillet, cook garlic with red pepper flakes for 30 seconds. Tip in canned San Marzano tomatoes and fresh basil. Let it simmer gently for 20 minutes, until thick. While the sauce cooks, boil a large pot of salted water and cook rigatoni until just al dente, as the package says. Keep back pasta water before you drain it. Combine the pasta and sauce, loosening it with pasta water as needed, then fold the eggplant through. Top with ricotta salata and a little more torn basil.",
+        "tags_text": "italian pasta eggplant sicilian",
+        "title": "Pasta alla Norma"
+      },
+      {
+        "ingredients_text": "firm tofu vegetable oil ground pork doubanjiang fermented black beans garlic ginger chicken stock soy sauce cornstarch water sesame oil Sichuan peppercorn powder scallions steamed rice",
+        "recipe": "domain/mapo-tofu",
+        "steps_text": "Cut the firm tofu into 3/4-inch cubes and let them simmer gently in salted water in a medium saucepan for 10 minutes. Drain them and set aside. Simmering in salted water seasons the tofu all the way through and firms it up, so the cubes hold together in the sauce. In a wok or a large skillet, get vegetable oil shimmering over high heat. Add ground pork and brown it, breaking it into small bits, for 5 minutes, until crisp. Stir in doubanjiang and fermented black beans. Fry for 1 minute, until the oil turns red and smells fragrant. Add garlic and ginger and cook for 30 seconds. Pour in chicken stock with soy sauce and bring it to a boil. Slide the tofu in carefully and let it simmer for 5 minutes. Stir cornstarch into water and pour the slurry into the wok. Cook for 1 minute more, until the sauce thickens. Off the heat, stir through sesame oil and Sichuan peppercorn powder. Scatter over scallions and serve straight away with steamed rice.",
+        "tags_text": "chinese sichuan spicy tofu vegetarian option",
+        "title": "Mapo Tofu (麻婆豆腐)"
+      },
+      {
+        "ingredients_text": "flour milk",
+        "recipe": "lossless/body-metadata",
+        "steps_text": "Whisk flour and milk. Cook on a hot pan.",
+        "tags_text": "",
+        "title": "Pancakes"
+      },
+      {
+        "ingredients_text": "green chillies lemongrass galangal garlic shallots cilantro roots coriander seeds cumin seeds white peppercorns shrimp paste lime zest coconut cream chicken thighs coconut milk chicken stock fish sauce palm sugar Thai eggplant bamboo shoots Thai basil kaffir lime leaves jasmine rice red chilli",
+        "recipe": "domain/thai-green-curry",
+        "steps_text": "Pound or blend, in a mortar and pestle or a food processor, green chillies, lemongrass, galangal, garlic, shallots, cilantro roots, coriander seeds, cumin seeds, white peppercorns, shrimp paste and lime zest until you have a smooth paste. Use a wok or a large pot over medium-high heat. Cook coconut cream in it, stirring, until the oil separates, 3 minutes. Fry the curry paste in it for 2 minutes, until it smells strongly fragrant. Add chicken thighs and cook for 3 minutes. Add coconut milk, chicken stock, fish sauce and palm sugar. Add Thai eggplant and bamboo shoots, and let it simmer for 10 minutes, until the chicken is cooked through. Stir through Thai basil and kaffir lime leaves. Spoon over jasmine rice and top with red chilli.",
+        "tags_text": "thai curry spicy",
+        "title": "Thai Green Curry"
+      },
+      {
+        "ingredients_text": "green chillies lemongrass galangal garlic shallots cilantro roots coriander seeds cumin seeds white peppercorns shrimp paste lime zest coconut cream chicken thighs coconut milk chicken stock fish sauce palm sugar Thai eggplant bamboo shoots Thai basil kaffir lime leaves jasmine rice red chilli",
+        "recipe": "sample/thai-green-curry",
+        "steps_text": "Pound or blend, in a mortar and pestle or a food processor, green chillies, lemongrass, galangal, garlic, shallots, cilantro roots, coriander seeds, cumin seeds, white peppercorns, shrimp paste and lime zest until you have a smooth paste. Use a wok or a large pot over medium-high heat. Cook coconut cream in it, stirring, until the oil separates, 3 minutes. Fry the curry paste in it for 2 minutes, until it smells strongly fragrant. Add chicken thighs and cook for 3 minutes. Add coconut milk, chicken stock, fish sauce and palm sugar. Add Thai eggplant and bamboo shoots, and let it simmer for 10 minutes, until the chicken is cooked through. Stir through Thai basil and kaffir lime leaves. Spoon over jasmine rice and top with red chilli.",
+        "tags_text": "thai curry spicy",
+        "title": "Thai Green Curry"
+      },
+      {
+        "ingredients_text": "guajillo chiles ancho chiles roasted tomatoes white onion garlic apple cider vinegar dried oregano ground cumin ground cloves black pepper salt beef chuck salt pepper vegetable oil beef broth bay leaves corn tortillas white onion cilantro lime",
+        "recipe": "domain/birria-tacos",
+        "steps_text": "Toast guajillo chiles and ancho chiles in a dry skillet, 1 minute a side, until they smell toasty and bend easily. Put them in a bowl, cover with boiling water, and leave to soften for 20 minutes. Drain them and add roasted tomatoes, white onion, garlic, apple cider vinegar, dried oregano, ground cumin, ground cloves, black pepper, and salt. Blend in a blender until completely smooth. Heat the oven to 325 °F. Season the beef chuck all over with plenty of salt and pepper. In batches, brown the beef in vegetable oil in a dutch oven over high heat, 3-4 minutes a side, until well browned. Pour the chili sauce over, then add beef broth and bay leaves. Put the lid on and braise in the oven for 2.5-3 hours, until the beef falls apart. Pull the beef into shreds. Strain the braising liquid, the consommé, and keep it. Dip each of the corn tortillas in the consommé and griddle it on a comal or cast iron skillet with a little of the consommé's fat, 2 minutes a side. Fill with the shredded beef, white onion, cilantro, and lime. Serve with cups of hot consommé alongside for dipping.",
+        "tags_text": "mexican tacos birria braised",
+        "title": "Birria Tacos"
+      },
+      {
+        "ingredients_text": "heavy cream vanilla bean egg yolks granulated sugar superfine sugar",
+        "recipe": "domain/creme-brulee",
+        "steps_text": "Preheat oven to 325 °F. Bring a kettle of water to a boil. In a medium saucepan, heat heavy cream and vanilla bean over medium heat until barely simmering, about 5 minutes. Remove from heat. In a large bowl, whisk egg yolks and granulated sugar until pale and thick, about 2 minutes. Slowly pour the hot cream into the egg mixture, whisking constantly. Strain through a fine-mesh sieve into a measuring cup with a pour spout. Divide among 6 ramekins. Place in a baking dish and fill with boiling water halfway up the sides of the ramekins. Bake for 40-45 minutes until set at edges but slightly jiggly in center. Remove from water bath. Cool to room temperature, then refrigerate for at least 4 hours or up to 2 days. Just before serving, sprinkle superfine sugar evenly over each custard. Caramelize with a kitchen torch until golden and bubbly. Let sit for 1 minute to harden before serving.",
+        "tags_text": "french dessert",
+        "title": "Crème Brûlée"
+      },
+      {
+        "ingredients_text": "leeks butter",
+        "recipe": "lossless/comments-and-unknown-metadata",
+        "steps_text": "Trim leeks and halve them. Brown in butter for 5 minutes. Serve warm.",
+        "tags_text": "",
+        "title": "Braised Leeks"
+      },
+      {
+        "ingredients_text": "rice chili-crisp scallions egg",
+        "recipe": "extra/notes-links-sections",
+        "steps_text": "Make the rice ahead if you can. Rinse rice and cook in a pot for 15 minutes. Top with chili-crisp, scallions, and egg fried in a skillet.",
+        "tags_text": "weeknight Bowls rice",
+        "title": "Weeknight Bowl"
+      },
+      {
+        "ingredients_text": "rice water",
+        "recipe": "lossless/irregular-spacing",
+        "steps_text": "Rinse rice.    Add water. Simmer for 18 minutes.",
+        "tags_text": "",
+        "title": "Rice"
+      },
+      {
+        "ingredients_text": "soy sauce white vinegar garlic black peppercorns bay leaves chicken thighs steamed rice",
+        "recipe": "domain/chicken-adobo",
+        "steps_text": "Combine soy sauce, white vinegar, garlic, black peppercorns, and bay leaves in a large bowl. Add chicken thighs to the marinade. Cover and refrigerate for at least 1 hour or up to overnight. Transfer everything to a dutch oven and bring to a boil over high heat. Reduce heat to medium-low, cover, and simmer for 35 minutes until chicken is cooked through. Remove the chicken and increase heat to medium-high. Reduce the sauce for 10 minutes until slightly thickened. The sauce should coat the back of a spoon. Don't over-reduce or it becomes too salty. Return chicken to the pot and coat with the reduced sauce. Serve over steamed rice.",
+        "tags_text": "filipino chicken comfort food",
+        "title": "Classic Chicken Adobo"
+      },
+      {
+        "ingredients_text": "soy sauce white vinegar garlic black peppercorns bay leaves chicken thighs steamed rice",
+        "recipe": "sample/chicken-adobo",
+        "steps_text": "Combine soy sauce, white vinegar, garlic, black peppercorns, and bay leaves in a large bowl. Add chicken thighs to the marinade. Cover and refrigerate for at least 1 hour or up to overnight. Transfer everything to a dutch oven and bring to a boil over high heat. Reduce heat to medium-low, cover, and simmer for 35 minutes until chicken is cooked through. Remove the chicken and increase heat to medium-high. Reduce the sauce for 10 minutes until slightly thickened. The sauce should coat the back of a spoon. Don't over-reduce or it becomes too salty. Return chicken to the pot and coat with the reduced sauce. Serve over steamed rice.",
+        "tags_text": "filipino chicken comfort food",
+        "title": "Classic Chicken Adobo"
+      },
+      {
+        "ingredients_text": "unsalted butter all-purpose flour baking soda baking powder salt light brown sugar granulated sugar eggs vanilla extract chocolate chips dough flaky sea salt",
+        "recipe": "domain/chocolate-chip-cookies",
+        "steps_text": "Put unsalted butter in a stainless steel saucepan over medium heat. Let it foam and darken for 5-7 minutes, swirling now and then, until it smells toasty and turns amber. Scrape it into a heatproof bowl and let it cool for 15 minutes. Whisk all-purpose flour, baking soda, baking powder, and salt together in a medium bowl. Put the cooled butter in a stand mixer fitted with the paddle, add light brown sugar and granulated sugar, and beat on medium for 3 minutes, until light. Beat in eggs and vanilla extract for 2 minutes more. On low speed, add the flour mixture and stop as soon as no dry flour shows. Fold through chocolate chips with a spatula. Cover the dough and chill it for at least 24 hours, and up to 72 hours. Heat the oven to 375 °F and line baking sheets with parchment. Portion the dough onto the sheets, 2 inches apart. Bake for 10-12 minutes, turning the sheets halfway, until the edges have set and the middles still look a little soft. They firm up as they cool. Scatter over flaky sea salt straight away. Let them cool on the sheets for 5 minutes, then move them to a wire rack.",
+        "tags_text": "american cookies baking dessert",
+        "title": "Chocolate Chip Cookies"
+      },
+      {
+        "ingredients_text": "unsalted butter all-purpose flour baking soda baking powder salt light brown sugar granulated sugar eggs vanilla extract chocolate chips dough flaky sea salt",
+        "recipe": "sample/chocolate-chip-cookies",
+        "steps_text": "Put unsalted butter in a stainless steel saucepan over medium heat. Let it foam and darken for 5-7 minutes, swirling now and then, until it smells toasty and turns amber. Scrape it into a heatproof bowl and let it cool for 15 minutes. Whisk all-purpose flour, baking soda, baking powder, and salt together in a medium bowl. Put the cooled butter in a stand mixer fitted with the paddle, add light brown sugar and granulated sugar, and beat on medium for 3 minutes, until light. Beat in eggs and vanilla extract for 2 minutes more. On low speed, add the flour mixture and stop as soon as no dry flour shows. Fold through chocolate chips with a spatula. Cover the dough and chill it for at least 24 hours, and up to 72 hours. Heat the oven to 375 °F and line baking sheets with parchment. Portion the dough onto the sheets, 2 inches apart. Bake for 10-12 minutes, turning the sheets halfway, until the edges have set and the middles still look a little soft. They firm up as they cool. Scatter over flaky sea salt straight away. Let them cool on the sheets for 5 minutes, then move them to a wire rack.",
+        "tags_text": "american cookies baking dessert",
+        "title": "Chocolate Chip Cookies"
+      },
+      {
+        "ingredients_text": "water salt",
+        "recipe": "lossless/no-trailing-newline",
+        "steps_text": "Boil water. Add salt.",
+        "tags_text": "",
+        "title": "Lossless No Trailing Newline"
+      },
+      {
+        "ingredients_text": "white miso paste soy sauce mirin sesame paste sesame oil garlic ginger scallion whites ground pork chicken stock dashi stock eggs chashu pork pork belly fresh ramen noodles corn kernels nori scallion greens chili oil",
+        "recipe": "domain/miso-ramen",
+        "steps_text": "In a small bowl, combine white miso paste, soy sauce, mirin, and sesame paste. In a large pot, heat sesame oil over medium heat. Sauté garlic, ginger, and scallion whites for 2 minutes. Add ground pork and cook for 3 minutes until browned. Add chicken stock and dashi stock. Bring to a simmer for 10 minutes. Stir in the tare. Keep warm but do not boil. Soft-boil eggs for 6.5 minutes. Ice bath, peel, halve. Slice chashu pork or pan-sear pork belly. Cook fresh ramen noodles in boiling water for 90 seconds. Drain. Divide noodles between bowls. Ladle broth over. Top with egg halves, chashu, corn kernels, nori, scallion greens, and chili oil to taste.",
+        "tags_text": "japanese ramen soup",
+        "title": "Miso Ramen"
+      }
+    ],
+    "proj_ingredients": [
+      {
+        "name": "Aleppo pepper",
+        "note": "",
+        "optional": 0,
+        "quantity": "1",
+        "recipe": "domain/cilbir",
+        "sort_order": 1,
+        "unit": "tsp"
+      },
+      {
+        "name": "Greek yogurt",
+        "note": "full-fat, room temperature",
+        "optional": 0,
+        "quantity": "1",
+        "recipe": "domain/cilbir",
+        "sort_order": 3,
+        "unit": "cup"
+      },
+      {
+        "name": "Sichuan peppercorn powder",
+        "note": "freshly ground",
+        "optional": 0,
+        "quantity": "1",
+        "recipe": "domain/mapo-tofu",
+        "sort_order": 12,
+        "unit": "tsp"
+      },
+      {
+        "name": "Thai basil",
+        "note": "leaves",
+        "optional": 0,
+        "quantity": "1",
+        "recipe": "domain/thai-green-curry",
+        "sort_order": 19,
+        "unit": "cup"
+      },
+      {
+        "name": "Thai basil",
+        "note": "leaves",
+        "optional": 0,
+        "quantity": "1",
+        "recipe": "sample/thai-green-curry",
+        "sort_order": 19,
+        "unit": "cup"
+      },
+      {
+        "name": "Thai eggplant",
+        "note": "quartered",
+        "optional": 0,
+        "quantity": "4",
+        "recipe": "domain/thai-green-curry",
+        "sort_order": 17,
+        "unit": ""
+      },
+      {
+        "name": "Thai eggplant",
+        "note": "quartered",
+        "optional": 0,
+        "quantity": "4",
+        "recipe": "sample/thai-green-curry",
+        "sort_order": 17,
+        "unit": ""
+      },
+      {
+        "name": "all-purpose flour",
+        "note": "by weight",
+        "optional": 0,
+        "quantity": "10",
+        "recipe": "domain/chocolate-chip-cookies",
+        "sort_order": 1,
+        "unit": "oz"
+      },
+      {
+        "name": "all-purpose flour",
+        "note": "by weight",
+        "optional": 0,
+        "quantity": "10",
+        "recipe": "sample/chocolate-chip-cookies",
+        "sort_order": 1,
+        "unit": "oz"
+      },
+      {
+        "name": "ancho chiles",
+        "note": "stemmed, seeded",
+        "optional": 0,
+        "quantity": "4",
+        "recipe": "domain/birria-tacos",
+        "sort_order": 1,
+        "unit": ""
+      },
+      {
+        "name": "apple cider vinegar",
+        "note": "",
+        "optional": 0,
+        "quantity": "2",
+        "recipe": "domain/birria-tacos",
+        "sort_order": 5,
+        "unit": "tbsp"
+      },
+      {
+        "name": "baking powder",
+        "note": "",
+        "optional": 0,
+        "quantity": "1/4",
+        "recipe": "domain/chocolate-chip-cookies",
+        "sort_order": 3,
+        "unit": "tsp"
+      },
+      {
+        "name": "baking powder",
+        "note": "",
+        "optional": 0,
+        "quantity": "1/4",
+        "recipe": "sample/chocolate-chip-cookies",
+        "sort_order": 3,
+        "unit": "tsp"
+      },
+      {
+        "name": "baking soda",
+        "note": "",
+        "optional": 0,
+        "quantity": "3/4",
+        "recipe": "domain/chocolate-chip-cookies",
+        "sort_order": 2,
+        "unit": "tsp"
+      },
+      {
+        "name": "baking soda",
+        "note": "",
+        "optional": 0,
+        "quantity": "3/4",
+        "recipe": "sample/chocolate-chip-cookies",
+        "sort_order": 2,
+        "unit": "tsp"
+      },
+      {
+        "name": "bamboo shoots",
+        "note": "",
+        "optional": 0,
+        "quantity": "1/2",
+        "recipe": "domain/thai-green-curry",
+        "sort_order": 18,
+        "unit": "cup"
+      },
+      {
+        "name": "bamboo shoots",
+        "note": "",
+        "optional": 0,
+        "quantity": "1/2",
+        "recipe": "sample/thai-green-curry",
+        "sort_order": 18,
+        "unit": "cup"
+      },
+      {
+        "name": "basil",
+        "note": "",
+        "optional": 0,
+        "quantity": "",
+        "recipe": "domain/pasta-alla-norma",
+        "sort_order": 10,
+        "unit": ""
+      },
+      {
+        "name": "bay leaves",
+        "note": "",
+        "optional": 0,
+        "quantity": "2",
+        "recipe": "domain/birria-tacos",
+        "sort_order": 16,
+        "unit": ""
+      },
+      {
+        "name": "bay leaves",
+        "note": "",
+        "optional": 0,
+        "quantity": "3",
+        "recipe": "domain/chicken-adobo",
+        "sort_order": 4,
+        "unit": ""
+      },
+      {
+        "name": "bay leaves",
+        "note": "",
+        "optional": 0,
+        "quantity": "3",
+        "recipe": "sample/chicken-adobo",
+        "sort_order": 4,
+        "unit": ""
+      },
+      {
+        "name": "beef broth",
+        "note": "",
+        "optional": 0,
+        "quantity": "2",
+        "recipe": "domain/birria-tacos",
+        "sort_order": 15,
+        "unit": "cups"
+      },
+      {
+        "name": "beef chuck",
+        "note": "cut into 2-inch chunks",
+        "optional": 0,
+        "quantity": "3",
+        "recipe": "domain/birria-tacos",
+        "sort_order": 11,
+        "unit": "lbs"
+      },
+      {
+        "name": "black pepper",
+        "note": "",
+        "optional": 0,
+        "quantity": "1/2",
+        "recipe": "domain/birria-tacos",
+        "sort_order": 9,
+        "unit": "tsp"
+      },
+      {
+        "name": "black peppercorns",
+        "note": "whole",
+        "optional": 0,
+        "quantity": "1",
+        "recipe": "domain/chicken-adobo",
+        "sort_order": 3,
+        "unit": "tsp"
+      },
+      {
+        "name": "black peppercorns",
+        "note": "whole",
+        "optional": 0,
+        "quantity": "1",
+        "recipe": "sample/chicken-adobo",
+        "sort_order": 3,
+        "unit": "tsp"
+      },
+      {
+        "name": "bones",
+        "note": "",
+        "optional": 0,
+        "quantity": "1",
+        "recipe": "lossless/sections",
+        "sort_order": 0,
+        "unit": "kg"
+      },
+      {
+        "name": "bread flour",
+        "note": "",
+        "optional": 0,
+        "quantity": "200",
+        "recipe": "domain/sourdough-bread",
+        "sort_order": 0,
+        "unit": "g"
+      },
+      {
+        "name": "bread flour",
+        "note": "",
+        "optional": 0,
+        "quantity": "200",
+        "recipe": "sample/sourdough-bread",
+        "sort_order": 0,
+        "unit": "g"
+      },
+      {
+        "name": "bread flour",
+        "note": "",
+        "optional": 0,
+        "quantity": "900",
+        "recipe": "domain/sourdough-bread",
+        "sort_order": 4,
+        "unit": "g"
+      },
+      {
+        "name": "bread flour",
+        "note": "",
+        "optional": 0,
+        "quantity": "900",
+        "recipe": "sample/sourdough-bread",
+        "sort_order": 4,
+        "unit": "g"
+      },
+      {
+        "name": "bread",
+        "note": "",
+        "optional": 0,
+        "quantity": "2",
+        "recipe": "lossless/crlf",
+        "sort_order": 0,
+        "unit": "slices"
+      },
+      {
+        "name": "butter",
+        "note": "",
+        "optional": 0,
+        "quantity": "1",
+        "recipe": "lossless/crlf",
+        "sort_order": 1,
+        "unit": "tbsp"
+      },
+      {
+        "name": "butter",
+        "note": "",
+        "optional": 0,
+        "quantity": "2",
+        "recipe": "domain/simple-eggs",
+        "sort_order": 0,
+        "unit": "tbsp"
+      },
+      {
+        "name": "butter",
+        "note": "",
+        "optional": 0,
+        "quantity": "2",
+        "recipe": "sample/simple-eggs",
+        "sort_order": 0,
+        "unit": "tbsp"
+      },
+      {
+        "name": "butter",
+        "note": "",
+        "optional": 0,
+        "quantity": "3",
+        "recipe": "domain/cilbir",
+        "sort_order": 0,
+        "unit": "tbsp"
+      },
+      {
+        "name": "butter",
+        "note": "",
+        "optional": 0,
+        "quantity": "30",
+        "recipe": "lossless/comments-and-unknown-metadata",
+        "sort_order": 1,
+        "unit": "g"
+      },
+      {
+        "name": "canned San Marzano tomatoes",
+        "note": "crushed by hand",
+        "optional": 0,
+        "quantity": "28",
+        "recipe": "domain/pasta-alla-norma",
+        "sort_order": 5,
+        "unit": "oz"
+      },
+      {
+        "name": "chashu pork",
+        "note": "",
+        "optional": 0,
+        "quantity": "4",
+        "recipe": "domain/miso-ramen",
+        "sort_order": 12,
+        "unit": "slices"
+      },
+      {
+        "name": "chicken stock",
+        "note": "",
+        "optional": 0,
+        "quantity": "1",
+        "recipe": "domain/mapo-tofu",
+        "sort_order": 7,
+        "unit": "cup"
+      },
+      {
+        "name": "chicken stock",
+        "note": "",
+        "optional": 0,
+        "quantity": "1/2",
+        "recipe": "domain/thai-green-curry",
+        "sort_order": 14,
+        "unit": "cup"
+      },
+      {
+        "name": "chicken stock",
+        "note": "",
+        "optional": 0,
+        "quantity": "1/2",
+        "recipe": "sample/thai-green-curry",
+        "sort_order": 14,
+        "unit": "cup"
+      },
+      {
+        "name": "chicken stock",
+        "note": "",
+        "optional": 0,
+        "quantity": "4",
+        "recipe": "domain/miso-ramen",
+        "sort_order": 9,
+        "unit": "cups"
+      },
+      {
+        "name": "chicken thighs",
+        "note": "bone-in, skin-on",
+        "optional": 0,
+        "quantity": "2",
+        "recipe": "domain/chicken-adobo",
+        "sort_order": 5,
+        "unit": "lbs"
+      },
+      {
+        "name": "chicken thighs",
+        "note": "bone-in, skin-on",
+        "optional": 0,
+        "quantity": "2",
+        "recipe": "sample/chicken-adobo",
+        "sort_order": 5,
+        "unit": "lbs"
+      },
+      {
+        "name": "chicken thighs",
+        "note": "boneless, sliced",
+        "optional": 0,
+        "quantity": "1.5",
+        "recipe": "domain/thai-green-curry",
+        "sort_order": 12,
+        "unit": "lbs"
+      },
+      {
+        "name": "chicken thighs",
+        "note": "boneless, sliced",
+        "optional": 0,
+        "quantity": "1.5",
+        "recipe": "sample/thai-green-curry",
+        "sort_order": 12,
+        "unit": "lbs"
+      },
+      {
+        "name": "chili oil",
+        "note": "",
+        "optional": 0,
+        "quantity": "",
+        "recipe": "domain/miso-ramen",
+        "sort_order": 18,
+        "unit": ""
+      },
+      {
+        "name": "chili-crisp",
+        "note": "",
+        "optional": 0,
+        "quantity": "2",
+        "recipe": "extra/notes-links-sections",
+        "sort_order": 1,
+        "unit": "tbsp"
+      },
+      {
+        "name": "chocolate chips",
+        "note": "or chopped chocolate",
+        "optional": 0,
+        "quantity": "10",
+        "recipe": "domain/chocolate-chip-cookies",
+        "sort_order": 9,
+        "unit": "oz"
+      },
+      {
+        "name": "chocolate chips",
+        "note": "or chopped chocolate",
+        "optional": 0,
+        "quantity": "10",
+        "recipe": "sample/chocolate-chip-cookies",
+        "sort_order": 9,
+        "unit": "oz"
+      },
+      {
+        "name": "cilantro roots",
+        "note": "or stems",
+        "optional": 0,
+        "quantity": "4",
+        "recipe": "domain/thai-green-curry",
+        "sort_order": 5,
+        "unit": ""
+      },
+      {
+        "name": "cilantro roots",
+        "note": "or stems",
+        "optional": 0,
+        "quantity": "4",
+        "recipe": "sample/thai-green-curry",
+        "sort_order": 5,
+        "unit": ""
+      },
+      {
+        "name": "cilantro",
+        "note": "chopped",
+        "optional": 0,
+        "quantity": "1/2",
+        "recipe": "domain/birria-tacos",
+        "sort_order": 19,
+        "unit": "cup"
+      },
+      {
+        "name": "coconut cream",
+        "note": "thick part from top of can",
+        "optional": 0,
+        "quantity": "1/2",
+        "recipe": "domain/thai-green-curry",
+        "sort_order": 11,
+        "unit": "cup"
+      },
+      {
+        "name": "coconut cream",
+        "note": "thick part from top of can",
+        "optional": 0,
+        "quantity": "1/2",
+        "recipe": "sample/thai-green-curry",
+        "sort_order": 11,
+        "unit": "cup"
+      },
+      {
+        "name": "coconut milk",
+        "note": "remaining from can",
+        "optional": 0,
+        "quantity": "13.5",
+        "recipe": "domain/thai-green-curry",
+        "sort_order": 13,
+        "unit": "oz"
+      },
+      {
+        "name": "coconut milk",
+        "note": "remaining from can",
+        "optional": 0,
+        "quantity": "13.5",
+        "recipe": "sample/thai-green-curry",
+        "sort_order": 13,
+        "unit": "oz"
+      },
+      {
+        "name": "coriander seeds",
+        "note": "toasted",
+        "optional": 0,
+        "quantity": "1",
+        "recipe": "domain/thai-green-curry",
+        "sort_order": 6,
+        "unit": "tsp"
+      },
+      {
+        "name": "coriander seeds",
+        "note": "toasted",
+        "optional": 0,
+        "quantity": "1",
+        "recipe": "sample/thai-green-curry",
+        "sort_order": 6,
+        "unit": "tsp"
+      },
+      {
+        "name": "corn kernels",
+        "note": "",
+        "optional": 0,
+        "quantity": "1/4",
+        "recipe": "domain/miso-ramen",
+        "sort_order": 15,
+        "unit": "cup"
+      },
+      {
+        "name": "corn tortillas",
+        "note": "",
+        "optional": 0,
+        "quantity": "16",
+        "recipe": "domain/birria-tacos",
+        "sort_order": 17,
+        "unit": ""
+      },
+      {
+        "name": "cornstarch",
+        "note": "",
+        "optional": 0,
+        "quantity": "1",
+        "recipe": "domain/mapo-tofu",
+        "sort_order": 9,
+        "unit": "tbsp"
+      },
+      {
+        "name": "crusty bread",
+        "note": "",
+        "optional": 0,
+        "quantity": "",
+        "recipe": "domain/cilbir",
+        "sort_order": 10,
+        "unit": ""
+      },
+      {
+        "name": "cumin seeds",
+        "note": "toasted",
+        "optional": 0,
+        "quantity": "1/2",
+        "recipe": "domain/thai-green-curry",
+        "sort_order": 7,
+        "unit": "tsp"
+      },
+      {
+        "name": "cumin seeds",
+        "note": "toasted",
+        "optional": 0,
+        "quantity": "1/2",
+        "recipe": "sample/thai-green-curry",
+        "sort_order": 7,
+        "unit": "tsp"
+      },
+      {
+        "name": "dashi stock",
+        "note": "",
+        "optional": 0,
+        "quantity": "1",
+        "recipe": "domain/miso-ramen",
+        "sort_order": 10,
+        "unit": "cup"
+      },
+      {
+        "name": "doubanjiang",
+        "note": "Pixian brand preferred",
+        "optional": 0,
+        "quantity": "2",
+        "recipe": "domain/mapo-tofu",
+        "sort_order": 3,
+        "unit": "tbsp"
+      },
+      {
+        "name": "dough",
+        "note": "",
+        "optional": 0,
+        "quantity": "2",
+        "recipe": "domain/chocolate-chip-cookies",
+        "sort_order": 10,
+        "unit": "tbsp"
+      },
+      {
+        "name": "dough",
+        "note": "",
+        "optional": 0,
+        "quantity": "2",
+        "recipe": "sample/chocolate-chip-cookies",
+        "sort_order": 10,
+        "unit": "tbsp"
+      },
+      {
+        "name": "dried oregano",
+        "note": "",
+        "optional": 0,
+        "quantity": "1",
+        "recipe": "domain/birria-tacos",
+        "sort_order": 6,
+        "unit": "tsp"
+      },
+      {
+        "name": "egg yolks",
+        "note": "",
+        "optional": 0,
+        "quantity": "6",
+        "recipe": "domain/creme-brulee",
+        "sort_order": 2,
+        "unit": ""
+      },
+      {
+        "name": "egg",
+        "note": "",
+        "optional": 0,
+        "quantity": "1",
+        "recipe": "extra/notes-links-sections",
+        "sort_order": 3,
+        "unit": ""
+      },
+      {
+        "name": "eggplant",
+        "note": "globe, 1-inch cubes",
+        "optional": 0,
+        "quantity": "1",
+        "recipe": "domain/pasta-alla-norma",
+        "sort_order": 0,
+        "unit": "lb"
+      },
+      {
+        "name": "eggs",
+        "note": "",
+        "optional": 0,
+        "quantity": "2",
+        "recipe": "domain/miso-ramen",
+        "sort_order": 11,
+        "unit": ""
+      },
+      {
+        "name": "eggs",
+        "note": "",
+        "optional": 0,
+        "quantity": "3",
+        "recipe": "domain/simple-eggs",
+        "sort_order": 1,
+        "unit": ""
+      },
+      {
+        "name": "eggs",
+        "note": "",
+        "optional": 0,
+        "quantity": "3",
+        "recipe": "sample/simple-eggs",
+        "sort_order": 1,
+        "unit": ""
+      },
+      {
+        "name": "eggs",
+        "note": "",
+        "optional": 0,
+        "quantity": "4",
+        "recipe": "domain/cilbir",
+        "sort_order": 7,
+        "unit": ""
+      },
+      {
+        "name": "eggs",
+        "note": "",
+        "optional": 0,
+        "quantity": "4",
+        "recipe": "lossless/sections",
+        "sort_order": 1,
+        "unit": ""
+      },
+      {
+        "name": "eggs",
+        "note": "large",
+        "optional": 0,
+        "quantity": "2",
+        "recipe": "domain/chocolate-chip-cookies",
+        "sort_order": 7,
+        "unit": ""
+      },
+      {
+        "name": "eggs",
+        "note": "large",
+        "optional": 0,
+        "quantity": "2",
+        "recipe": "sample/chocolate-chip-cookies",
+        "sort_order": 7,
+        "unit": ""
+      },
+      {
+        "name": "fermented black beans",
+        "note": "rinsed, chopped",
+        "optional": 0,
+        "quantity": "1",
+        "recipe": "domain/mapo-tofu",
+        "sort_order": 4,
+        "unit": "tbsp"
+      },
+      {
+        "name": "firm tofu",
+        "note": "drained",
+        "optional": 0,
+        "quantity": "14",
+        "recipe": "domain/mapo-tofu",
+        "sort_order": 0,
+        "unit": "oz"
+      },
+      {
+        "name": "fish sauce",
+        "note": "",
+        "optional": 0,
+        "quantity": "2",
+        "recipe": "domain/thai-green-curry",
+        "sort_order": 15,
+        "unit": "tbsp"
+      },
+      {
+        "name": "fish sauce",
+        "note": "",
+        "optional": 0,
+        "quantity": "2",
+        "recipe": "sample/thai-green-curry",
+        "sort_order": 15,
+        "unit": "tbsp"
+      },
+      {
+        "name": "flaky sea salt",
+        "note": "",
+        "optional": 0,
+        "quantity": "",
+        "recipe": "domain/chocolate-chip-cookies",
+        "sort_order": 11,
+        "unit": ""
+      },
+      {
+        "name": "flaky sea salt",
+        "note": "",
+        "optional": 0,
+        "quantity": "",
+        "recipe": "sample/chocolate-chip-cookies",
+        "sort_order": 11,
+        "unit": ""
+      },
+      {
+        "name": "flour",
+        "note": "",
+        "optional": 0,
+        "quantity": "1",
+        "recipe": "lossless/body-metadata",
+        "sort_order": 0,
+        "unit": "cup"
+      },
+      {
+        "name": "fresh basil",
+        "note": "leaves, torn",
+        "optional": 0,
+        "quantity": "6",
+        "recipe": "domain/pasta-alla-norma",
+        "sort_order": 6,
+        "unit": ""
+      },
+      {
+        "name": "fresh dill",
+        "note": "chopped",
+        "optional": 0,
+        "quantity": "1",
+        "recipe": "domain/cilbir",
+        "sort_order": 8,
+        "unit": "tbsp"
+      },
+      {
+        "name": "fresh ramen noodles",
+        "note": "",
+        "optional": 0,
+        "quantity": "2",
+        "recipe": "domain/miso-ramen",
+        "sort_order": 14,
+        "unit": "portions"
+      },
+      {
+        "name": "galangal",
+        "note": "sliced",
+        "optional": 0,
+        "quantity": "1",
+        "recipe": "domain/thai-green-curry",
+        "sort_order": 2,
+        "unit": "inch"
+      },
+      {
+        "name": "galangal",
+        "note": "sliced",
+        "optional": 0,
+        "quantity": "1",
+        "recipe": "sample/thai-green-curry",
+        "sort_order": 2,
+        "unit": "inch"
+      },
+      {
+        "name": "garlic",
+        "note": "",
+        "optional": 0,
+        "quantity": "4",
+        "recipe": "domain/birria-tacos",
+        "sort_order": 4,
+        "unit": "cloves"
+      },
+      {
+        "name": "garlic",
+        "note": "",
+        "optional": 0,
+        "quantity": "4",
+        "recipe": "domain/thai-green-curry",
+        "sort_order": 3,
+        "unit": "cloves"
+      },
+      {
+        "name": "garlic",
+        "note": "",
+        "optional": 0,
+        "quantity": "4",
+        "recipe": "sample/thai-green-curry",
+        "sort_order": 3,
+        "unit": "cloves"
+      },
+      {
+        "name": "garlic",
+        "note": "crushed",
+        "optional": 0,
+        "quantity": "6",
+        "recipe": "domain/chicken-adobo",
+        "sort_order": 2,
+        "unit": "cloves"
+      },
+      {
+        "name": "garlic",
+        "note": "crushed",
+        "optional": 0,
+        "quantity": "6",
+        "recipe": "sample/chicken-adobo",
+        "sort_order": 2,
+        "unit": "cloves"
+      },
+      {
+        "name": "garlic",
+        "note": "finely grated",
+        "optional": 0,
+        "quantity": "1",
+        "recipe": "domain/cilbir",
+        "sort_order": 4,
+        "unit": "clove"
+      },
+      {
+        "name": "garlic",
+        "note": "minced",
+        "optional": 0,
+        "quantity": "3",
+        "recipe": "domain/miso-ramen",
+        "sort_order": 5,
+        "unit": "cloves"
+      },
+      {
+        "name": "garlic",
+        "note": "minced",
+        "optional": 0,
+        "quantity": "4",
+        "recipe": "domain/mapo-tofu",
+        "sort_order": 5,
+        "unit": "cloves"
+      },
+      {
+        "name": "garlic",
+        "note": "sliced",
+        "optional": 0,
+        "quantity": "3",
+        "recipe": "domain/pasta-alla-norma",
+        "sort_order": 3,
+        "unit": "cloves"
+      },
+      {
+        "name": "ginger",
+        "note": "grated",
+        "optional": 0,
+        "quantity": "1",
+        "recipe": "domain/miso-ramen",
+        "sort_order": 6,
+        "unit": "tbsp"
+      },
+      {
+        "name": "ginger",
+        "note": "minced",
+        "optional": 0,
+        "quantity": "1",
+        "recipe": "domain/mapo-tofu",
+        "sort_order": 6,
+        "unit": "tbsp"
+      },
+      {
+        "name": "granulated sugar",
+        "note": "",
+        "optional": 0,
+        "quantity": "1/2",
+        "recipe": "domain/creme-brulee",
+        "sort_order": 3,
+        "unit": "cup"
+      },
+      {
+        "name": "granulated sugar",
+        "note": "",
+        "optional": 0,
+        "quantity": "2.75",
+        "recipe": "domain/chocolate-chip-cookies",
+        "sort_order": 6,
+        "unit": "oz"
+      },
+      {
+        "name": "granulated sugar",
+        "note": "",
+        "optional": 0,
+        "quantity": "2.75",
+        "recipe": "sample/chocolate-chip-cookies",
+        "sort_order": 6,
+        "unit": "oz"
+      },
+      {
+        "name": "green chillies",
+        "note": "Thai bird's eye",
+        "optional": 0,
+        "quantity": "10",
+        "recipe": "domain/thai-green-curry",
+        "sort_order": 0,
+        "unit": ""
+      },
+      {
+        "name": "green chillies",
+        "note": "Thai bird's eye",
+        "optional": 0,
+        "quantity": "10",
+        "recipe": "sample/thai-green-curry",
+        "sort_order": 0,
+        "unit": ""
+      },
+      {
+        "name": "ground cloves",
+        "note": "",
+        "optional": 0,
+        "quantity": "1/4",
+        "recipe": "domain/birria-tacos",
+        "sort_order": 8,
+        "unit": "tsp"
+      },
+      {
+        "name": "ground cumin",
+        "note": "",
+        "optional": 0,
+        "quantity": "1",
+        "recipe": "domain/birria-tacos",
+        "sort_order": 7,
+        "unit": "tsp"
+      },
+      {
+        "name": "ground pork",
+        "note": "",
+        "optional": 0,
+        "quantity": "4",
+        "recipe": "domain/miso-ramen",
+        "sort_order": 8,
+        "unit": "oz"
+      },
+      {
+        "name": "ground pork",
+        "note": "",
+        "optional": 0,
+        "quantity": "8",
+        "recipe": "domain/mapo-tofu",
+        "sort_order": 2,
+        "unit": "oz"
+      },
+      {
+        "name": "guajillo chiles",
+        "note": "stemmed, seeded",
+        "optional": 0,
+        "quantity": "6",
+        "recipe": "domain/birria-tacos",
+        "sort_order": 0,
+        "unit": ""
+      },
+      {
+        "name": "heavy cream",
+        "note": "",
+        "optional": 0,
+        "quantity": "2",
+        "recipe": "domain/creme-brulee",
+        "sort_order": 0,
+        "unit": "cups"
+      },
+      {
+        "name": "jasmine rice",
+        "note": "",
+        "optional": 0,
+        "quantity": "",
+        "recipe": "domain/thai-green-curry",
+        "sort_order": 21,
+        "unit": ""
+      },
+      {
+        "name": "jasmine rice",
+        "note": "",
+        "optional": 0,
+        "quantity": "",
+        "recipe": "sample/thai-green-curry",
+        "sort_order": 21,
+        "unit": ""
+      },
+      {
+        "name": "kaffir lime leaves",
+        "note": "torn",
+        "optional": 0,
+        "quantity": "4",
+        "recipe": "domain/thai-green-curry",
+        "sort_order": 20,
+        "unit": ""
+      },
+      {
+        "name": "kaffir lime leaves",
+        "note": "torn",
+        "optional": 0,
+        "quantity": "4",
+        "recipe": "sample/thai-green-curry",
+        "sort_order": 20,
+        "unit": ""
+      },
+      {
+        "name": "leeks",
+        "note": "",
+        "optional": 0,
+        "quantity": "6",
+        "recipe": "lossless/comments-and-unknown-metadata",
+        "sort_order": 0,
+        "unit": ""
+      },
+      {
+        "name": "lemongrass",
+        "note": "tender part, sliced",
+        "optional": 0,
+        "quantity": "2",
+        "recipe": "domain/thai-green-curry",
+        "sort_order": 1,
+        "unit": "stalks"
+      },
+      {
+        "name": "lemongrass",
+        "note": "tender part, sliced",
+        "optional": 0,
+        "quantity": "2",
+        "recipe": "sample/thai-green-curry",
+        "sort_order": 1,
+        "unit": "stalks"
+      },
+      {
+        "name": "light brown sugar",
+        "note": "",
+        "optional": 0,
+        "quantity": "5.25",
+        "recipe": "domain/chocolate-chip-cookies",
+        "sort_order": 5,
+        "unit": "oz"
+      },
+      {
+        "name": "light brown sugar",
+        "note": "",
+        "optional": 0,
+        "quantity": "5.25",
+        "recipe": "sample/chocolate-chip-cookies",
+        "sort_order": 5,
+        "unit": "oz"
+      },
+      {
+        "name": "lime zest",
+        "note": "",
+        "optional": 0,
+        "quantity": "1",
+        "recipe": "domain/thai-green-curry",
+        "sort_order": 10,
+        "unit": ""
+      },
+      {
+        "name": "lime zest",
+        "note": "",
+        "optional": 0,
+        "quantity": "1",
+        "recipe": "sample/thai-green-curry",
+        "sort_order": 10,
+        "unit": ""
+      },
+      {
+        "name": "lime",
+        "note": "wedges",
+        "optional": 0,
+        "quantity": "2",
+        "recipe": "domain/birria-tacos",
+        "sort_order": 20,
+        "unit": ""
+      },
+      {
+        "name": "milk",
+        "note": "",
+        "optional": 0,
+        "quantity": "1",
+        "recipe": "lossless/body-metadata",
+        "sort_order": 1,
+        "unit": "cup"
+      },
+      {
+        "name": "mirin",
+        "note": "",
+        "optional": 0,
+        "quantity": "1",
+        "recipe": "domain/miso-ramen",
+        "sort_order": 2,
+        "unit": "tbsp"
+      },
+      {
+        "name": "nori",
+        "note": "",
+        "optional": 0,
+        "quantity": "2",
+        "recipe": "domain/miso-ramen",
+        "sort_order": 16,
+        "unit": "sheets"
+      },
+      {
+        "name": "olive oil",
+        "note": "",
+        "optional": 0,
+        "quantity": "1/4",
+        "recipe": "domain/pasta-alla-norma",
+        "sort_order": 2,
+        "unit": "cup"
+      },
+      {
+        "name": "palm sugar",
+        "note": "or brown sugar",
+        "optional": 0,
+        "quantity": "1",
+        "recipe": "domain/thai-green-curry",
+        "sort_order": 16,
+        "unit": "tbsp"
+      },
+      {
+        "name": "palm sugar",
+        "note": "or brown sugar",
+        "optional": 0,
+        "quantity": "1",
+        "recipe": "sample/thai-green-curry",
+        "sort_order": 16,
+        "unit": "tbsp"
+      },
+      {
+        "name": "pasta water",
+        "note": "",
+        "optional": 0,
+        "quantity": "1/2",
+        "recipe": "domain/pasta-alla-norma",
+        "sort_order": 8,
+        "unit": "cup"
+      },
+      {
+        "name": "pepper",
+        "note": "",
+        "optional": 0,
+        "quantity": "",
+        "recipe": "domain/birria-tacos",
+        "sort_order": 13,
+        "unit": ""
+      },
+      {
+        "name": "pepper",
+        "note": "",
+        "optional": 0,
+        "quantity": "",
+        "recipe": "domain/simple-eggs",
+        "sort_order": 3,
+        "unit": ""
+      },
+      {
+        "name": "pepper",
+        "note": "",
+        "optional": 0,
+        "quantity": "",
+        "recipe": "sample/simple-eggs",
+        "sort_order": 3,
+        "unit": ""
+      },
+      {
+        "name": "pork belly",
+        "note": "sliced",
+        "optional": 0,
+        "quantity": "6",
+        "recipe": "domain/miso-ramen",
+        "sort_order": 13,
+        "unit": "oz"
+      },
+      {
+        "name": "red chilli",
+        "note": "sliced",
+        "optional": 0,
+        "quantity": "1",
+        "recipe": "domain/thai-green-curry",
+        "sort_order": 22,
+        "unit": ""
+      },
+      {
+        "name": "red chilli",
+        "note": "sliced",
+        "optional": 0,
+        "quantity": "1",
+        "recipe": "sample/thai-green-curry",
+        "sort_order": 22,
+        "unit": ""
+      },
+      {
+        "name": "red pepper flakes",
+        "note": "",
+        "optional": 0,
+        "quantity": "1/2",
+        "recipe": "domain/cilbir",
+        "sort_order": 2,
+        "unit": "tsp"
+      },
+      {
+        "name": "red pepper flakes",
+        "note": "",
+        "optional": 0,
+        "quantity": "1/4",
+        "recipe": "domain/pasta-alla-norma",
+        "sort_order": 4,
+        "unit": "tsp"
+      },
+      {
+        "name": "rice",
+        "note": "",
+        "optional": 0,
+        "quantity": "1",
+        "recipe": "extra/notes-links-sections",
+        "sort_order": 0,
+        "unit": "cup"
+      },
+      {
+        "name": "rice",
+        "note": "",
+        "optional": 0,
+        "quantity": "2",
+        "recipe": "lossless/irregular-spacing",
+        "sort_order": 0,
+        "unit": "cups"
+      },
+      {
+        "name": "ricotta salata",
+        "note": "grated",
+        "optional": 0,
+        "quantity": "1/2",
+        "recipe": "domain/pasta-alla-norma",
+        "sort_order": 9,
+        "unit": "cup"
+      },
+      {
+        "name": "rigatoni",
+        "note": "",
+        "optional": 0,
+        "quantity": "1",
+        "recipe": "domain/pasta-alla-norma",
+        "sort_order": 7,
+        "unit": "lb"
+      },
+      {
+        "name": "roasted tomatoes",
+        "note": "canned",
+        "optional": 0,
+        "quantity": "14",
+        "recipe": "domain/birria-tacos",
+        "sort_order": 2,
+        "unit": "oz"
+      },
+      {
+        "name": "salt",
+        "note": "",
+        "optional": 0,
+        "quantity": "",
+        "recipe": "domain/birria-tacos",
+        "sort_order": 12,
+        "unit": ""
+      },
+      {
+        "name": "salt",
+        "note": "",
+        "optional": 0,
+        "quantity": "",
+        "recipe": "domain/simple-eggs",
+        "sort_order": 2,
+        "unit": ""
+      },
+      {
+        "name": "salt",
+        "note": "",
+        "optional": 0,
+        "quantity": "",
+        "recipe": "sample/simple-eggs",
+        "sort_order": 2,
+        "unit": ""
+      },
+      {
+        "name": "salt",
+        "note": "",
+        "optional": 0,
+        "quantity": "1",
+        "recipe": "domain/birria-tacos",
+        "sort_order": 10,
+        "unit": "tsp"
+      },
+      {
+        "name": "salt",
+        "note": "",
+        "optional": 0,
+        "quantity": "1",
+        "recipe": "domain/pasta-alla-norma",
+        "sort_order": 1,
+        "unit": "tsp"
+      },
+      {
+        "name": "salt",
+        "note": "",
+        "optional": 0,
+        "quantity": "1",
+        "recipe": "lossless/no-trailing-newline",
+        "sort_order": 1,
+        "unit": "tsp"
+      },
+      {
+        "name": "salt",
+        "note": "",
+        "optional": 0,
+        "quantity": "1/4",
+        "recipe": "domain/cilbir",
+        "sort_order": 5,
+        "unit": "tsp"
+      },
+      {
+        "name": "salt",
+        "note": "",
+        "optional": 0,
+        "quantity": "20",
+        "recipe": "domain/sourdough-bread",
+        "sort_order": 7,
+        "unit": "g"
+      },
+      {
+        "name": "salt",
+        "note": "",
+        "optional": 0,
+        "quantity": "20",
+        "recipe": "sample/sourdough-bread",
+        "sort_order": 7,
+        "unit": "g"
+      },
+      {
+        "name": "salt",
+        "note": "",
+        "optional": 0,
+        "quantity": "3/4",
+        "recipe": "domain/chocolate-chip-cookies",
+        "sort_order": 4,
+        "unit": "tsp"
+      },
+      {
+        "name": "salt",
+        "note": "",
+        "optional": 0,
+        "quantity": "3/4",
+        "recipe": "sample/chocolate-chip-cookies",
+        "sort_order": 4,
+        "unit": "tsp"
+      },
+      {
+        "name": "scallion greens",
+        "note": "sliced",
+        "optional": 0,
+        "quantity": "2",
+        "recipe": "domain/miso-ramen",
+        "sort_order": 17,
+        "unit": ""
+      },
+      {
+        "name": "scallion whites",
+        "note": "chopped",
+        "optional": 0,
+        "quantity": "2",
+        "recipe": "domain/miso-ramen",
+        "sort_order": 7,
+        "unit": ""
+      },
+      {
+        "name": "scallions",
+        "note": "thinly sliced",
+        "optional": 0,
+        "quantity": "2",
+        "recipe": "domain/mapo-tofu",
+        "sort_order": 13,
+        "unit": ""
+      },
+      {
+        "name": "scallions",
+        "note": "thinly sliced",
+        "optional": 1,
+        "quantity": "2",
+        "recipe": "extra/notes-links-sections",
+        "sort_order": 2,
+        "unit": ""
+      },
+      {
+        "name": "sesame oil",
+        "note": "",
+        "optional": 0,
+        "quantity": "1",
+        "recipe": "domain/mapo-tofu",
+        "sort_order": 11,
+        "unit": "tsp"
+      },
+      {
+        "name": "sesame oil",
+        "note": "",
+        "optional": 0,
+        "quantity": "1",
+        "recipe": "domain/miso-ramen",
+        "sort_order": 4,
+        "unit": "tbsp"
+      },
+      {
+        "name": "sesame paste",
+        "note": "tahini works too",
+        "optional": 0,
+        "quantity": "1",
+        "recipe": "domain/miso-ramen",
+        "sort_order": 3,
+        "unit": "tbsp"
+      },
+      {
+        "name": "shallots",
+        "note": "roughly chopped",
+        "optional": 0,
+        "quantity": "3",
+        "recipe": "domain/thai-green-curry",
+        "sort_order": 4,
+        "unit": ""
+      },
+      {
+        "name": "shallots",
+        "note": "roughly chopped",
+        "optional": 0,
+        "quantity": "3",
+        "recipe": "sample/thai-green-curry",
+        "sort_order": 4,
+        "unit": ""
+      },
+      {
+        "name": "shrimp paste",
+        "note": "",
+        "optional": 0,
+        "quantity": "1",
+        "recipe": "domain/thai-green-curry",
+        "sort_order": 9,
+        "unit": "tsp"
+      },
+      {
+        "name": "shrimp paste",
+        "note": "",
+        "optional": 0,
+        "quantity": "1",
+        "recipe": "sample/thai-green-curry",
+        "sort_order": 9,
+        "unit": "tsp"
+      },
+      {
+        "name": "sourdough starter",
+        "note": "active, bubbly",
+        "optional": 0,
+        "quantity": "50",
+        "recipe": "domain/sourdough-bread",
+        "sort_order": 3,
+        "unit": "g"
+      },
+      {
+        "name": "sourdough starter",
+        "note": "active, bubbly",
+        "optional": 0,
+        "quantity": "50",
+        "recipe": "sample/sourdough-bread",
+        "sort_order": 3,
+        "unit": "g"
+      },
+      {
+        "name": "soy sauce",
+        "note": "",
+        "optional": 0,
+        "quantity": "1",
+        "recipe": "domain/mapo-tofu",
+        "sort_order": 8,
+        "unit": "tbsp"
+      },
+      {
+        "name": "soy sauce",
+        "note": "",
+        "optional": 0,
+        "quantity": "1",
+        "recipe": "domain/miso-ramen",
+        "sort_order": 1,
+        "unit": "tbsp"
+      },
+      {
+        "name": "soy sauce",
+        "note": "",
+        "optional": 0,
+        "quantity": "1/2",
+        "recipe": "domain/chicken-adobo",
+        "sort_order": 0,
+        "unit": "cup"
+      },
+      {
+        "name": "soy sauce",
+        "note": "",
+        "optional": 0,
+        "quantity": "1/2",
+        "recipe": "sample/chicken-adobo",
+        "sort_order": 0,
+        "unit": "cup"
+      },
+      {
+        "name": "steamed rice",
+        "note": "",
+        "optional": 0,
+        "quantity": "",
+        "recipe": "domain/chicken-adobo",
+        "sort_order": 6,
+        "unit": ""
+      },
+      {
+        "name": "steamed rice",
+        "note": "",
+        "optional": 0,
+        "quantity": "",
+        "recipe": "domain/mapo-tofu",
+        "sort_order": 14,
+        "unit": ""
+      },
+      {
+        "name": "steamed rice",
+        "note": "",
+        "optional": 0,
+        "quantity": "",
+        "recipe": "sample/chicken-adobo",
+        "sort_order": 6,
+        "unit": ""
+      },
+      {
+        "name": "sumac",
+        "note": "",
+        "optional": 0,
+        "quantity": "1/2",
+        "recipe": "domain/cilbir",
+        "sort_order": 9,
+        "unit": "tsp"
+      },
+      {
+        "name": "superfine sugar",
+        "note": "1 per ramekin",
+        "optional": 0,
+        "quantity": "6",
+        "recipe": "domain/creme-brulee",
+        "sort_order": 4,
+        "unit": "tsp"
+      },
+      {
+        "name": "unsalted butter",
+        "note": "two sticks",
+        "optional": 0,
+        "quantity": "8",
+        "recipe": "domain/chocolate-chip-cookies",
+        "sort_order": 0,
+        "unit": "oz"
+      },
+      {
+        "name": "unsalted butter",
+        "note": "two sticks",
+        "optional": 0,
+        "quantity": "8",
+        "recipe": "sample/chocolate-chip-cookies",
+        "sort_order": 0,
+        "unit": "oz"
+      },
+      {
+        "name": "vanilla bean",
+        "note": "split, seeds scraped",
+        "optional": 0,
+        "quantity": "1",
+        "recipe": "domain/creme-brulee",
+        "sort_order": 1,
+        "unit": ""
+      },
+      {
+        "name": "vanilla extract",
+        "note": "",
+        "optional": 0,
+        "quantity": "2",
+        "recipe": "domain/chocolate-chip-cookies",
+        "sort_order": 8,
+        "unit": "tsp"
+      },
+      {
+        "name": "vanilla extract",
+        "note": "",
+        "optional": 0,
+        "quantity": "2",
+        "recipe": "sample/chocolate-chip-cookies",
+        "sort_order": 8,
+        "unit": "tsp"
+      },
+      {
+        "name": "vegetable oil",
+        "note": "",
+        "optional": 0,
+        "quantity": "2",
+        "recipe": "domain/birria-tacos",
+        "sort_order": 14,
+        "unit": "tbsp"
+      },
+      {
+        "name": "vegetable oil",
+        "note": "",
+        "optional": 0,
+        "quantity": "2",
+        "recipe": "domain/mapo-tofu",
+        "sort_order": 1,
+        "unit": "tbsp"
+      },
+      {
+        "name": "water",
+        "note": "",
+        "optional": 0,
+        "quantity": "1",
+        "recipe": "lossless/no-trailing-newline",
+        "sort_order": 0,
+        "unit": "l"
+      },
+      {
+        "name": "water",
+        "note": "",
+        "optional": 0,
+        "quantity": "2",
+        "recipe": "domain/mapo-tofu",
+        "sort_order": 10,
+        "unit": "tbsp"
+      },
+      {
+        "name": "water",
+        "note": "",
+        "optional": 0,
+        "quantity": "3",
+        "recipe": "lossless/irregular-spacing",
+        "sort_order": 1,
+        "unit": "cups"
+      },
+      {
+        "name": "water",
+        "note": "warm",
+        "optional": 0,
+        "quantity": "700",
+        "recipe": "domain/sourdough-bread",
+        "sort_order": 6,
+        "unit": "g"
+      },
+      {
+        "name": "water",
+        "note": "warm",
+        "optional": 0,
+        "quantity": "700",
+        "recipe": "sample/sourdough-bread",
+        "sort_order": 6,
+        "unit": "g"
+      },
+      {
+        "name": "water",
+        "note": "warm, 78°F",
+        "optional": 0,
+        "quantity": "200",
+        "recipe": "domain/sourdough-bread",
+        "sort_order": 2,
+        "unit": "g"
+      },
+      {
+        "name": "water",
+        "note": "warm, 78°F",
+        "optional": 0,
+        "quantity": "200",
+        "recipe": "sample/sourdough-bread",
+        "sort_order": 2,
+        "unit": "g"
+      },
+      {
+        "name": "white miso paste",
+        "note": "",
+        "optional": 0,
+        "quantity": "3",
+        "recipe": "domain/miso-ramen",
+        "sort_order": 0,
+        "unit": "tbsp"
+      },
+      {
+        "name": "white onion",
+        "note": "diced",
+        "optional": 0,
+        "quantity": "1/2",
+        "recipe": "domain/birria-tacos",
+        "sort_order": 18,
+        "unit": ""
+      },
+      {
+        "name": "white onion",
+        "note": "roughly chopped",
+        "optional": 0,
+        "quantity": "1/2",
+        "recipe": "domain/birria-tacos",
+        "sort_order": 3,
+        "unit": ""
+      },
+      {
+        "name": "white peppercorns",
+        "note": "",
+        "optional": 0,
+        "quantity": "1/2",
+        "recipe": "domain/thai-green-curry",
+        "sort_order": 8,
+        "unit": "tsp"
+      },
+      {
+        "name": "white peppercorns",
+        "note": "",
+        "optional": 0,
+        "quantity": "1/2",
+        "recipe": "sample/thai-green-curry",
+        "sort_order": 8,
+        "unit": "tsp"
+      },
+      {
+        "name": "white vinegar",
+        "note": "",
+        "optional": 0,
+        "quantity": "1",
+        "recipe": "domain/cilbir",
+        "sort_order": 6,
+        "unit": "tbsp"
+      },
+      {
+        "name": "white vinegar",
+        "note": "",
+        "optional": 0,
+        "quantity": "1/2",
+        "recipe": "domain/chicken-adobo",
+        "sort_order": 1,
+        "unit": "cup"
+      },
+      {
+        "name": "white vinegar",
+        "note": "",
+        "optional": 0,
+        "quantity": "1/2",
+        "recipe": "sample/chicken-adobo",
+        "sort_order": 1,
+        "unit": "cup"
+      },
+      {
+        "name": "whole wheat flour",
+        "note": "",
+        "optional": 0,
+        "quantity": "100",
+        "recipe": "domain/sourdough-bread",
+        "sort_order": 5,
+        "unit": "g"
+      },
+      {
+        "name": "whole wheat flour",
+        "note": "",
+        "optional": 0,
+        "quantity": "100",
+        "recipe": "sample/sourdough-bread",
+        "sort_order": 5,
+        "unit": "g"
+      },
+      {
+        "name": "whole wheat flour",
+        "note": "",
+        "optional": 0,
+        "quantity": "50",
+        "recipe": "domain/sourdough-bread",
+        "sort_order": 1,
+        "unit": "g"
+      },
+      {
+        "name": "whole wheat flour",
+        "note": "",
+        "optional": 0,
+        "quantity": "50",
+        "recipe": "sample/sourdough-bread",
+        "sort_order": 1,
+        "unit": "g"
+      }
+    ],
+    "proj_recipes": [
+      {
+        "cook_time": "",
+        "description": "",
+        "heads": 1,
+        "in_conflict": 0,
+        "parse_error": 0,
+        "prep_time": "",
+        "recipe": "domain/chocolate-chip-cookies",
+        "recipe_yield": "",
+        "servings": "24 cookies",
+        "slug": "domain-chocolate-chip-cookies",
+        "source": "Inspired by Stella Parks (Bravetart)",
+        "source_url": "",
+        "title": "Chocolate Chip Cookies",
+        "total_time": "",
+        "total_time_minutes": null
+      },
+      {
+        "cook_time": "",
+        "description": "",
+        "heads": 1,
+        "in_conflict": 0,
+        "parse_error": 0,
+        "prep_time": "",
+        "recipe": "domain/cilbir",
+        "recipe_yield": "",
+        "servings": "2",
+        "slug": "domain-cilbir",
+        "source": "Inspired by Ottolenghi",
+        "source_url": "",
+        "title": "Çilbir (Turkish Eggs)",
+        "total_time": "",
+        "total_time_minutes": null
+      },
+      {
+        "cook_time": "",
+        "description": "",
+        "heads": 1,
+        "in_conflict": 0,
+        "parse_error": 0,
+        "prep_time": "",
+        "recipe": "domain/creme-brulee",
+        "recipe_yield": "",
+        "servings": "6",
+        "slug": "domain-creme-brulee",
+        "source": "",
+        "source_url": "",
+        "title": "Crème Brûlée",
+        "total_time": "",
+        "total_time_minutes": null
+      },
+      {
+        "cook_time": "",
+        "description": "",
+        "heads": 1,
+        "in_conflict": 0,
+        "parse_error": 0,
+        "prep_time": "",
+        "recipe": "domain/mapo-tofu",
+        "recipe_yield": "",
+        "servings": "4",
+        "slug": "domain-mapo-tofu",
+        "source": "Inspired by Serious Eats / J. Kenji López-Alt",
+        "source_url": "",
+        "title": "Mapo Tofu (麻婆豆腐)",
+        "total_time": "",
+        "total_time_minutes": null
+      },
+      {
+        "cook_time": "",
+        "description": "",
+        "heads": 1,
+        "in_conflict": 0,
+        "parse_error": 0,
+        "prep_time": "",
+        "recipe": "domain/miso-ramen",
+        "recipe_yield": "",
+        "servings": "2",
+        "slug": "domain-miso-ramen",
+        "source": "",
+        "source_url": "",
+        "title": "Miso Ramen",
+        "total_time": "",
+        "total_time_minutes": null
+      },
+      {
+        "cook_time": "",
+        "description": "",
+        "heads": 1,
+        "in_conflict": 0,
+        "parse_error": 0,
+        "prep_time": "",
+        "recipe": "domain/pasta-alla-norma",
+        "recipe_yield": "",
+        "servings": "4",
+        "slug": "domain-pasta-alla-norma",
+        "source": "Inspired by Marcella Hazan",
+        "source_url": "",
+        "title": "Pasta alla Norma",
+        "total_time": "",
+        "total_time_minutes": null
+      },
+      {
+        "cook_time": "",
+        "description": "",
+        "heads": 1,
+        "in_conflict": 0,
+        "parse_error": 0,
+        "prep_time": "",
+        "recipe": "domain/simple-eggs",
+        "recipe_yield": "",
+        "servings": "",
+        "slug": "domain-simple-eggs",
+        "source": "",
+        "source_url": "",
+        "title": "Domain Simple Eggs",
+        "total_time": "",
+        "total_time_minutes": null
+      },
+      {
+        "cook_time": "",
+        "description": "",
+        "heads": 1,
+        "in_conflict": 0,
+        "parse_error": 0,
+        "prep_time": "",
+        "recipe": "domain/sourdough-bread",
+        "recipe_yield": "",
+        "servings": "2 loaves",
+        "slug": "domain-sourdough-bread",
+        "source": "Inspired by Tartine Bakery",
+        "source_url": "",
+        "title": "Sourdough Bread",
+        "total_time": "",
+        "total_time_minutes": null
+      },
+      {
+        "cook_time": "",
+        "description": "",
+        "heads": 1,
+        "in_conflict": 0,
+        "parse_error": 0,
+        "prep_time": "",
+        "recipe": "extra/frontmatter-only",
+        "recipe_yield": "",
+        "servings": "",
+        "slug": "extra-frontmatter-only",
+        "source": "",
+        "source_url": "",
+        "title": "Just a title",
+        "total_time": "",
+        "total_time_minutes": null
+      },
+      {
+        "cook_time": "",
+        "description": "",
+        "heads": 1,
+        "in_conflict": 0,
+        "parse_error": 0,
+        "prep_time": "",
+        "recipe": "lossless/body-metadata",
+        "recipe_yield": "",
+        "servings": "2",
+        "slug": "lossless-body-metadata",
+        "source": "",
+        "source_url": "",
+        "title": "Pancakes",
+        "total_time": "",
+        "total_time_minutes": null
+      },
+      {
+        "cook_time": "",
+        "description": "",
+        "heads": 1,
+        "in_conflict": 0,
+        "parse_error": 0,
+        "prep_time": "",
+        "recipe": "lossless/comments-and-unknown-metadata",
+        "recipe_yield": "",
+        "servings": "4",
+        "slug": "lossless-comments-and-unknown-metadata",
+        "source": "",
+        "source_url": "",
+        "title": "Braised Leeks",
+        "total_time": "",
+        "total_time_minutes": null
+      },
+      {
+        "cook_time": "",
+        "description": "",
+        "heads": 1,
+        "in_conflict": 0,
+        "parse_error": 0,
+        "prep_time": "",
+        "recipe": "lossless/crlf",
+        "recipe_yield": "",
+        "servings": "",
+        "slug": "lossless-crlf",
+        "source": "",
+        "source_url": "",
+        "title": "Toast",
+        "total_time": "",
+        "total_time_minutes": null
+      },
+      {
+        "cook_time": "",
+        "description": "",
+        "heads": 1,
+        "in_conflict": 0,
+        "parse_error": 0,
+        "prep_time": "",
+        "recipe": "lossless/irregular-spacing",
+        "recipe_yield": "",
+        "servings": "",
+        "slug": "lossless-irregular-spacing",
+        "source": "",
+        "source_url": "",
+        "title": "Rice",
+        "total_time": "",
+        "total_time_minutes": null
+      },
+      {
+        "cook_time": "",
+        "description": "",
+        "heads": 1,
+        "in_conflict": 0,
+        "parse_error": 0,
+        "prep_time": "",
+        "recipe": "lossless/no-trailing-newline",
+        "recipe_yield": "",
+        "servings": "",
+        "slug": "lossless-no-trailing-newline",
+        "source": "",
+        "source_url": "",
+        "title": "Lossless No Trailing Newline",
+        "total_time": "",
+        "total_time_minutes": null
+      },
+      {
+        "cook_time": "",
+        "description": "",
+        "heads": 1,
+        "in_conflict": 0,
+        "parse_error": 0,
+        "prep_time": "",
+        "recipe": "lossless/sections",
+        "recipe_yield": "",
+        "servings": "",
+        "slug": "lossless-sections",
+        "source": "",
+        "source_url": "",
+        "title": "Ramen",
+        "total_time": "",
+        "total_time_minutes": null
+      },
+      {
+        "cook_time": "",
+        "description": "",
+        "heads": 1,
+        "in_conflict": 0,
+        "parse_error": 0,
+        "prep_time": "",
+        "recipe": "sample/chocolate-chip-cookies",
+        "recipe_yield": "",
+        "servings": "24 cookies",
+        "slug": "sample-chocolate-chip-cookies",
+        "source": "Inspired by Stella Parks (Bravetart)",
+        "source_url": "",
+        "title": "Chocolate Chip Cookies",
+        "total_time": "",
+        "total_time_minutes": null
+      },
+      {
+        "cook_time": "",
+        "description": "",
+        "heads": 1,
+        "in_conflict": 0,
+        "parse_error": 0,
+        "prep_time": "",
+        "recipe": "sample/simple-eggs",
+        "recipe_yield": "",
+        "servings": "",
+        "slug": "sample-simple-eggs",
+        "source": "",
+        "source_url": "",
+        "title": "Sample Simple Eggs",
+        "total_time": "",
+        "total_time_minutes": null
+      },
+      {
+        "cook_time": "",
+        "description": "",
+        "heads": 1,
+        "in_conflict": 0,
+        "parse_error": 0,
+        "prep_time": "",
+        "recipe": "sample/sourdough-bread",
+        "recipe_yield": "",
+        "servings": "2 loaves",
+        "slug": "sample-sourdough-bread",
+        "source": "Inspired by Tartine Bakery",
+        "source_url": "",
+        "title": "Sourdough Bread",
+        "total_time": "",
+        "total_time_minutes": null
+      },
+      {
+        "cook_time": "",
+        "description": "",
+        "heads": 1,
+        "in_conflict": 0,
+        "parse_error": 1,
+        "prep_time": "",
+        "recipe": "extra/unparseable",
+        "recipe_yield": "",
+        "servings": "",
+        "slug": "extra-unparseable",
+        "source": "",
+        "source_url": "",
+        "title": "Extra Unparseable",
+        "total_time": "",
+        "total_time_minutes": null
+      },
+      {
+        "cook_time": "20 min",
+        "description": "A bowl for busy nights.",
+        "heads": 1,
+        "in_conflict": 0,
+        "parse_error": 0,
+        "prep_time": "10 min",
+        "recipe": "extra/notes-links-sections",
+        "recipe_yield": "2 bowls",
+        "servings": "2",
+        "slug": "extra-notes-links-sections",
+        "source": "Family",
+        "source_url": "https://example.com/bowl",
+        "title": "Weeknight Bowl",
+        "total_time": "30 min",
+        "total_time_minutes": 30
+      },
+      {
+        "cook_time": "25 min",
+        "description": "",
+        "heads": 1,
+        "in_conflict": 0,
+        "parse_error": 0,
+        "prep_time": "20 min",
+        "recipe": "domain/thai-green-curry",
+        "recipe_yield": "",
+        "servings": "4",
+        "slug": "domain-thai-green-curry",
+        "source": "Inspired by Pailin Chongchitnant (Hot Thai Kitchen)",
+        "source_url": "",
+        "title": "Thai Green Curry",
+        "total_time": "",
+        "total_time_minutes": 45
+      },
+      {
+        "cook_time": "25 min",
+        "description": "",
+        "heads": 1,
+        "in_conflict": 0,
+        "parse_error": 0,
+        "prep_time": "20 min",
+        "recipe": "sample/thai-green-curry",
+        "recipe_yield": "",
+        "servings": "4",
+        "slug": "sample-thai-green-curry",
+        "source": "Inspired by Pailin Chongchitnant (Hot Thai Kitchen)",
+        "source_url": "",
+        "title": "Thai Green Curry",
+        "total_time": "",
+        "total_time_minutes": 45
+      },
+      {
+        "cook_time": "3 hours",
+        "description": "",
+        "heads": 1,
+        "in_conflict": 0,
+        "parse_error": 0,
+        "prep_time": "30 min",
+        "recipe": "domain/birria-tacos",
+        "recipe_yield": "",
+        "servings": "8",
+        "slug": "domain-birria-tacos",
+        "source": "Inspired by Rick Martínez (NYT Cooking)",
+        "source_url": "",
+        "title": "Birria Tacos",
+        "total_time": "",
+        "total_time_minutes": 210
+      },
+      {
+        "cook_time": "45 min",
+        "description": "",
+        "heads": 1,
+        "in_conflict": 0,
+        "parse_error": 0,
+        "prep_time": "15 min",
+        "recipe": "domain/chicken-adobo",
+        "recipe_yield": "",
+        "servings": "4",
+        "slug": "domain-chicken-adobo",
+        "source": "Traditional Filipino Recipe",
+        "source_url": "",
+        "title": "Classic Chicken Adobo",
+        "total_time": "",
+        "total_time_minutes": 60
+      },
+      {
+        "cook_time": "45 min",
+        "description": "",
+        "heads": 1,
+        "in_conflict": 0,
+        "parse_error": 0,
+        "prep_time": "15 min",
+        "recipe": "sample/chicken-adobo",
+        "recipe_yield": "",
+        "servings": "4",
+        "slug": "sample-chicken-adobo",
+        "source": "Traditional Filipino Recipe",
+        "source_url": "",
+        "title": "Classic Chicken Adobo",
+        "total_time": "",
+        "total_time_minutes": 60
+      }
+    ],
+    "proj_steps": [
+      {
+        "body": "Add Thai eggplant and bamboo shoots, and let it simmer for 10 minutes, until the chicken is cooked through.",
+        "recipe": "domain/thai-green-curry",
+        "section": "Curry",
+        "sort_order": 5
+      },
+      {
+        "body": "Add Thai eggplant and bamboo shoots, and let it simmer for 10 minutes, until the chicken is cooked through.",
+        "recipe": "sample/thai-green-curry",
+        "section": "Curry",
+        "sort_order": 5
+      },
+      {
+        "body": "Add butter to a skillet over medium heat.",
+        "recipe": "domain/simple-eggs",
+        "section": "",
+        "sort_order": 0
+      },
+      {
+        "body": "Add butter to a skillet over medium heat.",
+        "recipe": "sample/simple-eggs",
+        "section": "",
+        "sort_order": 0
+      },
+      {
+        "body": "Add chicken stock and dashi stock. Bring to a simmer for 10 minutes.",
+        "recipe": "domain/miso-ramen",
+        "section": "Broth",
+        "sort_order": 3
+      },
+      {
+        "body": "Add chicken thighs and cook for 3 minutes.",
+        "recipe": "domain/thai-green-curry",
+        "section": "Curry",
+        "sort_order": 3
+      },
+      {
+        "body": "Add chicken thighs and cook for 3 minutes.",
+        "recipe": "sample/thai-green-curry",
+        "section": "Curry",
+        "sort_order": 3
+      },
+      {
+        "body": "Add chicken thighs to the marinade. Cover and refrigerate for at least 1 hour or up to overnight.",
+        "recipe": "domain/chicken-adobo",
+        "section": "",
+        "sort_order": 1
+      },
+      {
+        "body": "Add chicken thighs to the marinade. Cover and refrigerate for at least 1 hour or up to overnight.",
+        "recipe": "sample/chicken-adobo",
+        "section": "",
+        "sort_order": 1
+      },
+      {
+        "body": "Add coconut milk, chicken stock, fish sauce and palm sugar.",
+        "recipe": "domain/thai-green-curry",
+        "section": "Curry",
+        "sort_order": 4
+      },
+      {
+        "body": "Add coconut milk, chicken stock, fish sauce and palm sugar.",
+        "recipe": "sample/thai-green-curry",
+        "section": "Curry",
+        "sort_order": 4
+      },
+      {
+        "body": "Add garlic and ginger and cook for 30 seconds.",
+        "recipe": "domain/mapo-tofu",
+        "section": "",
+        "sort_order": 4
+      },
+      {
+        "body": "Add ground pork and cook for 3 minutes until browned.",
+        "recipe": "domain/miso-ramen",
+        "section": "Broth",
+        "sort_order": 2
+      },
+      {
+        "body": "Add salt.",
+        "recipe": "lossless/no-trailing-newline",
+        "section": "",
+        "sort_order": 1
+      },
+      {
+        "body": "Add water.",
+        "recipe": "lossless/irregular-spacing",
+        "section": "",
+        "sort_order": 1
+      },
+      {
+        "body": "Bake for 10-12 minutes, turning the sheets halfway, until the edges have set and the middles still look a little soft. They firm up as they cool.",
+        "recipe": "domain/chocolate-chip-cookies",
+        "section": "Rest & Bake",
+        "sort_order": 9
+      },
+      {
+        "body": "Bake for 10-12 minutes, turning the sheets halfway, until the edges have set and the middles still look a little soft. They firm up as they cool.",
+        "recipe": "sample/chocolate-chip-cookies",
+        "section": "Rest & Bake",
+        "sort_order": 9
+      },
+      {
+        "body": "Bake for 40-45 minutes until set at edges but slightly jiggly in center.",
+        "recipe": "domain/creme-brulee",
+        "section": "",
+        "sort_order": 6
+      },
+      {
+        "body": "Bake with the lid on for 20 minutes at 500 °F. Take the lid off, turn the oven down to 450 °F, and bake 20-25 minutes more, until the crust is a deep brown.",
+        "recipe": "domain/sourdough-bread",
+        "section": "Bake",
+        "sort_order": 12
+      },
+      {
+        "body": "Bake with the lid on for 20 minutes at 500 °F. Take the lid off, turn the oven down to 450 °F, and bake 20-25 minutes more, until the crust is a deep brown.",
+        "recipe": "sample/sourdough-bread",
+        "section": "Bake",
+        "sort_order": 12
+      },
+      {
+        "body": "Beat in eggs and vanilla extract for 2 minutes more.",
+        "recipe": "domain/chocolate-chip-cookies",
+        "section": "Dough",
+        "sort_order": 3
+      },
+      {
+        "body": "Beat in eggs and vanilla extract for 2 minutes more.",
+        "recipe": "sample/chocolate-chip-cookies",
+        "section": "Dough",
+        "sort_order": 3
+      },
+      {
+        "body": "Boil water.",
+        "recipe": "lossless/no-trailing-newline",
+        "section": "",
+        "sort_order": 0
+      },
+      {
+        "body": "Brown in butter for 5 minutes.",
+        "recipe": "lossless/comments-and-unknown-metadata",
+        "section": "",
+        "sort_order": 1
+      },
+      {
+        "body": "Combine soy sauce, white vinegar, garlic, black peppercorns, and bay leaves in a large bowl.",
+        "recipe": "domain/chicken-adobo",
+        "section": "",
+        "sort_order": 0
+      },
+      {
+        "body": "Combine soy sauce, white vinegar, garlic, black peppercorns, and bay leaves in a large bowl.",
+        "recipe": "sample/chicken-adobo",
+        "section": "",
+        "sort_order": 0
+      },
+      {
+        "body": "Combine the pasta and sauce, loosening it with pasta water as needed, then fold the eggplant through.",
+        "recipe": "domain/pasta-alla-norma",
+        "section": "",
+        "sort_order": 5
+      },
+      {
+        "body": "Cook for 3 minutes until whites are set. Serve immediately.",
+        "recipe": "domain/simple-eggs",
+        "section": "",
+        "sort_order": 2
+      },
+      {
+        "body": "Cook for 3 minutes until whites are set. Serve immediately.",
+        "recipe": "sample/simple-eggs",
+        "section": "",
+        "sort_order": 2
+      },
+      {
+        "body": "Cook fresh ramen noodles in boiling water for 90 seconds. Drain.",
+        "recipe": "domain/miso-ramen",
+        "section": "Assemble",
+        "sort_order": 7
+      },
+      {
+        "body": "Cook on a hot pan.",
+        "recipe": "lossless/body-metadata",
+        "section": "",
+        "sort_order": 1
+      },
+      {
+        "body": "Cover it and leave it at room temperature for 12 hours.",
+        "recipe": "domain/sourdough-bread",
+        "section": "Levain",
+        "sort_order": 1
+      },
+      {
+        "body": "Cover it and leave it at room temperature for 12 hours.",
+        "recipe": "sample/sourdough-bread",
+        "section": "Levain",
+        "sort_order": 1
+      },
+      {
+        "body": "Cover the dough and chill it for at least 24 hours, and up to 72 hours.",
+        "recipe": "domain/chocolate-chip-cookies",
+        "section": "Rest & Bake",
+        "sort_order": 6
+      },
+      {
+        "body": "Cover the dough and chill it for at least 24 hours, and up to 72 hours.",
+        "recipe": "sample/chocolate-chip-cookies",
+        "section": "Rest & Bake",
+        "sort_order": 6
+      },
+      {
+        "body": "Crack eggs into the pan. Season with salt and pepper.",
+        "recipe": "domain/simple-eggs",
+        "section": "",
+        "sort_order": 1
+      },
+      {
+        "body": "Crack eggs into the pan. Season with salt and pepper.",
+        "recipe": "sample/simple-eggs",
+        "section": "",
+        "sort_order": 1
+      },
+      {
+        "body": "Cube the eggplant and toss it with salt. Leave it in a colander to drain for 30 minutes, then dry it well with paper towels.",
+        "recipe": "domain/pasta-alla-norma",
+        "section": "",
+        "sort_order": 0
+      },
+      {
+        "body": "Cut the firm tofu into 3/4-inch cubes and let them simmer gently in salted water in a medium saucepan for 10 minutes. Drain them and set aside.",
+        "recipe": "domain/mapo-tofu",
+        "section": "",
+        "sort_order": 0
+      },
+      {
+        "body": "Dip each of the corn tortillas in the consommé and griddle it on a comal or cast iron skillet with a little of the consommé's fat, 2 minutes a side.",
+        "recipe": "domain/birria-tacos",
+        "section": "Assemble",
+        "sort_order": 9
+      },
+      {
+        "body": "Divide among 6 ramekins. Place in a baking dish and fill with boiling water halfway up the sides of the ramekins.",
+        "recipe": "domain/creme-brulee",
+        "section": "",
+        "sort_order": 5
+      },
+      {
+        "body": "Divide noodles between bowls. Ladle broth over. Top with egg halves, chashu, corn kernels, nori, scallion greens, and chili oil to taste.",
+        "recipe": "domain/miso-ramen",
+        "section": "Assemble",
+        "sort_order": 8
+      },
+      {
+        "body": "Drain them and add roasted tomatoes, white onion, garlic, apple cider vinegar, dried oregano, ground cumin, ground cloves, black pepper, and salt. Blend in a blender until completely smooth.",
+        "recipe": "domain/birria-tacos",
+        "section": "Chili Sauce",
+        "sort_order": 2
+      },
+      {
+        "body": "Eat right away, with crusty bread to mop up the yogurt.",
+        "recipe": "domain/cilbir",
+        "section": "",
+        "sort_order": 8
+      },
+      {
+        "body": "Fill a saucepan with water, bring it to a bare simmer, and add white vinegar.",
+        "recipe": "domain/cilbir",
+        "section": "",
+        "sort_order": 2
+      },
+      {
+        "body": "Fill with the shredded beef, white onion, cilantro, and lime.",
+        "recipe": "domain/birria-tacos",
+        "section": "Assemble",
+        "sort_order": 10
+      },
+      {
+        "body": "Finish with fresh dill and sumac.",
+        "recipe": "domain/cilbir",
+        "section": "",
+        "sort_order": 7
+      },
+      {
+        "body": "Fold through chocolate chips with a spatula.",
+        "recipe": "domain/chocolate-chip-cookies",
+        "section": "Dough",
+        "sort_order": 5
+      },
+      {
+        "body": "Fold through chocolate chips with a spatula.",
+        "recipe": "sample/chocolate-chip-cookies",
+        "section": "Dough",
+        "sort_order": 5
+      },
+      {
+        "body": "For the first 2 hours, stretch and fold the dough every 30 minutes.",
+        "recipe": "domain/sourdough-bread",
+        "section": "Mix & Bulk Fermentation",
+        "sort_order": 5
+      },
+      {
+        "body": "For the first 2 hours, stretch and fold the dough every 30 minutes.",
+        "recipe": "sample/sourdough-bread",
+        "section": "Mix & Bulk Fermentation",
+        "sort_order": 5
+      },
+      {
+        "body": "Fry the curry paste in it for 2 minutes, until it smells strongly fragrant.",
+        "recipe": "domain/thai-green-curry",
+        "section": "Curry",
+        "sort_order": 2
+      },
+      {
+        "body": "Fry the curry paste in it for 2 minutes, until it smells strongly fragrant.",
+        "recipe": "sample/thai-green-curry",
+        "section": "Curry",
+        "sort_order": 2
+      },
+      {
+        "body": "Get olive oil hot in a large skillet over medium-high heat. Fry the eggplant a batch at a time, 4-5 minutes each, turning until every side is golden. Lift it onto a plate lined with paper towels.",
+        "recipe": "domain/pasta-alla-norma",
+        "section": "",
+        "sort_order": 1
+      },
+      {
+        "body": "Heat the oven to 325 °F.",
+        "recipe": "domain/birria-tacos",
+        "section": "Braise",
+        "sort_order": 3
+      },
+      {
+        "body": "Heat the oven to 375 °F and line baking sheets with parchment.",
+        "recipe": "domain/chocolate-chip-cookies",
+        "section": "Rest & Bake",
+        "sort_order": 7
+      },
+      {
+        "body": "Heat the oven to 375 °F and line baking sheets with parchment.",
+        "recipe": "sample/chocolate-chip-cookies",
+        "section": "Rest & Bake",
+        "sort_order": 7
+      },
+      {
+        "body": "Heat the oven with a dutch oven inside to 500 °F for 1 hour.",
+        "recipe": "domain/sourdough-bread",
+        "section": "Bake",
+        "sort_order": 10
+      },
+      {
+        "body": "Heat the oven with a dutch oven inside to 500 °F for 1 hour.",
+        "recipe": "sample/sourdough-bread",
+        "section": "Bake",
+        "sort_order": 10
+      },
+      {
+        "body": "In a large bowl, whisk egg yolks and granulated sugar until pale and thick, about 2 minutes.",
+        "recipe": "domain/creme-brulee",
+        "section": "",
+        "sort_order": 2
+      },
+      {
+        "body": "In a large pot, heat sesame oil over medium heat. Sauté garlic, ginger, and scallion whites for 2 minutes.",
+        "recipe": "domain/miso-ramen",
+        "section": "Broth",
+        "sort_order": 1
+      },
+      {
+        "body": "In a medium saucepan, heat heavy cream and vanilla bean over medium heat until barely simmering, about 5 minutes. Remove from heat.",
+        "recipe": "domain/creme-brulee",
+        "section": "",
+        "sort_order": 1
+      },
+      {
+        "body": "In a small bowl, combine white miso paste, soy sauce, mirin, and sesame paste.",
+        "recipe": "domain/miso-ramen",
+        "section": "Tare (Seasoning Base)",
+        "sort_order": 0
+      },
+      {
+        "body": "In a wok or a large skillet, get vegetable oil shimmering over high heat. Add ground pork and brown it, breaking it into small bits, for 5 minutes, until crisp.",
+        "recipe": "domain/mapo-tofu",
+        "section": "",
+        "sort_order": 2
+      },
+      {
+        "body": "In batches, brown the beef in vegetable oil in a dutch oven over high heat, 3-4 minutes a side, until well browned.",
+        "recipe": "domain/birria-tacos",
+        "section": "Braise",
+        "sort_order": 5
+      },
+      {
+        "body": "Just before serving, sprinkle superfine sugar evenly over each custard. Caramelize with a kitchen torch until golden and bubbly.",
+        "recipe": "domain/creme-brulee",
+        "section": "",
+        "sort_order": 8
+      },
+      {
+        "body": "Leave it to rest for 1 hour.",
+        "recipe": "domain/sourdough-bread",
+        "section": "Autolyse",
+        "sort_order": 3
+      },
+      {
+        "body": "Leave it to rest for 1 hour.",
+        "recipe": "sample/sourdough-bread",
+        "section": "Autolyse",
+        "sort_order": 3
+      },
+      {
+        "body": "Let sit for 1 minute to harden before serving.",
+        "recipe": "domain/creme-brulee",
+        "section": "",
+        "sort_order": 9
+      },
+      {
+        "body": "Make the rice ahead if you can.",
+        "recipe": "extra/notes-links-sections",
+        "section": "",
+        "sort_order": 0
+      },
+      {
+        "body": "Mix bread flour, whole wheat flour and water in a large mixing bowl until no dry flour is left.",
+        "recipe": "domain/sourdough-bread",
+        "section": "Autolyse",
+        "sort_order": 2
+      },
+      {
+        "body": "Mix bread flour, whole wheat flour and water in a large mixing bowl until no dry flour is left.",
+        "recipe": "sample/sourdough-bread",
+        "section": "Autolyse",
+        "sort_order": 2
+      },
+      {
+        "body": "Off the heat, stir through sesame oil and Sichuan peppercorn powder.",
+        "recipe": "domain/mapo-tofu",
+        "section": "",
+        "sort_order": 8
+      },
+      {
+        "body": "On low speed, add the flour mixture and stop as soon as no dry flour shows.",
+        "recipe": "domain/chocolate-chip-cookies",
+        "section": "Dough",
+        "sort_order": 4
+      },
+      {
+        "body": "On low speed, add the flour mixture and stop as soon as no dry flour shows.",
+        "recipe": "sample/chocolate-chip-cookies",
+        "section": "Dough",
+        "sort_order": 4
+      },
+      {
+        "body": "Poach the eggs for 3 minutes, until the whites have set and the yolks still run.",
+        "recipe": "domain/cilbir",
+        "section": "",
+        "sort_order": 3
+      },
+      {
+        "body": "Portion the dough onto the sheets, 2 inches apart.",
+        "recipe": "domain/chocolate-chip-cookies",
+        "section": "Rest & Bake",
+        "sort_order": 8
+      },
+      {
+        "body": "Portion the dough onto the sheets, 2 inches apart.",
+        "recipe": "sample/chocolate-chip-cookies",
+        "section": "Rest & Bake",
+        "sort_order": 8
+      },
+      {
+        "body": "Pound or blend, in a mortar and pestle or a food processor, green chillies, lemongrass, galangal, garlic, shallots, cilantro roots, coriander seeds, cumin seeds, white peppercorns, shrimp paste and lime zest until you have a smooth paste.",
+        "recipe": "domain/thai-green-curry",
+        "section": "Curry Paste (or use store-bought)",
+        "sort_order": 0
+      },
+      {
+        "body": "Pound or blend, in a mortar and pestle or a food processor, green chillies, lemongrass, galangal, garlic, shallots, cilantro roots, coriander seeds, cumin seeds, white peppercorns, shrimp paste and lime zest until you have a smooth paste.",
+        "recipe": "sample/thai-green-curry",
+        "section": "Curry Paste (or use store-bought)",
+        "sort_order": 0
+      },
+      {
+        "body": "Pour in chicken stock with soy sauce and bring it to a boil.",
+        "recipe": "domain/mapo-tofu",
+        "section": "",
+        "sort_order": 5
+      },
+      {
+        "body": "Pour the chili sauce over, then add beef broth and bay leaves.",
+        "recipe": "domain/birria-tacos",
+        "section": "Braise",
+        "sort_order": 6
+      },
+      {
+        "body": "Preheat oven to 325 °F. Bring a kettle of water to a boil.",
+        "recipe": "domain/creme-brulee",
+        "section": "",
+        "sort_order": 0
+      },
+      {
+        "body": "Pull the beef into shreds. Strain the braising liquid, the consommé, and keep it.",
+        "recipe": "domain/birria-tacos",
+        "section": "Assemble",
+        "sort_order": 8
+      },
+      {
+        "body": "Put the cooled butter in a stand mixer fitted with the paddle, add light brown sugar and granulated sugar, and beat on medium for 3 minutes, until light.",
+        "recipe": "domain/chocolate-chip-cookies",
+        "section": "Dough",
+        "sort_order": 2
+      },
+      {
+        "body": "Put the cooled butter in a stand mixer fitted with the paddle, add light brown sugar and granulated sugar, and beat on medium for 3 minutes, until light.",
+        "recipe": "sample/chocolate-chip-cookies",
+        "section": "Dough",
+        "sort_order": 2
+      },
+      {
+        "body": "Put the lid on and braise in the oven for 2.5-3 hours, until the beef falls apart.",
+        "recipe": "domain/birria-tacos",
+        "section": "Braise",
+        "sort_order": 7
+      },
+      {
+        "body": "Put them in a bowl, cover with boiling water, and leave to soften for 20 minutes.",
+        "recipe": "domain/birria-tacos",
+        "section": "Chili Sauce",
+        "sort_order": 1
+      },
+      {
+        "body": "Put unsalted butter in a stainless steel saucepan over medium heat. Let it foam and darken for 5-7 minutes, swirling now and then, until it smells toasty and turns amber. Scrape it into a heatproof bowl and let it cool for 15 minutes.",
+        "recipe": "domain/chocolate-chip-cookies",
+        "section": "Brown Butter",
+        "sort_order": 0
+      },
+      {
+        "body": "Put unsalted butter in a stainless steel saucepan over medium heat. Let it foam and darken for 5-7 minutes, swirling now and then, until it smells toasty and turns amber. Scrape it into a heatproof bowl and let it cool for 15 minutes.",
+        "recipe": "sample/chocolate-chip-cookies",
+        "section": "Brown Butter",
+        "sort_order": 0
+      },
+      {
+        "body": "Reduce heat to medium-low, cover, and simmer for 35 minutes until chicken is cooked through.",
+        "recipe": "domain/chicken-adobo",
+        "section": "",
+        "sort_order": 3
+      },
+      {
+        "body": "Reduce heat to medium-low, cover, and simmer for 35 minutes until chicken is cooked through.",
+        "recipe": "sample/chicken-adobo",
+        "section": "",
+        "sort_order": 3
+      },
+      {
+        "body": "Remove from water bath. Cool to room temperature, then refrigerate for at least 4 hours or up to 2 days.",
+        "recipe": "domain/creme-brulee",
+        "section": "",
+        "sort_order": 7
+      },
+      {
+        "body": "Remove the chicken and increase heat to medium-high. Reduce the sauce for 10 minutes until slightly thickened.",
+        "recipe": "domain/chicken-adobo",
+        "section": "",
+        "sort_order": 4
+      },
+      {
+        "body": "Remove the chicken and increase heat to medium-high. Reduce the sauce for 10 minutes until slightly thickened.",
+        "recipe": "sample/chicken-adobo",
+        "section": "",
+        "sort_order": 4
+      },
+      {
+        "body": "Return chicken to the pot and coat with the reduced sauce. Serve over steamed rice.",
+        "recipe": "domain/chicken-adobo",
+        "section": "",
+        "sort_order": 6
+      },
+      {
+        "body": "Return chicken to the pot and coat with the reduced sauce. Serve over steamed rice.",
+        "recipe": "sample/chicken-adobo",
+        "section": "",
+        "sort_order": 6
+      },
+      {
+        "body": "Rinse rice and cook in a pot for 15 minutes.",
+        "recipe": "extra/notes-links-sections",
+        "section": "Rice",
+        "sort_order": 1
+      },
+      {
+        "body": "Rinse rice.   ",
+        "recipe": "lossless/irregular-spacing",
+        "section": "",
+        "sort_order": 0
+      },
+      {
+        "body": "Round each piece loosely and let them rest for 20 minutes.",
+        "recipe": "domain/sourdough-bread",
+        "section": "Shape & Proof",
+        "sort_order": 8
+      },
+      {
+        "body": "Round each piece loosely and let them rest for 20 minutes.",
+        "recipe": "sample/sourdough-bread",
+        "section": "Shape & Proof",
+        "sort_order": 8
+      },
+      {
+        "body": "Scatter over flaky sea salt straight away. Let them cool on the sheets for 5 minutes, then move them to a wire rack.",
+        "recipe": "domain/chocolate-chip-cookies",
+        "section": "Rest & Bake",
+        "sort_order": 10
+      },
+      {
+        "body": "Scatter over flaky sea salt straight away. Let them cool on the sheets for 5 minutes, then move them to a wire rack.",
+        "recipe": "sample/chocolate-chip-cookies",
+        "section": "Rest & Bake",
+        "sort_order": 10
+      },
+      {
+        "body": "Scatter over scallions and serve straight away with steamed rice.",
+        "recipe": "domain/mapo-tofu",
+        "section": "",
+        "sort_order": 9
+      },
+      {
+        "body": "Season the beef chuck all over with plenty of salt and pepper.",
+        "recipe": "domain/birria-tacos",
+        "section": "Braise",
+        "sort_order": 4
+      },
+      {
+        "body": "Serve warm.",
+        "recipe": "lossless/comments-and-unknown-metadata",
+        "section": "",
+        "sort_order": 2
+      },
+      {
+        "body": "Serve with cups of hot consommé alongside for dipping.",
+        "recipe": "domain/birria-tacos",
+        "section": "Assemble",
+        "sort_order": 11
+      },
+      {
+        "body": "Set 2 poached eggs in each hollow and spoon the red butter over them.",
+        "recipe": "domain/cilbir",
+        "section": "",
+        "sort_order": 6
+      },
+      {
+        "body": "Set a small saucepan over medium heat and let butter melt in it. Stir in Aleppo pepper, or red pepper flakes if that's what you have. Give it 1 minute, until the butter turns red and starts to foam, then take it off the heat and set aside.",
+        "recipe": "domain/cilbir",
+        "section": "",
+        "sort_order": 0
+      },
+      {
+        "body": "Shape them tightly and set them seam side up in floured bannetons. Cover them and proof them in the fridge for 12-16 hours.",
+        "recipe": "domain/sourdough-bread",
+        "section": "Shape & Proof",
+        "sort_order": 9
+      },
+      {
+        "body": "Shape them tightly and set them seam side up in floured bannetons. Cover them and proof them in the fridge for 12-16 hours.",
+        "recipe": "sample/sourdough-bread",
+        "section": "Shape & Proof",
+        "sort_order": 9
+      },
+      {
+        "body": "Simmer bones for 6 hours.",
+        "recipe": "lossless/sections",
+        "section": "Broth",
+        "sort_order": 0
+      },
+      {
+        "body": "Simmer for 18 minutes.",
+        "recipe": "lossless/irregular-spacing",
+        "section": "",
+        "sort_order": 2
+      },
+      {
+        "body": "Simmering in salted water seasons the tofu all the way through and firms it up, so the cubes hold together in the sauce.",
+        "recipe": "domain/mapo-tofu",
+        "section": "",
+        "sort_order": 1
+      },
+      {
+        "body": "Slash the top of each loaf with a lame or a razor blade.",
+        "recipe": "domain/sourdough-bread",
+        "section": "Bake",
+        "sort_order": 11
+      },
+      {
+        "body": "Slash the top of each loaf with a lame or a razor blade.",
+        "recipe": "sample/sourdough-bread",
+        "section": "Bake",
+        "sort_order": 11
+      },
+      {
+        "body": "Slice chashu pork or pan-sear pork belly.",
+        "recipe": "domain/miso-ramen",
+        "section": "Toppings",
+        "sort_order": 6
+      },
+      {
+        "body": "Slide the tofu in carefully and let it simmer for 5 minutes.",
+        "recipe": "domain/mapo-tofu",
+        "section": "",
+        "sort_order": 6
+      },
+      {
+        "body": "Slowly pour the hot cream into the egg mixture, whisking constantly.",
+        "recipe": "domain/creme-brulee",
+        "section": "",
+        "sort_order": 3
+      },
+      {
+        "body": "Soft-boil eggs for 6.5 minutes. Ice bath, peel, halve.",
+        "recipe": "domain/miso-ramen",
+        "section": "Toppings",
+        "sort_order": 5
+      },
+      {
+        "body": "Soft-boil eggs.",
+        "recipe": "lossless/sections",
+        "section": "Toppings",
+        "sort_order": 1
+      },
+      {
+        "body": "Spoon over jasmine rice and top with red chilli.",
+        "recipe": "domain/thai-green-curry",
+        "section": "Curry",
+        "sort_order": 7
+      },
+      {
+        "body": "Spoon over jasmine rice and top with red chilli.",
+        "recipe": "sample/thai-green-curry",
+        "section": "Curry",
+        "sort_order": 7
+      },
+      {
+        "body": "Spread butter.",
+        "recipe": "lossless/crlf",
+        "section": "",
+        "sort_order": 1
+      },
+      {
+        "body": "Spread the yogurt over 2 plates and press a hollow into the middle of each.",
+        "recipe": "domain/cilbir",
+        "section": "",
+        "sort_order": 5
+      },
+      {
+        "body": "Stir Greek yogurt together with garlic and salt in a bowl.",
+        "recipe": "domain/cilbir",
+        "section": "",
+        "sort_order": 1
+      },
+      {
+        "body": "Stir cornstarch into water and pour the slurry into the wok. Cook for 1 minute more, until the sauce thickens.",
+        "recipe": "domain/mapo-tofu",
+        "section": "",
+        "sort_order": 7
+      },
+      {
+        "body": "Stir in doubanjiang and fermented black beans. Fry for 1 minute, until the oil turns red and smells fragrant.",
+        "recipe": "domain/mapo-tofu",
+        "section": "",
+        "sort_order": 3
+      },
+      {
+        "body": "Stir in the tare. Keep warm but do not boil.",
+        "recipe": "domain/miso-ramen",
+        "section": "Broth",
+        "sort_order": 4
+      },
+      {
+        "body": "Stir through Thai basil and kaffir lime leaves.",
+        "recipe": "domain/thai-green-curry",
+        "section": "Curry",
+        "sort_order": 6
+      },
+      {
+        "body": "Stir through Thai basil and kaffir lime leaves.",
+        "recipe": "sample/thai-green-curry",
+        "section": "Curry",
+        "sort_order": 6
+      },
+      {
+        "body": "Stir together bread flour, whole wheat flour, water, and sourdough starter in a medium bowl.",
+        "recipe": "domain/sourdough-bread",
+        "section": "Levain",
+        "sort_order": 0
+      },
+      {
+        "body": "Stir together bread flour, whole wheat flour, water, and sourdough starter in a medium bowl.",
+        "recipe": "sample/sourdough-bread",
+        "section": "Levain",
+        "sort_order": 0
+      },
+      {
+        "body": "Strain through a fine-mesh sieve into a measuring cup with a pour spout.",
+        "recipe": "domain/creme-brulee",
+        "section": "",
+        "sort_order": 4
+      },
+      {
+        "body": "The sauce should coat the back of a spoon. Don't over-reduce or it becomes too salty.",
+        "recipe": "domain/chicken-adobo",
+        "section": "",
+        "sort_order": 5
+      },
+      {
+        "body": "The sauce should coat the back of a spoon. Don't over-reduce or it becomes too salty.",
+        "recipe": "sample/chicken-adobo",
+        "section": "",
+        "sort_order": 5
+      },
+      {
+        "body": "Then leave it alone for 2 hours.",
+        "recipe": "domain/sourdough-bread",
+        "section": "Mix & Bulk Fermentation",
+        "sort_order": 6
+      },
+      {
+        "body": "Then leave it alone for 2 hours.",
+        "recipe": "sample/sourdough-bread",
+        "section": "Mix & Bulk Fermentation",
+        "sort_order": 6
+      },
+      {
+        "body": "Tip each cracked egg into a fine sieve before it goes in the water: the loose white drains away and the poached egg keeps a tidier shape.",
+        "recipe": "domain/cilbir",
+        "section": "",
+        "sort_order": 4
+      },
+      {
+        "body": "Tip in canned San Marzano tomatoes and fresh basil. Let it simmer gently for 20 minutes, until thick.",
+        "recipe": "domain/pasta-alla-norma",
+        "section": "",
+        "sort_order": 3
+      },
+      {
+        "body": "Tip the dough onto a lightly floured counter and cut it in 2.",
+        "recipe": "domain/sourdough-bread",
+        "section": "Shape & Proof",
+        "sort_order": 7
+      },
+      {
+        "body": "Tip the dough onto a lightly floured counter and cut it in 2.",
+        "recipe": "sample/sourdough-bread",
+        "section": "Shape & Proof",
+        "sort_order": 7
+      },
+      {
+        "body": "Toast bread. Turn once.",
+        "recipe": "lossless/crlf",
+        "section": "",
+        "sort_order": 0
+      },
+      {
+        "body": "Toast guajillo chiles and ancho chiles in a dry skillet, 1 minute a side, until they smell toasty and bend easily.",
+        "recipe": "domain/birria-tacos",
+        "section": "Chili Sauce",
+        "sort_order": 0
+      },
+      {
+        "body": "Top with chili-crisp, scallions, and egg fried in a skillet.",
+        "recipe": "extra/notes-links-sections",
+        "section": "Toppings",
+        "sort_order": 2
+      },
+      {
+        "body": "Top with ricotta salata and a little more torn basil.",
+        "recipe": "domain/pasta-alla-norma",
+        "section": "",
+        "sort_order": 6
+      },
+      {
+        "body": "Transfer everything to a dutch oven and bring to a boil over high heat.",
+        "recipe": "domain/chicken-adobo",
+        "section": "",
+        "sort_order": 2
+      },
+      {
+        "body": "Transfer everything to a dutch oven and bring to a boil over high heat.",
+        "recipe": "sample/chicken-adobo",
+        "section": "",
+        "sort_order": 2
+      },
+      {
+        "body": "Trim leeks and halve them.",
+        "recipe": "lossless/comments-and-unknown-metadata",
+        "section": "",
+        "sort_order": 0
+      },
+      {
+        "body": "Use a wok or a large pot over medium-high heat. Cook coconut cream in it, stirring, until the oil separates, 3 minutes.",
+        "recipe": "domain/thai-green-curry",
+        "section": "Curry",
+        "sort_order": 1
+      },
+      {
+        "body": "Use a wok or a large pot over medium-high heat. Cook coconut cream in it, stirring, until the oil separates, 3 minutes.",
+        "recipe": "sample/thai-green-curry",
+        "section": "Curry",
+        "sort_order": 1
+      },
+      {
+        "body": "Using the same skillet, cook garlic with red pepper flakes for 30 seconds.",
+        "recipe": "domain/pasta-alla-norma",
+        "section": "",
+        "sort_order": 2
+      },
+      {
+        "body": "While the sauce cooks, boil a large pot of salted water and cook rigatoni until just al dente, as the package says. Keep back pasta water before you drain it.",
+        "recipe": "domain/pasta-alla-norma",
+        "section": "",
+        "sort_order": 4
+      },
+      {
+        "body": "Whisk all-purpose flour, baking soda, baking powder, and salt together in a medium bowl.",
+        "recipe": "domain/chocolate-chip-cookies",
+        "section": "Dough",
+        "sort_order": 1
+      },
+      {
+        "body": "Whisk all-purpose flour, baking soda, baking powder, and salt together in a medium bowl.",
+        "recipe": "sample/chocolate-chip-cookies",
+        "section": "Dough",
+        "sort_order": 1
+      },
+      {
+        "body": "Whisk flour and milk.",
+        "recipe": "lossless/body-metadata",
+        "section": "",
+        "sort_order": 0
+      },
+      {
+        "body": "Work the levain and salt into the dough by squeezing and folding.",
+        "recipe": "domain/sourdough-bread",
+        "section": "Mix & Bulk Fermentation",
+        "sort_order": 4
+      },
+      {
+        "body": "Work the levain and salt into the dough by squeezing and folding.",
+        "recipe": "sample/sourdough-bread",
+        "section": "Mix & Bulk Fermentation",
+        "sort_order": 4
+      }
+    ],
+    "proj_tags": [
+      {
+        "name": "Bowls",
+        "recipe": "extra/notes-links-sections"
+      },
+      {
+        "name": "american",
+        "recipe": "domain/chocolate-chip-cookies"
+      },
+      {
+        "name": "american",
+        "recipe": "sample/chocolate-chip-cookies"
+      },
+      {
+        "name": "baking",
+        "recipe": "domain/chocolate-chip-cookies"
+      },
+      {
+        "name": "baking",
+        "recipe": "sample/chocolate-chip-cookies"
+      },
+      {
+        "name": "birria",
+        "recipe": "domain/birria-tacos"
+      },
+      {
+        "name": "braised",
+        "recipe": "domain/birria-tacos"
+      },
+      {
+        "name": "bread",
+        "recipe": "domain/sourdough-bread"
+      },
+      {
+        "name": "bread",
+        "recipe": "sample/sourdough-bread"
+      },
+      {
+        "name": "breakfast",
+        "recipe": "domain/cilbir"
+      },
+      {
+        "name": "breakfast",
+        "recipe": "lossless/crlf"
+      },
+      {
+        "name": "chicken",
+        "recipe": "domain/chicken-adobo"
+      },
+      {
+        "name": "chicken",
+        "recipe": "sample/chicken-adobo"
+      },
+      {
+        "name": "chinese",
+        "recipe": "domain/mapo-tofu"
+      },
+      {
+        "name": "comfort food",
+        "recipe": "domain/chicken-adobo"
+      },
+      {
+        "name": "comfort food",
+        "recipe": "sample/chicken-adobo"
+      },
+      {
+        "name": "cookies",
+        "recipe": "domain/chocolate-chip-cookies"
+      },
+      {
+        "name": "cookies",
+        "recipe": "sample/chocolate-chip-cookies"
+      },
+      {
+        "name": "curry",
+        "recipe": "domain/thai-green-curry"
+      },
+      {
+        "name": "curry",
+        "recipe": "sample/thai-green-curry"
+      },
+      {
+        "name": "dessert",
+        "recipe": "domain/chocolate-chip-cookies"
+      },
+      {
+        "name": "dessert",
+        "recipe": "domain/creme-brulee"
+      },
+      {
+        "name": "dessert",
+        "recipe": "sample/chocolate-chip-cookies"
+      },
+      {
+        "name": "eggplant",
+        "recipe": "domain/pasta-alla-norma"
+      },
+      {
+        "name": "eggs",
+        "recipe": "domain/cilbir"
+      },
+      {
+        "name": "fermentation",
+        "recipe": "domain/sourdough-bread"
+      },
+      {
+        "name": "fermentation",
+        "recipe": "sample/sourdough-bread"
+      },
+      {
+        "name": "filipino",
+        "recipe": "domain/chicken-adobo"
+      },
+      {
+        "name": "filipino",
+        "recipe": "sample/chicken-adobo"
+      },
+      {
+        "name": "french",
+        "recipe": "domain/creme-brulee"
+      },
+      {
+        "name": "italian",
+        "recipe": "domain/pasta-alla-norma"
+      },
+      {
+        "name": "japanese",
+        "recipe": "domain/miso-ramen"
+      },
+      {
+        "name": "mexican",
+        "recipe": "domain/birria-tacos"
+      },
+      {
+        "name": "pasta",
+        "recipe": "domain/pasta-alla-norma"
+      },
+      {
+        "name": "quick",
+        "recipe": "lossless/crlf"
+      },
+      {
+        "name": "ramen",
+        "recipe": "domain/miso-ramen"
+      },
+      {
+        "name": "rice",
+        "recipe": "extra/notes-links-sections"
+      },
+      {
+        "name": "sichuan",
+        "recipe": "domain/mapo-tofu"
+      },
+      {
+        "name": "sicilian",
+        "recipe": "domain/pasta-alla-norma"
+      },
+      {
+        "name": "single",
+        "recipe": "extra/frontmatter-only"
+      },
+      {
+        "name": "soup",
+        "recipe": "domain/miso-ramen"
+      },
+      {
+        "name": "sourdough",
+        "recipe": "domain/sourdough-bread"
+      },
+      {
+        "name": "sourdough",
+        "recipe": "sample/sourdough-bread"
+      },
+      {
+        "name": "spicy",
+        "recipe": "domain/mapo-tofu"
+      },
+      {
+        "name": "spicy",
+        "recipe": "domain/thai-green-curry"
+      },
+      {
+        "name": "spicy",
+        "recipe": "sample/thai-green-curry"
+      },
+      {
+        "name": "tacos",
+        "recipe": "domain/birria-tacos"
+      },
+      {
+        "name": "thai",
+        "recipe": "domain/thai-green-curry"
+      },
+      {
+        "name": "thai",
+        "recipe": "sample/thai-green-curry"
+      },
+      {
+        "name": "tofu",
+        "recipe": "domain/mapo-tofu"
+      },
+      {
+        "name": "turkish",
+        "recipe": "domain/cilbir"
+      },
+      {
+        "name": "vegetarian option",
+        "recipe": "domain/mapo-tofu"
+      },
+      {
+        "name": "vegetarian",
+        "recipe": "domain/cilbir"
+      },
+      {
+        "name": "weeknight",
+        "recipe": "extra/notes-links-sections"
+      }
+    ]
+  }
+}

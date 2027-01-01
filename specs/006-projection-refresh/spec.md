@@ -152,8 +152,9 @@ project's checks fail and say what to do. Mark it: they pass.
 - **SC-001**: After the first unlock with a version that changes parsing, search on a fixture library returns
   exactly the same results as on the same library built from scratch, in 100% of fixture queries.
 - **SC-002**: With a refresh due on a 3,000-recipe library, unlock-to-usable time and every list and search action
-  stay within N-09 (< 100 ms per action) on the owner's devices; the refresh itself finishes within a minute of the
-  library opening.
+  stay within N-09 (< 100 ms per action) on the owner's devices; the refresh itself finishes within 10 seconds of the
+  library opening (research R1 measured about 0.3 s on a Mac; the limit leaves room for slower devices and
+  interleaved work).
 - **SC-003**: Across a refresh, every authored and device-state table is byte-for-byte unchanged (fingerprinted
   before and after), and no sync op is written.
 - **SC-004**: Locking at any point during a refresh, then unlocking, leaves a library that searches correctly in
@@ -174,8 +175,8 @@ project's checks fail and say what to do. Mark it: they pass.
   backups or exports, beside the sync choice; no new table or migration is needed, but the vault format document
   gains a key.
 - The CLI's home (`~/fond`) already has `fond reindex`, run by the owner, and isn't part of this feature.
-- A rebuild of 3,000 recipes takes on the order of seconds, well over N-09's 100 ms; planning measures it on the
-  N-09 library.
+- A full rebuild of 3,000 recipes took about 0.3 s on a Mac and the iOS Simulator (research R1), several times
+  N-09's 100 ms for a single job; a physical iPhone is likely slower.
 
 ## Traceability *(mandatory)*
 
@@ -219,6 +220,8 @@ project's checks fail and say what to do. Mark it: they pass.
 - Refreshing anything authored (recipe text is never rewritten) or other derived data (thumbnails, sync state).
 - Rebuilding only the recipes a change affects; the whole projection is rebuilt.
 - Progress UI or a manual rebuild control (D3-A).
+- Testing a refresh against remote sync apply, which doesn't exist yet (#195); research R7 records why they
+  interleave safely, and #195 adds the test.
 
 ## Decisions
 
@@ -261,3 +264,4 @@ project's checks fail and say what to do. Mark it: they pass.
 | --- | --- | --- |
 | 2026-12-31 | Spec | Accepted by the maintainer, with D1: A, D2: A, D3: A |
 | 2026-12-31 | Spec revision (FR-006) | Accepted by the maintainer with the plan |
+| 2026-12-31 | Spec revision (SC-002, assumptions, out of scope; from /speckit-analyze) | Accepted by the maintainer ("apply") |

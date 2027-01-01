@@ -51,10 +51,12 @@ chosen, why, and what else was considered. Facts cite the code on `main` at c926
   library has no recipe (a new library; the key is then written and no rebuild runs).
 - **Written**: by the last refresh step (in its transaction, after the projection guard is dropped, because the
   guard denies writes outside the projection tables); by a snapshot restore (which already rebuilds every projection
-  in its transaction); and for an empty library at the due check.
-- **Why this covers FR-003**: a new library is empty at its first unlock, so it is marked current; a library then
-  filled by an open-export import or a sync join was projected recipe by recipe with this build's parser, so it is
-  current too. A restore rebuilds and marks it.
+  in its transaction); by an open-export import (`import_open_export`) and a sync join (`sync_finish_join`), each in
+  its transaction, because each fills a fresh library whose recipes this build just projected; and for an empty
+  library at the due check.
+- **Why this covers FR-003**: a new library is empty at its first unlock, so it is marked current; an open-export
+  import and a sync join fill a fresh library and mark it current themselves, since they may finish before any unlock
+  checks it; a restore rebuilds and marks it.
 - **Alternatives**: a hash of the parser crate's version (misses projection-code changes, and changes for parser bumps
   that don't change output); a per-recipe version column (a migration).
 
