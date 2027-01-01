@@ -33,7 +33,11 @@ case "$EVENT" in
         # licence check in the Rust job (deny.toml) runs too.
         apple/build-xcframework.sh | apple/scripts/*)
           rust=true apple=true apple_rust=true ;;
-        # The app: Swift, its project, and its sample recipes. No crate reads these.
+        # The sample recipes: the app bundles them, and fond-store's projection golden test (SQLCipher,
+        # so on the Mac) reads them.
+        apple/SampleData/*)
+          apple=true apple_rust=true ;;
+        # The app: Swift and its project. No crate reads these.
         apple/*)
           apple=true ;;
         # Crates, data/, test-vectors/, Cargo.lock, workflows, and anything new.

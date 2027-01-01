@@ -82,6 +82,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Search and the recipe list now reflect improvements to how fond reads recipes (#265). Stored search text and recipe details were made when each recipe was last saved, so an update that read recipes better left older recipes as they were until edited. After such an update, fond now refreshes them once, in the background after unlock, in short steps that never hold up the list, search, or edits, and that a relock simply resumes later. Nothing you wrote is changed.
 - Pantry use-by dates are stored as the right day on devices set to a non-Gregorian calendar (#264). On the Buddhist calendar, for example, a date in 2027 was saved with the year 2570, which showed correctly on that device but was wrong in backups, open exports, and on other devices.
 - The library's recipe count and its list always agree: a slower, older refresh, or one that read while recipes were still being added, could show a count (or the "add recipes" screen) that didn't match the recipes listed, for example right after adding the samples.
 - Cook mode no longer crashes on a long step whose 60th byte falls inside an accented or other non-ASCII character (#182).

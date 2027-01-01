@@ -630,6 +630,8 @@ impl Vault {
                  ON CONFLICT(key) DO UPDATE SET value = excluded.value",
                 [enrollment],
             )?;
+            // Every recipe was just projected by this build (#265).
+            projection::mark_current_in(&tx)?;
             tx.commit()?;
             Ok(JoinOutcome::Joined)
         })

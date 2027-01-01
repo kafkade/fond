@@ -8,6 +8,7 @@ its changes can affect, and a merge doesn't repeat them.
 | --- | --- | --- | --- | --- |
 | Documentation, specs, or the dormant watch app | No | No | No | No |
 | The app (`apple/`) | No | No | Yes | No |
+| The sample recipes (`apple/SampleData/`, read by the projection golden test) | No | No | Yes | Yes |
 | How the app's framework is built (`apple/build-xcframework.sh`, `apple/scripts/`) | Yes | No | Yes | Yes |
 | The CLI or the dormant crates (`crates/fond`, `fond-web`, `fond-voice`) | Yes | Yes | No | No |
 | Anything else: active crates, `data/`, `Cargo.lock`, workflows, new folders | Yes | Yes | Yes | Yes |

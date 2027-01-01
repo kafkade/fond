@@ -59,6 +59,13 @@ final class LibraryModel: ObservableObject {
     private let images = NSCache<NSString, ImageBox>()
     private var locationCache: [String: Bool] = [:]
 
+    /// Projection refresh checks finished, and how many of them rebuilt
+    /// stored recipe data (tests).
+    private(set) var projectionChecks = 0
+    private(set) var projectionRefreshes = 0
+    /// What the latest finished check did.
+    private(set) var lastProjectionRefresh: ProjectionRefreshDto?
+
     /// Bundled sample recipes (`SampleData/recipes`).
     private let samplesURL: URL?
     /// Import from a folder of `.cook` files; reset on every relock.
@@ -89,6 +96,7 @@ final class LibraryModel: ObservableObject {
         purgeRemovedPhotos()
         olderCopy.refresh()
         pantry.reload()
+        refreshProjectionsIfDue()
     }
 
     /// End the session (relock): invalidate it first so nothing late is
@@ -166,6 +174,29 @@ final class LibraryModel: ObservableObject {
         tasks[id] = Task { [weak self] in
             await body(session)
             self?.tasks[id] = nil
+        }
+    }
+
+    // MARK: - Projection refresh
+
+    /// Bring stored search text and structured recipe rows up to this
+    /// build's reading of recipes, once after an update (#265). Runs in short
+    /// vault steps behind the owner's own work; a relock stops it, and the
+    /// next unlock carries on. Shows nothing: the library reloads when it's
+    /// done.
+    private func refreshProjectionsIfDue() {
+        track { [weak self] session in
+            guard let self else { return }
+            let outcome = try? await self.perform(in: session) { vault, _ in
+                try vault.refreshProjectionsIfDue()
+            }
+            guard let outcome else { return }
+            self.projectionChecks += 1
+            self.lastProjectionRefresh = outcome
+            if case .refreshed = outcome {
+                self.projectionRefreshes += 1
+                self.reloadAll()
+            }
         }
     }
 

@@ -3222,3 +3222,271 @@ fn meal_plans_round_trip_through_snapshots_and_open_exports() {
         "an open export carries live entries only"
     );
 }
+
+// ---------------------------------------------------------------------------
+// Projection refresh (#265, spec 006)
+// ---------------------------------------------------------------------------
+
+fn set_projection_key(v: &Vault, value: Option<&str>) {
+    v.conn()
+        .execute(
+            "DELETE FROM vault_meta WHERE key = 'projection_version'",
+            [],
+        )
+        .unwrap();
+    if let Some(value) = value {
+        v.conn()
+            .execute(
+                "INSERT INTO vault_meta (key, value) VALUES ('projection_version', ?1)",
+                [value],
+            )
+            .unwrap();
+    }
+}
+
+fn projection_key(v: &Vault) -> Option<String> {
+    v.conn()
+        .query_row(
+            "SELECT value FROM vault_meta WHERE key = 'projection_version'",
+            [],
+            |r| r.get(0),
+        )
+        .optional()
+        .unwrap()
+}
+
+/// [`authored_fingerprint`] without the device-local projection version.
+fn authored_without_version(v: &Vault) -> String {
+    let saved = projection_key(v);
+    set_projection_key(v, None);
+    let fingerprint = authored_fingerprint(v);
+    set_projection_key(v, saved.as_deref());
+    fingerprint
+}
+
+/// Run refresh steps to the end, returning the steps taken and the totals.
+fn refresh_all(v: &Vault, budget: std::time::Duration) -> (usize, usize, usize) {
+    let (mut steps, mut projected, mut errors) = (0, 0, 0);
+    let mut after = None;
+    loop {
+        steps += 1;
+        match v.refresh_step(after, budget).unwrap() {
+            RefreshStep::Next {
+                after: next,
+                projected: p,
+                parse_errors: e,
+            } => {
+                // Every step moves past at least one recipe (a deleted one
+                // only loses its rows, projecting nothing).
+                assert!(after.is_none_or(|a| next > a), "steps continue in ID order");
+                projected += p;
+                errors += e;
+                after = Some(next);
+            }
+            RefreshStep::Done {
+                projected: p,
+                parse_errors: e,
+            } => return (steps, projected + p, errors + e),
+        }
+        assert!(steps < 1000, "refresh didn't finish");
+    }
+}
+
+#[test]
+fn projection_status_follows_the_recorded_version() {
+    let v = vault();
+    assert_eq!(
+        v.projection_status().unwrap(),
+        ProjectionStatus::Current,
+        "empty"
+    );
+    v.mark_projection_current().unwrap();
+    assert_eq!(projection_key(&v).as_deref(), Some("1"));
+    v.create_recipe("Toast @bread{2%slices}.\n", None).unwrap();
+    assert_eq!(v.projection_status().unwrap(), ProjectionStatus::Current);
+
+    for (value, status) in [
+        (None, ProjectionStatus::Due),
+        (Some("0"), ProjectionStatus::Due),
+        (Some("1"), ProjectionStatus::Current),
+        (Some("2"), ProjectionStatus::Newer),
+        (Some("one"), ProjectionStatus::Due),
+        (Some("1.5"), ProjectionStatus::Due),
+        (Some(""), ProjectionStatus::Due),
+    ] {
+        set_projection_key(&v, value);
+        assert_eq!(v.projection_status().unwrap(), status, "{value:?}");
+    }
+
+    // A malformed key on an empty library counts as never recorded: current.
+    let empty = vault();
+    set_projection_key(&empty, Some("x"));
+    assert_eq!(
+        empty.projection_status().unwrap(),
+        ProjectionStatus::Current
+    );
+    assert_eq!(PROJECTION_VERSION, 1);
+}
+
+#[test]
+fn a_stepped_refresh_equals_a_full_rebuild_and_writes_nothing_authored() {
+    let v = vault();
+    populate(&v);
+    for i in 0..40 {
+        v.create_recipe(
+            &format!(
+                "---\ntitle: Dish {i}\ntags: [t{}]\n---\nCook @rice{{{i}%g}}.\n",
+                i % 3
+            ),
+            Some("dish"),
+        )
+        .unwrap();
+    }
+    v.create_recipe("Add @{} now.\n", Some("broken")).unwrap();
+    let expected = {
+        v.rebuild_projections(&|| false).unwrap();
+        projection_dump(&v)
+    };
+
+    // Make the stored projection stale, as an older build's would be.
+    v.conn()
+        .execute_batch(
+            "UPDATE proj_recipes SET title = 'stale', slug = 'stale'; \
+             DELETE FROM proj_tags; DELETE FROM proj_fts;",
+        )
+        .unwrap();
+    set_projection_key(&v, None);
+    assert_eq!(v.projection_status().unwrap(), ProjectionStatus::Due);
+    let before = authored_without_version(&v);
+    let outbox = v.outbox().unwrap().len();
+    let drafts_before = drafts(&v).len();
+
+    let (steps, projected, errors) = refresh_all(&v, std::time::Duration::ZERO);
+    assert_eq!(errors, 1, "the unparseable recipe");
+    let recipes = v.count_recipes().unwrap() as usize;
+    assert_eq!(projected, recipes, "every live recipe");
+    assert_eq!(
+        steps as i64,
+        count(&v, "recipes"),
+        "a zero budget takes one recipe per step, deleted ones included"
+    );
+    assert_eq!(projection_dump(&v), expected);
+    assert_eq!(authored_without_version(&v), before);
+    assert_eq!(v.outbox().unwrap().len(), outbox, "no outbox change");
+    assert_eq!(drafts(&v).len(), drafts_before, "no op written");
+    assert_eq!(projection_key(&v).as_deref(), Some("1"));
+    assert_eq!(v.projection_status().unwrap(), ProjectionStatus::Current);
+    // The unparseable recipe kept its raw row; the deleted one has none.
+    assert!(
+        v.list_recipes(None)
+            .unwrap()
+            .iter()
+            .any(|r| r.slug == "broken")
+    );
+    assert!(
+        !v.list_recipes(None)
+            .unwrap()
+            .iter()
+            .any(|r| r.slug == "gone")
+    );
+
+    // One generous step does it all.
+    set_projection_key(&v, None);
+    let (steps, projected, _) = refresh_all(&v, std::time::Duration::from_secs(60));
+    assert_eq!((steps, projected), (1, recipes));
+    assert_eq!(projection_dump(&v), expected);
+}
+
+#[test]
+fn a_refresh_interrupted_between_steps_leaves_whole_recipes() {
+    let v = vault();
+    let ids: Vec<Uuid> = (0..6)
+        .map(|i| {
+            v.create_recipe(&format!("---\ntitle: R{i}\n---\nStir @salt.\n"), None)
+                .unwrap()
+        })
+        .collect();
+    let expected = projection_dump(&v);
+    v.conn()
+        .execute_batch("UPDATE proj_recipes SET title = 'stale'; DELETE FROM proj_fts;")
+        .unwrap();
+    set_projection_key(&v, None);
+
+    // Two steps, then the app relocks: the key isn't written yet.
+    let RefreshStep::Next { after, .. } = v.refresh_step(None, std::time::Duration::ZERO).unwrap()
+    else {
+        panic!()
+    };
+    let RefreshStep::Next { after, .. } = v
+        .refresh_step(Some(after), std::time::Duration::ZERO)
+        .unwrap()
+    else {
+        panic!()
+    };
+    let mut sorted = ids.clone();
+    sorted.sort();
+    assert_eq!(after, sorted[1]);
+    assert_eq!(projection_key(&v), None);
+    assert_eq!(v.projection_status().unwrap(), ProjectionStatus::Due);
+    let titles: Vec<String> = v
+        .list_recipes(None)
+        .unwrap()
+        .into_iter()
+        .map(|r| r.title)
+        .collect();
+    assert_eq!(titles.iter().filter(|t| *t != "stale").count(), 2);
+    assert_eq!(
+        v.search("salt", None).unwrap().len(),
+        2,
+        "refreshed ones are whole"
+    );
+
+    // The next unlock starts over and finishes.
+    refresh_all(&v, std::time::Duration::ZERO);
+    assert_eq!(projection_dump(&v), expected);
+    assert_eq!(v.projection_status().unwrap(), ProjectionStatus::Current);
+}
+
+#[test]
+fn an_empty_library_needs_no_refresh_step() {
+    let v = vault();
+    assert_eq!(v.projection_status().unwrap(), ProjectionStatus::Current);
+    // A step on an empty library still finishes cleanly.
+    assert_eq!(
+        v.refresh_step(None, std::time::Duration::ZERO).unwrap(),
+        RefreshStep::Done {
+            projected: 0,
+            parse_errors: 0
+        }
+    );
+}
+
+#[test]
+fn restore_and_import_leave_the_projection_current() {
+    let v = vault();
+    populate(&v);
+    set_projection_key(&v, None);
+
+    let restored = vault();
+    restored
+        .restore_snapshot(&mut snapshot_of(&v).as_slice(), PASS, &|| false)
+        .unwrap();
+    assert_eq!(projection_key(&restored).as_deref(), Some("1"));
+    assert_eq!(
+        restored.projection_status().unwrap(),
+        ProjectionStatus::Current
+    );
+
+    let dir = tempfile::tempdir().unwrap();
+    let report = v.write_open_export(dir.path(), &|| false).unwrap();
+    let imported = vault();
+    imported
+        .import_open_export(&mut DirFiles(report.folder), &|| false)
+        .unwrap();
+    assert!(imported.count_recipes().unwrap() > 0);
+    assert_eq!(projection_key(&imported).as_deref(), Some("1"));
+    assert_eq!(
+        imported.projection_status().unwrap(),
+        ProjectionStatus::Current
+    );
+}

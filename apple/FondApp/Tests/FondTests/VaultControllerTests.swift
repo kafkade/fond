@@ -593,6 +593,9 @@ final class VaultControllerTests: XCTestCase {
             XCTFail("the library failed to load: \(library.phase)")
             throw CancellationError()
         }
+        // The recipe was written before any check, so the unlock's projection
+        // refresh runs; its reload would make the cook plan read again.
+        try await waitFor("the projection check") { library.lastProjectionRefresh != nil }
         cook.begin(recipeID: recipe, scale: nil, smart: false, scene: nil)
         await cook.load(using: library)
         cook.start(in: library)
