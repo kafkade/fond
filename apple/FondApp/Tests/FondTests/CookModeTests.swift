@@ -279,6 +279,10 @@ final class CookSessionTests: XCTestCase {
         library = LibraryModel()
         library.attach(vault)
         await settle("the library") { self.library.phase == .ready }
+        // The recipe was imported before attaching, so no projection version
+        // is recorded and attach refreshes in the background; its reload
+        // changes the library token that `canStart(in:)` compares.
+        await settle("the projection check") { self.library.projectionChecks == 1 }
         clock = TestClock()
         let clock = clock!
         session = CookSessionModel(clock: { clock.now })
