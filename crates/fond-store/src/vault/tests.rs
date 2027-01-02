@@ -1863,7 +1863,7 @@ fn cli_and_vault_schemas_refuse_each_other() {
     let path = dir.path().join("vault-schema.db");
     drop(open_vault_file(&path).unwrap());
     let before = file_state(&path);
-    assert_eq!((before.0, before.1), (VAULT_MARK, 3));
+    assert_eq!((before.0, before.1), (VAULT_MARK, 4));
     assert!(matches!(
         crate::FondDb::open(&path),
         Err(StoreError::NotAVault)
@@ -3220,6 +3220,116 @@ fn meal_plans_round_trip_through_snapshots_and_open_exports() {
         imported.plan_restore(&[removed]).unwrap(),
         0,
         "an open export carries live entries only"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Paprika import (spec 007, FR-012, FR-018, SC-007)
+// ---------------------------------------------------------------------------
+
+/// Imported recipes come back from a snapshot and from an open export with
+/// the same bytes, IDs, photos, rating, note, and source; review drafts are
+/// in neither.
+#[test]
+fn imported_recipes_round_trip_through_snapshots_and_open_exports_without_drafts() {
+    let v = vault();
+    let key = SourceKey::paprika("9F3C2A1E-5B7D-4C8E-A1F2-3D4E5F6A7B8C").unwrap();
+    let text = "---\ntitle: Chicken Adobo\n---\n\nSimmer @chicken{1%kg}.\r\nNo final newline";
+    let photos: [&[u8]; 2] = [&[0xFF, 0xD8, 0xFF, 1], &[0x89, b'P', b'N', b'G']];
+    let import = NewImport {
+        source: key.clone(),
+        title: "Chicken Adobo",
+        slug: "chicken-adobo",
+        text,
+        photos: photos.to_vec(),
+        rating: Some(5),
+        note: Some("Double the garlic.\n"),
+        label: None,
+    };
+    let ImportWrite::Created { recipe, .. } = v.import_with_extras(&import, false).unwrap() else {
+        panic!("created");
+    };
+    let drafted = SourceKey::paprika("DRAFT-UID-5d1e").unwrap();
+    let draft = NewImport {
+        source: drafted.clone(),
+        title: "Draft stew",
+        slug: "draft-stew",
+        text: "DRAFT-TEXT-5d1e\n",
+        photos: vec![b"DRAFT-PHOTO-5d1e"],
+        rating: None,
+        note: Some("DRAFT-NOTE-5d1e"),
+        label: None,
+    };
+    let warnings = ["DRAFT-WARNING-5d1e".to_string()];
+    assert!(matches!(
+        v.add_import_draft(&draft, &warnings, false).unwrap(),
+        DraftWrite::Added { .. }
+    ));
+
+    let same = |target: &Vault| {
+        assert_eq!(heads_and_texts(target, recipe), heads_and_texts(&v, recipe));
+        assert_eq!(target.recipe(recipe).unwrap().unwrap().text, text);
+        let bytes = |x: &Vault| -> Vec<(Uuid, u16, Vec<u8>)> {
+            x.photos_for_recipe(recipe)
+                .unwrap()
+                .iter()
+                .map(|p| (p.id, p.pos, x.photo_bytes(p.id).unwrap().unwrap()))
+                .collect()
+        };
+        assert_eq!(bytes(target), bytes(&v));
+        assert_eq!(
+            target.recipe_journal(recipe).unwrap(),
+            v.recipe_journal(recipe).unwrap()
+        );
+        let source = target.find_source(&key).unwrap().unwrap();
+        assert_eq!(source, v.find_source(&key).unwrap().unwrap());
+        assert_eq!(target.import_draft_count().unwrap(), 0, "no drafts");
+        assert_eq!(
+            target
+                .classify_imports(&[ImportProbe {
+                    source: drafted.clone(),
+                    slug: "draft-stew".into(),
+                    text_json_len: 20,
+                }])
+                .unwrap(),
+            [ImportStatus::New]
+        );
+    };
+
+    let snap = snapshot_of(&v);
+    for marker in [&b"DRAFT-"[..], b"Chicken Adobo", b"Double the garlic"] {
+        assert!(!snap.windows(marker.len()).any(|w| w == marker));
+    }
+    let restored = vault();
+    restored
+        .restore_snapshot(&mut snap.as_slice(), PASS, &|| false)
+        .unwrap();
+    same(&restored);
+
+    let dir = tempfile::tempdir().unwrap();
+    let report = v.write_open_export(dir.path(), &|| false).unwrap();
+    assert_eq!((report.recipes, report.photos), (1, 2));
+    for entry in walk(&report.folder) {
+        let bytes = std::fs::read(&entry).unwrap();
+        assert!(!bytes.windows(6).any(|w| w == b"DRAFT-"), "{entry:?}");
+    }
+    let overlay: Value =
+        serde_json::from_slice(&std::fs::read(report.folder.join("overlay.json")).unwrap())
+            .unwrap();
+    let sources = overlay["sources"].as_array().unwrap();
+    assert_eq!(sources.len(), 1);
+    assert_eq!(sources[0]["namespace"], "paprika");
+    assert_eq!(sources[0]["key"], key.key());
+    assert_eq!(sources[0]["recipe"], recipe.to_string());
+    let imported = vault();
+    imported
+        .import_open_export(&mut DirFiles(report.folder.clone()), &|| false)
+        .unwrap();
+    same(&imported);
+    // Still imported there: importing the same recipe again writes nothing.
+    assert_eq!(
+        imported.import_with_extras(&import, false).unwrap(),
+        ImportWrite::Existing { recipe }
     );
 }
 

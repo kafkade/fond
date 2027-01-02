@@ -422,6 +422,26 @@ fn derived_entity_ids() {
     }
 }
 
+/// An imported note's ID (2027-01-02 amendment): the vault derives the committed vector.
+#[test]
+fn imported_note_ids_match_the_note_source_vector() {
+    let v = vectors();
+    let case = v["derived_ids"]
+        .as_array()
+        .expect("ids")
+        .iter()
+        .find(|d| d["material"][0] == "note-source")
+        .expect("a note-source vector");
+    let m = |i: usize| case["material"][i].as_str().expect("material");
+    assert_eq!(m(1), "paprika");
+    let key = fond_store::vault::SourceKey::paprika(m(2)).expect("uid");
+    let owner = uuid::Uuid::parse_str(m(3)).expect("owner");
+    assert_eq!(
+        key.note_source_id(owner).hyphenated().to_string(),
+        s(case, "eid")
+    );
+}
+
 /// End-to-end composition: enumerate the "zone" (records keyed by their actual names), open every
 /// record by type, derive keys and names ourselves, carry chain links forward, take the asset reference
 /// from the decrypted photo op, and check the stream head and the ready header's seed commitment.

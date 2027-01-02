@@ -224,7 +224,7 @@ fn a_vault_and_a_cli_opener_racing_on_a_new_file_cannot_both_win() {
         let after = state(&path);
         match (vault, cli) {
             (Ok(()), Err(StoreError::NotAVault)) => {
-                assert_eq!((after.mark, after.step), (VAULT_MARK, 3));
+                assert_eq!((after.mark, after.step), (VAULT_MARK, 4));
                 assert!(!has_table(&path, "recipe_ingredients"));
             }
             (Err(StoreError::NotAVault), Ok(())) => {
@@ -241,11 +241,11 @@ fn a_file_of_this_set_past_its_last_step_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("vault.db");
     drop(open_vault(&path).unwrap());
-    edit(&path, "PRAGMA user_version = 4");
+    edit(&path, "PRAGMA user_version = 5");
     let before = state(&path);
     assert!(matches!(
         open_vault(&path),
-        Err(StoreError::UnsupportedVaultFormat { found }) if found == "step 4"
+        Err(StoreError::UnsupportedVaultFormat { found }) if found == "step 5"
     ));
     assert_eq!(state(&path), before);
 

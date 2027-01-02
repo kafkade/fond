@@ -2612,6 +2612,7 @@ fn recipe_to_paprika(recipe: &fond_domain::Recipe) -> paprika::PaprikaRecipe {
             Some(recipe.tags.clone())
         },
         nutrition: None,
+        nutritional_info: None,
         rating: None,
         difficulty: None,
         recipe_yield: recipe.recipe_yield.clone(),

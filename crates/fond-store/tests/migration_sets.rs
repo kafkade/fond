@@ -24,6 +24,7 @@ const VAULT_FINGERPRINTS: &[(u32, u64)] = &[
     (1, 0xfefd_f020_772e_662a),
     (2, 0xb0ec_a6e2_396d_5a1a),
     (3, 0x6945_9762_faf3_c154),
+    (4, 0xa07a_76a1_8779_4df4),
 ];
 
 fn mismatches(set: &str, expected: &[(u32, u64)], actual: &[(u32, u64)]) -> Vec<String> {

@@ -74,7 +74,7 @@ pub enum TextEdit {
     Clear,
 }
 
-fn check_text(what: &str, text: &str) -> Result<(), StoreError> {
+pub(crate) fn check_text(what: &str, text: &str) -> Result<(), StoreError> {
     if text.trim().is_empty() {
         return Err(invalid(format!("{what} is empty")));
     }
@@ -154,6 +154,70 @@ pub fn time_text_of(seconds: i64) -> Result<String, StoreError> {
     Ok(text)
 }
 
+/// Write a new note `id` with `body`, exactly as given, on a visible recipe
+/// into the caller's batch.
+pub(crate) fn note_in(
+    batch: &mut Batch<'_>,
+    id: Uuid,
+    recipe: Uuid,
+    body: &str,
+) -> Result<(), StoreError> {
+    check_text("the note", body)?;
+    require_visible(&batch.tx, recipe)?;
+    let writes = vec![
+        field(
+            EntityKind::Note,
+            "recipe",
+            FieldValue::Text(uuid_text(recipe)),
+        )?,
+        field(EntityKind::Note, "body", FieldValue::Text(body.to_string()))?,
+        deleted(false),
+    ];
+    write_put(batch, EntityKind::Note, id, writes, Vec::new(), true)
+}
+
+/// Rate a visible recipe (or clear its rating) in the caller's batch; see
+/// [`Vault::set_rating`]. Returns `false`, writing nothing, when nothing
+/// changes.
+pub(crate) fn rate_in(
+    batch: &mut Batch<'_>,
+    recipe: Uuid,
+    score: Option<u8>,
+) -> Result<bool, StoreError> {
+    require_visible(&batch.tx, recipe)?;
+    let id = derive_eid(&["rating", &uuid_text(recipe), &uuid_text(batch.owner())]);
+    let current: Option<(i64, bool)> = batch
+        .tx
+        .query_row(
+            "SELECT score, deleted FROM ratings WHERE id = ?1",
+            [uuid_text(id)],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    let score_field = |s: u8| field(EntityKind::Rating, "score", FieldValue::Int(i64::from(s)));
+    let (writes, create) = match (current, score) {
+        (None, None) | (Some((_, true)), None) => return Ok(false),
+        (Some((old, false)), Some(s)) if old == i64::from(s) => return Ok(false),
+        (None, Some(s)) => (
+            vec![
+                field(
+                    EntityKind::Rating,
+                    "recipe",
+                    FieldValue::Text(uuid_text(recipe)),
+                )?,
+                score_field(s)?,
+                deleted(false),
+            ],
+            true,
+        ),
+        (Some((_, false)), None) => (vec![deleted(true)], false),
+        (Some((_, false)), Some(s)) => (vec![score_field(s)?], false),
+        (Some((_, true)), Some(s)) => (vec![score_field(s)?, deleted(false)], false),
+    };
+    write_put(batch, EntityKind::Rating, id, writes, Vec::new(), create)?;
+    Ok(true)
+}
+
 impl Vault {
     /// The owner's notes, rating, and cooks for a recipe; `None` when the
     /// recipe isn't visible (its history is hidden, not gone).
@@ -219,20 +283,9 @@ impl Vault {
 
     /// Add a note to a visible recipe. The body is stored exactly as typed.
     pub fn add_note(&self, recipe: Uuid, body: &str) -> Result<Uuid, StoreError> {
-        check_text("the note", body)?;
         let mut batch = Batch::begin(self)?;
-        require_visible(&batch.tx, recipe)?;
         let id = Uuid::now_v7();
-        let writes = vec![
-            field(
-                EntityKind::Note,
-                "recipe",
-                FieldValue::Text(uuid_text(recipe)),
-            )?,
-            field(EntityKind::Note, "body", FieldValue::Text(body.to_string()))?,
-            deleted(false),
-        ];
-        write_put(&mut batch, EntityKind::Note, id, writes, Vec::new(), true)?;
+        note_in(&mut batch, id, recipe, body)?;
         batch.commit()?;
         Ok(id)
     }
@@ -278,44 +331,9 @@ impl Vault {
     /// Returns `false` when nothing changed.
     pub fn set_rating(&self, recipe: Uuid, score: Option<u8>) -> Result<bool, StoreError> {
         let mut batch = Batch::begin(self)?;
-        require_visible(&batch.tx, recipe)?;
-        let id = derive_eid(&["rating", &uuid_text(recipe), &uuid_text(batch.owner())]);
-        let current: Option<(i64, bool)> = batch
-            .tx
-            .query_row(
-                "SELECT score, deleted FROM ratings WHERE id = ?1",
-                [uuid_text(id)],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .optional()?;
-        let score_field = |s: u8| field(EntityKind::Rating, "score", FieldValue::Int(i64::from(s)));
-        let (writes, create) = match (current, score) {
-            (None, None) | (Some((_, true)), None) => return Ok(false),
-            (Some((old, false)), Some(s)) if old == i64::from(s) => return Ok(false),
-            (None, Some(s)) => (
-                vec![
-                    field(
-                        EntityKind::Rating,
-                        "recipe",
-                        FieldValue::Text(uuid_text(recipe)),
-                    )?,
-                    score_field(s)?,
-                    deleted(false),
-                ],
-                true,
-            ),
-            (Some((_, false)), None) => (vec![deleted(true)], false),
-            (Some((_, false)), Some(s)) => (vec![score_field(s)?], false),
-            (Some((_, true)), Some(s)) => (vec![score_field(s)?, deleted(false)], false),
-        };
-        write_put(
-            &mut batch,
-            EntityKind::Rating,
-            id,
-            writes,
-            Vec::new(),
-            create,
-        )?;
+        if !rate_in(&mut batch, recipe, score)? {
+            return Ok(false);
+        }
         batch.commit()?;
         Ok(true)
     }

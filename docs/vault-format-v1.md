@@ -1,6 +1,6 @@
 # Vault format v1
 
-**Status:** Implemented (#177; sync outbox and inbox #187; joining #188). **Decisions:** [ADR-024](adr/024-iphone-mac-first-product-direction.md) D-04, D-05,
+**Status:** Implemented (#177; sync outbox and inbox #187; joining #188; imports and review drafts, spec 007). **Decisions:** [ADR-024](adr/024-iphone-mac-first-product-direction.md) D-04, D-05,
 D-09. **Ops:** [ADR-025](adr/025-sync-protocol-v1.md) §6. **Code:** `crates/fond-store/src/vault/`, schema in
 `crates/fond-store/vault-migrations/`.
 
@@ -40,6 +40,7 @@ what is in it, which rows are authoritative, and what later work (#184, #186, #1
 | People | `users`, `notes`, `ratings`, `cook_logs`, `diets` | Personal rows carry `owner` |
 | Kitchen | `pantry_items`, `grocery_lists`, `grocery_items`, `meal_plans`, `meal_entries` | Household |
 | Device-local | `vault_meta`, `hlc_state`, `photo_thumbnails` | Never synced; thumbnails are regenerable; `vault_meta.sync_opt_in` holds the owner's sync choice and `vault_meta.projection_version` the projection's version (below) |
+| Import review (device-local) | `import_drafts`, `import_draft_photos` | Recipes waiting for the owner's review (spec 007, below); never ops, never in snapshots, exports, or the sync tables, and kept when leaving sync |
 | Sync (device-local) | `sync_writer`, `sync_batches`, `sync_assets`, `sync_published`, `sync_txn_frontier`, `sync_streams`, `sync_inbox`, `sync_heads`, `sync_evidence`, `sync_zone`, `sync_remote_assets` | Upload and inbox state (#187, below); never ops, never in snapshots or exports, cleared when the library is forgotten |
 | Projection | `proj_recipes`, `proj_ingredients`, `proj_steps`, `proj_cookware`, `proj_tags`, `proj_fts` | Rebuildable; never authored |
 
@@ -52,8 +53,9 @@ can arrive before its target; local writes still check that a referenced recipe,
 
 - Recipes, photos, notes, cook logs, lists, items, plans, entries, and the user have UUIDv7 IDs.
 - Derived IDs (ADR-025 §6.3, UUIDv8): a recipe created by import `["recipe-source", ns, key]`, its source
-  `["source", ns, key]`, a rating `["rating", recipe, owner]`, a diet row `["diet", owner, kind, value]`, a pantry
-  item `["pantry", normalized name]`.
+  `["source", ns, key]`, the note an import writes `["note-source", ns, key, owner]` (spec 007; other notes stay
+  UUIDv7), a rating `["rating", recipe, owner]`, a diet row `["diet", owner, kind, value]`, a pantry item
+  `["pantry", normalized name]`.
 - Import keys: `paprika` (UID byte for byte), `url` (only `http`/`https`; lowercase scheme and host, the host must
   be ASCII (punycode for internationalized names); the port compared by value and removed when it is the default,
   otherwise written without leading zeros; fragment removed; path and query bytes unchanged), `cook` (hex BLAKE3 of the file bytes), `capture`
@@ -174,6 +176,33 @@ rows stay deleted.
   `finished` ≥ `started`; `steps_done` ≤ `steps_total` (steps reached in cook mode; a hand-logged cook has none).
   Edits change `finished` and `notes` (set or unset).
 - Library rows carry the owner's live rating and latest `finished` time, read with indexed subqueries (N-09).
+
+## Imports and the review queue
+
+Whole-recipe imports (spec 007, R-08) live in `vault/import.rs`.
+
+- **Import** (`import_with_extras`) writes the recipe (`put {slug}` and its first `rev`), its source, its photos
+  (at most 8, each at most 10 MiB, 24 MiB together), its rating (1–5), and its note (the body exactly as given) as
+  **one** change, or nothing. A source imported before, on any device once synced, writes nothing, whatever
+  happened to its recipe since; a slug a visible recipe uses writes nothing unless the owner allowed a copy. The
+  note's derived ID makes two devices that import the same source offline converge on one note. Photos keep random
+  IDs, so those devices keep two photo sets, as with folder import. `import_recipe` and `import_cook_with_photos`
+  share the same writer.
+- **Classify** (`classify_imports`) answers a preview in one call, checking in this order: imported before (and
+  whether that recipe is still visible), text too long for one change, waiting for review, same name as a visible
+  recipe, same name as an earlier new recipe in the same call, new.
+- **Review drafts** are device-local rows in `import_drafts` (V004): one per source (`UNIQUE (namespace, key)`),
+  with the title, slug, whether a copy with the same name was allowed, the converted text, the warnings (a JSON
+  array), the rating, note, and label, and `created_at`. Their photos are in `import_draft_photos`, by position
+  0–7, removed with the draft (`ON DELETE CASCADE`). A draft is checked against the same limits as an import when it
+  is added, so it can be saved later. Adding, listing, and discarding drafts write no op.
+- **Saving a draft** (`save_import_draft`) imports it with the owner's (possibly edited) text as the first revision
+  and the draft's slug, photos, rating, note, label, and stored copy choice, and removes the draft, all in the
+  import's transaction. A source imported meanwhile removes the draft and writes nothing else; a taken slug keeps
+  the draft.
+- Drafts are not entities: they are not in `EntityKind::ALL`, so `is_populated` ignores them, and they are in no
+  snapshot, open export, or sync table. Leaving sync (clearing the enrollment) keeps them; replacing or deleting the
+  library on this device removes them with the vault file.
 
 ## Pantry
 

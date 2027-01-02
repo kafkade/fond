@@ -927,4 +927,159 @@ mod encrypted {
         vault.close();
         reader.join().unwrap();
     }
+
+    fn paprika(i: usize) -> fond_ffi::PaprikaRecipeDto {
+        fond_ffi::PaprikaRecipeDto {
+            uid: format!("UID-{i}"),
+            fingerprint: fond_ffi::PaprikaFingerprintDto {
+                crc32: 0,
+                compressed_size: 0,
+                uncompressed_size: 0,
+            },
+            title: format!("Recipe {i}"),
+            slug: format!("recipe-{i}"),
+            text: format!("---\ntitle: Recipe {i}\n---\nMix @flour{{{i}%g}}.\n"),
+            warnings: vec![],
+            rating: Some(4),
+            note: Some(format!("Note {i}")),
+            photos: vec![vec![1, 2, 3, i as u8], vec![4, 5, 6, i as u8]],
+        }
+    }
+
+    /// The recipe IDs of every import in `reopened`, each checked whole: its
+    /// two photos, rating, and note came with it.
+    fn whole_imports(reopened: &FondVault) -> Vec<String> {
+        let mut ids: Vec<String> = reopened
+            .list_recipes(None)
+            .unwrap()
+            .into_iter()
+            .map(|r| r.id)
+            .collect();
+        for id in &ids {
+            assert_eq!(reopened.photos(id.clone()).unwrap().len(), 2);
+            let journal = reopened.recipe_journal(id.clone()).unwrap().unwrap();
+            assert_eq!((journal.rating, journal.notes.len()), (Some(4), 1));
+        }
+        ids.sort();
+        ids
+    }
+
+    /// Spec 007 (T042, FR-014): previews racing a relock end in a result or
+    /// `Closed`/`Cancelled`, never a crash.
+    #[test]
+    fn relock_during_a_paprika_classify_ends_cleanly() {
+        let dir = TempDir::new().unwrap();
+        let vault =
+            FondVault::open(dir.path().to_string_lossy().into_owned(), vec![7; 32]).unwrap();
+        vault
+            .import_paprika_recipe(paprika(0), vec![], false)
+            .unwrap();
+        let probes: Vec<_> = (0..200)
+            .map(|i| fond_ffi::PaprikaProbeDto {
+                uid: format!("UID-{i}"),
+                slug: format!("recipe-{i}"),
+                text_json_len: 64,
+            })
+            .collect();
+        let reader = {
+            let vault = Arc::clone(&vault);
+            thread::spawn(move || {
+                loop {
+                    match vault.classify_paprika(probes.clone()) {
+                        Ok(statuses) => assert_eq!(statuses.len(), 200),
+                        Err(FondError::Closed | FondError::Cancelled) => return,
+                        Err(other) => panic!("unexpected error: {other}"),
+                    }
+                }
+            })
+        };
+        thread::sleep(Duration::from_millis(20));
+        vault.close();
+        reader.join().unwrap();
+    }
+
+    /// Spec 007 (T042, FR-014): relock while Paprika recipes are imported.
+    /// Every import that returned `Created` is in the reopened vault with its
+    /// photos, rating, and note, and nothing else is.
+    #[test]
+    fn relock_during_paprika_imports_leaves_no_partial_import() {
+        let dir = TempDir::new().unwrap();
+        let data_dir = dir.path().to_string_lossy().into_owned();
+        let vault = FondVault::open(data_dir.clone(), vec![7; 32]).unwrap();
+        let writer = {
+            let vault = Arc::clone(&vault);
+            thread::spawn(move || {
+                let mut done = Vec::new();
+                for i in 0..2000 {
+                    match vault.import_paprika_recipe(paprika(i), vec![], false) {
+                        Ok(fond_ffi::PaprikaImportResultDto::Created { recipe_id, .. }) => {
+                            done.push(recipe_id)
+                        }
+                        Ok(other) => panic!("unexpected result: {other:?}"),
+                        Err(FondError::Closed | FondError::Cancelled) => break,
+                        Err(other) => panic!("unexpected error: {other}"),
+                    }
+                }
+                done
+            })
+        };
+        thread::sleep(Duration::from_millis(30));
+        vault.close();
+        let mut done = writer.join().unwrap();
+        assert!(matches!(vault.import_draft_count(), Err(FondError::Closed)));
+
+        let reopened = FondVault::open(data_dir, vec![7; 32]).unwrap();
+        done.sort();
+        assert_eq!(whole_imports(&reopened), done);
+    }
+
+    /// Spec 007 (T042, FR-014): relock while queued drafts are saved. Each
+    /// save imports the recipe and removes its draft together, so a saved
+    /// recipe is whole and its draft is gone, and every other draft stays.
+    #[test]
+    fn relock_during_draft_saves_leaves_no_partial_change() {
+        const DRAFTS: usize = 300;
+        let dir = TempDir::new().unwrap();
+        let data_dir = dir.path().to_string_lossy().into_owned();
+        let vault = FondVault::open(data_dir.clone(), vec![7; 32]).unwrap();
+        let drafts: Vec<String> = (0..DRAFTS)
+            .map(|i| {
+                match vault
+                    .import_paprika_recipe(paprika(i), vec!["needs review".into()], false)
+                    .unwrap()
+                {
+                    fond_ffi::PaprikaImportResultDto::Queued { draft_id } => draft_id,
+                    other => panic!("unexpected result: {other:?}"),
+                }
+            })
+            .collect();
+        let writer = {
+            let vault = Arc::clone(&vault);
+            thread::spawn(move || {
+                let mut saved = Vec::new();
+                for (i, draft) in drafts.into_iter().enumerate() {
+                    let text = format!("---\ntitle: Recipe {i}\n---\nEdited.\n");
+                    match vault.save_import_draft(draft, text) {
+                        Ok(fond_ffi::DraftSaveDto::Saved { recipe_id }) => saved.push(recipe_id),
+                        Ok(other) => panic!("unexpected result: {other:?}"),
+                        Err(FondError::Closed | FondError::Cancelled) => break,
+                        Err(other) => panic!("unexpected error: {other}"),
+                    }
+                }
+                saved
+            })
+        };
+        thread::sleep(Duration::from_millis(20));
+        vault.close();
+        let mut saved = writer.join().unwrap();
+        assert!(matches!(vault.import_drafts(), Err(FondError::Closed)));
+
+        let reopened = FondVault::open(data_dir, vec![7; 32]).unwrap();
+        saved.sort();
+        assert_eq!(whole_imports(&reopened), saved);
+        assert_eq!(
+            reopened.import_draft_count().unwrap() as usize,
+            DRAFTS - saved.len()
+        );
+    }
 }

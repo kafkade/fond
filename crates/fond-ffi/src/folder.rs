@@ -41,10 +41,11 @@ impl From<FolderError> for FondError {
     }
 }
 
-/// Cancels a running [`CookFolder::scan`] from another thread.
+/// Cancels a running [`CookFolder::scan`] or
+/// [`PaprikaExport::scan`](crate::PaprikaExport::scan) from another thread.
 #[derive(Debug, Default, uniffi::Object)]
 pub struct ScanCancel {
-    flag: AtomicBool,
+    pub(crate) flag: AtomicBool,
 }
 
 #[uniffi::export]

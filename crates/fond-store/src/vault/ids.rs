@@ -131,6 +131,12 @@ impl SourceKey {
         }
     }
 
+    /// A key as stored in a source or draft row.
+    pub(crate) fn from_stored(namespace: &str, key: String) -> Option<Self> {
+        let namespace = SourceNamespace::parse(namespace)?;
+        (!key.is_empty()).then_some(Self { namespace, key })
+    }
+
     pub fn namespace(&self) -> SourceNamespace {
         self.namespace
     }
@@ -148,6 +154,18 @@ impl SourceKey {
     /// import.
     pub fn recipe_id(&self) -> Uuid {
         derive_eid(&["recipe-source", self.namespace.as_str(), &self.key])
+    }
+
+    /// `["note-source", namespace, key, owner]`: the ID of the note this
+    /// import writes for `owner`, so two devices importing the same source
+    /// offline converge on one note (ADR-025 §6.3, 2027-01-02 amendment).
+    pub fn note_source_id(&self, owner: Uuid) -> Uuid {
+        derive_eid(&[
+            "note-source",
+            self.namespace.as_str(),
+            &self.key,
+            &uuid_text(owner),
+        ])
     }
 }
 

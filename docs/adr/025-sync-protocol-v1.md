@@ -3,6 +3,7 @@
 **Status**: Accepted
 **Date**: 2026-12-01 (amended 2026-12-07, #187: when a batch is sealed, §5.3 and §6.4; seed splits, §6.1; no byte changes)
 **Amended by**: [ADR-027](027-shared-kafkade-vault-format.md) (2026-12-26) — partly superseded by the shared kafkade vault format; see [Amendment](#amendment-2026-12-26-shared-kafkade-vault-format).
+**Amended**: 2027-01-02 (spec 007) — an imported note's identity; see [Amendment](#amendment-2027-01-02-imported-notes).
 **Decision**: Sync every authored entity between the owner's devices as hash-chained, transaction-sized
 batches of ops, sealed with XChaCha20-Poly1305 under keys derived from a random library root key, stored
 as opaque records in the owner's CloudKit private database, and merged deterministically using per-batch
@@ -40,6 +41,21 @@ Phase 3), it replaces parts of this protocol. Until then this ADR still describe
 | §8 Version safety | Kept (R-17) |
 | §9 Assets | Replaced: photos travel in chunks without their own keys. fond's rules for removing and restoring photo bytes stay fond's |
 | §10 Threat model | Changed: the Apple Account takeover row applies only if the owner turns on iCloud Keychain. By default, a key change shuts a removed device out of new data |
+
+## Amendment (2027-01-02): imported notes
+
+Accepted by the maintainer with the plan of [spec 007](../../specs/007-paprika-import/plan.md) (Paprika import) on
+2027-01-02.
+
+- **Change**: §6.3's identity for `note` becomes "UUIDv7, or derived `["note-source",namespace,key,owner]` when
+  created by import". `namespace` and `key` are the import source's (§6.3 "Import keys"); `owner` is the note's owner
+  as lowercase hyphenated text. The derivation is the one every derived ID uses. A new vector in
+  [`test-vectors/sync-v1/`](../../test-vectors/sync-v1/) (`derived_ids`) fixes it.
+- **Why**: two devices that import the same recipe before syncing must converge on one recipe, one rating, and one
+  note (spec 007 FR-006). The recipe, source, and rating IDs were already derived; a random note ID gave two copies of
+  the same note. Concurrent creating puts of a derived ID merge field by field (§6.6).
+- **Compatibility**: receivers don't check a note ID's version, so builds from before this amendment accept a derived
+  note ID. Notes the owner writes keep UUIDv7 IDs. Envelopes, batch bodies, and the other vectors are unchanged.
 
 ## Context
 
@@ -399,7 +415,7 @@ concurrent creating puts of a derived-ID entity are merged field by field (§6.6
 | `recipe` | household | UUIDv7, or derived `["recipe-source",namespace,key]` when created by import | `slug` (text) | — | Text via `rev`/`del` (§6.6); no `deleted` field. Slug collisions are resolved in the projection by appending `-2`, `-3` in `eid` order. Tags are a projection of the displayed revision, not an entity |
 | `photo` | household | UUIDv7 | `recipe` (uuid), `asset`, `pos` (int 0–999), `deleted` | — | Replacing the image writes a new `asset` (§9) |
 | `source` | household | derived `["source",namespace,key]` | `recipe` (uuid), `namespace` (text), `key` (text), `imported` (time), `deleted` | `label` (text: the source name the user entered for a capture) | Import dedup row; synced so re-import is idempotent on any device |
-| `note` | personal | UUIDv7 | `recipe` (uuid), `body` (text), `deleted` | — | — |
+| `note` | personal | UUIDv7, or derived `["note-source",namespace,key,owner]` when created by import | `recipe` (uuid), `body` (text), `deleted` | — | — |
 | `rating` | personal | derived `["rating",recipe,owner]` | `recipe` (uuid), `score` (int 1–5), `deleted` | — | One slot per recipe and user |
 | `cook_log` | personal | UUIDv7 | `recipe` (uuid), `started` (time), `finished` (time), `deleted` | `steps_done`, `steps_total` (int 0–9999), `notes` (text) | — |
 | `user` | household | UUIDv7 created with the library | `name` (text), `deleted` | — | One user in the alpha |

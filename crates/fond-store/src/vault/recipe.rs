@@ -439,8 +439,87 @@ fn import_in(
     Ok(recipe)
 }
 
+/// What the shared import writer did ([`import_photos_in`]).
+pub(crate) enum ImportStep {
+    /// The recipe, its source, and its photos are in the batch.
+    Created { recipe: Uuid },
+    /// The source was imported before; the batch is untouched.
+    Existing { recipe: Uuid },
+    /// A visible recipe uses the slug and a copy wasn't allowed; the batch is
+    /// untouched.
+    SameName { recipe: Uuid },
+}
+
+/// Refuse photos over an import's limits before anything is written.
+pub(crate) fn check_import_photos(photos: &[&[u8]]) -> Result<(), StoreError> {
+    if photos.len() > MAX_IMPORT_PHOTOS {
+        return Err(invalid(format!(
+            "an import can attach at most {MAX_IMPORT_PHOTOS} photos"
+        )));
+    }
+    let total: usize = photos.iter().map(|p| p.len()).sum();
+    if total > MAX_IMPORT_PHOTO_BYTES {
+        return Err(StoreError::TooLarge {
+            what: "these photos".into(),
+            limit: MAX_IMPORT_PHOTO_BYTES as u64,
+        });
+    }
+    for photo in photos {
+        super::photo::check_photo_size(photo)?;
+    }
+    Ok(())
+}
+
+/// The recipe of an earlier import of `source`, if any (on any device once
+/// synced): its source row, or a recipe with the derived ID.
+pub(crate) fn imported_recipe(
+    conn: &Connection,
+    source: &SourceKey,
+) -> Result<Option<Uuid>, StoreError> {
+    let recipe = source.recipe_id();
+    let found: Option<String> = conn
+        .query_row(
+            "SELECT recipe FROM sources WHERE id = ?1",
+            [uuid_text(source.source_id())],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if let Some(existing) = found {
+        return Ok(Some(parse_uuid(&existing).unwrap_or(recipe)));
+    }
+    Ok(recipe_exists(conn, recipe)?.then_some(recipe))
+}
+
+/// The shared import writer: unless `source` was imported before or (without
+/// `allow_same_name`) a visible recipe uses `slug`, write the recipe, its
+/// source, and `photos` (validated with [`check_import_photos`] first) into
+/// `batch`. The caller adds anything else, reprojects, and commits.
+pub(crate) fn import_photos_in(
+    batch: &mut Batch<'_>,
+    source: &SourceKey,
+    text: &str,
+    slug: &str,
+    label: Option<&str>,
+    photos: &[&[u8]],
+    allow_same_name: bool,
+) -> Result<ImportStep, StoreError> {
+    validate_slug(slug)?;
+    check_import_photos(photos)?;
+    if let Some(recipe) = imported_recipe(&batch.tx, source)? {
+        return Ok(ImportStep::Existing { recipe });
+    }
+    if !allow_same_name && let Some(recipe) = visible_with_slug(&batch.tx, slug)? {
+        return Ok(ImportStep::SameName { recipe });
+    }
+    let recipe = import_in(batch, source, text, slug, label)?;
+    for (pos, bytes) in photos.iter().enumerate() {
+        super::photo::attach_in(batch, recipe, bytes, pos as i64)?;
+    }
+    Ok(ImportStep::Created { recipe })
+}
+
 /// A visible recipe whose authored slug is `slug` (oldest first).
-fn visible_with_slug(conn: &Connection, slug: &str) -> Result<Option<Uuid>, StoreError> {
+pub(crate) fn visible_with_slug(conn: &Connection, slug: &str) -> Result<Option<Uuid>, StoreError> {
     let ids: Vec<String> = conn
         .prepare("SELECT id FROM recipes WHERE slug = ?1 ORDER BY id")?
         .query_map([slug], |r| r.get(0))?
@@ -504,30 +583,12 @@ impl Vault {
 
     /// The earlier import of `source`, if any (on any device once synced).
     fn imported(&self, source: &SourceKey) -> Result<Option<ImportOutcome>, StoreError> {
-        let recipe = source.recipe_id();
-        let source_id = source.source_id();
-        let found: Option<String> = self
-            .conn()
-            .query_row(
-                "SELECT recipe FROM sources WHERE id = ?1",
-                [uuid_text(source_id)],
-                |r| r.get(0),
-            )
-            .optional()?;
-        if let Some(existing) = found {
-            let recipe = parse_uuid(&existing).unwrap_or(recipe);
-            return Ok(Some(ImportOutcome::Existing {
+        Ok(
+            imported_recipe(self.conn(), source)?.map(|recipe| ImportOutcome::Existing {
                 recipe,
-                source: source_id,
-            }));
-        }
-        if recipe_exists(self.conn(), recipe)? {
-            return Ok(Some(ImportOutcome::Existing {
-                recipe,
-                source: source_id,
-            }));
-        }
-        Ok(None)
+                source: source.source_id(),
+            }),
+        )
     }
 
     /// Where an import of a `.cook` file would land, for a preview: imported
@@ -562,33 +623,20 @@ impl Vault {
         photos: &[&[u8]],
         allow_same_name: bool,
     ) -> Result<CookImportOutcome, StoreError> {
-        validate_slug(slug)?;
-        if photos.len() > MAX_IMPORT_PHOTOS {
-            return Err(invalid(format!(
-                "an import can attach at most {MAX_IMPORT_PHOTOS} photos"
-            )));
-        }
-        let total: usize = photos.iter().map(|p| p.len()).sum();
-        if total > MAX_IMPORT_PHOTO_BYTES {
-            return Err(StoreError::TooLarge {
-                what: "these photos".into(),
-                limit: MAX_IMPORT_PHOTO_BYTES as u64,
-            });
-        }
-        for photo in photos {
-            super::photo::check_photo_size(photo)?;
-        }
-        if let Some(ImportOutcome::Existing { recipe, .. }) = self.imported(source)? {
-            return Ok(CookImportOutcome::Existing { recipe });
-        }
         let mut batch = Batch::begin(self)?;
-        if !allow_same_name && let Some(recipe) = visible_with_slug(&batch.tx, slug)? {
-            return Ok(CookImportOutcome::SameName { recipe });
-        }
-        let recipe = import_in(&mut batch, source, text, slug, None)?;
-        for (pos, bytes) in photos.iter().enumerate() {
-            super::photo::attach_in(&mut batch, recipe, bytes, pos as i64)?;
-        }
+        let recipe = match import_photos_in(
+            &mut batch,
+            source,
+            text,
+            slug,
+            None,
+            photos,
+            allow_same_name,
+        )? {
+            ImportStep::Created { recipe } => recipe,
+            ImportStep::Existing { recipe } => return Ok(CookImportOutcome::Existing { recipe }),
+            ImportStep::SameName { recipe } => return Ok(CookImportOutcome::SameName { recipe }),
+        };
         projection::reproject(&batch.tx, recipe)?;
         batch.commit()?;
         Ok(CookImportOutcome::Created {

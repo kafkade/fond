@@ -1342,8 +1342,10 @@ dependencies = [
 name = "fond-ffi"
 version = "1.0.0"
 dependencies = [
+ "base64 0.23.1",
  "blake3",
  "chrono",
+ "flate2",
  "fond-core",
  "fond-domain",
  "fond-import",
@@ -1358,14 +1360,17 @@ dependencies = [
  "uniffi",
  "uuid",
  "zeroize",
+ "zip",
 ]
 
 [[package]]
 name = "fond-import"
 version = "1.0.0"
 dependencies = [
+ "base64 0.23.1",
  "blake3",
  "chrono",
+ "cooklang",
  "flate2",
  "fond-domain",
  "libc",
