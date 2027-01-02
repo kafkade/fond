@@ -19,6 +19,7 @@ mod export;
 mod grocery;
 mod hlc;
 mod ids;
+mod import;
 mod jcs;
 mod join;
 mod journal;
@@ -51,6 +52,9 @@ pub use grocery::{
 };
 pub use hlc::Hlc;
 pub use ids::{SourceKey, SourceNamespace, derive_eid, normalized_name};
+pub use import::{
+    Draft, DraftSave, DraftSummary, DraftWrite, ImportProbe, ImportStatus, ImportWrite, NewImport,
+};
 pub use jcs::Json;
 pub use journal::{
     CookLogInput, CookLogRow, MAX_JOURNAL_TEXT_BYTES, NoteRow, RecipeJournal, TextEdit,
@@ -97,6 +101,11 @@ pub(crate) static VAULT_STEPS: &[Migration] = &[
         step: 3,
         name: "sync_join",
         sql: include_str!("../../vault-migrations/V003__sync_join.sql"),
+    },
+    Migration {
+        step: 4,
+        name: "import_drafts",
+        sql: include_str!("../../vault-migrations/V004__import_drafts.sql"),
     },
 ];
 

@@ -11,7 +11,16 @@ pub fn parse_paprikarecipe(data: &[u8]) -> Result<PaprikaRecipe, String> {
     decoder
         .read_to_string(&mut json)
         .map_err(|e| format!("gzip decode failed: {e}"))?;
-    serde_json::from_str(&json).map_err(|e| format!("JSON parse failed: {e}"))
+    let value: serde_json::Value =
+        serde_json::from_str(&json).map_err(|e| format!("JSON parse failed: {e}"))?;
+    // The typed reader accepts a missing name for the app, which names such a
+    // recipe "Untitled"; this developer tool keeps refusing it.
+    if !value.get("name").is_some_and(serde_json::Value::is_string) {
+        return Err("JSON parse failed: the recipe has no name".to_string());
+    }
+    PaprikaRecipe::from_json_value(value)
+        .map(|(recipe, _photos)| recipe)
+        .map_err(|e| format!("JSON parse failed: {e}"))
 }
 
 /// Parse a `.paprikarecipes` ZIP archive, yielding each entry one at a time.

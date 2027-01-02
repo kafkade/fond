@@ -11,7 +11,8 @@
 //! `FondClient` covers read, cook mode, and editing that writes `.cook` files.
 //! `FondVault` covers keyed open and close, recipes (exact text, revisions,
 //! conflicts, rename, delete, restore), photos, search, and projection rebuild.
-//! [`CookFolder`] reads a picked folder of `.cook` files for import.
+//! [`CookFolder`] reads a picked folder of `.cook` files for import, and
+//! [`PaprikaExport`] a Paprika export file.
 
 mod backup;
 mod client;
@@ -22,8 +23,10 @@ mod error;
 mod folder;
 mod grocery;
 mod handle;
+mod import;
 mod journal;
 mod pantry;
+mod paprika;
 mod plan;
 mod switch;
 mod sync;
@@ -37,8 +40,10 @@ pub use editing::*;
 pub use error::FondError;
 pub use folder::*;
 pub use grocery::*;
+pub use import::*;
 pub use journal::*;
 pub use pantry::*;
+pub use paprika::*;
 pub use plan::*;
 pub use switch::*;
 pub use sync::*;

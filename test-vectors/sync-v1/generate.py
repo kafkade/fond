@@ -298,6 +298,8 @@ def main():
              "eid": derived_eid(["source", "paprika", "A1B2C3D4-E5F6-4711-8899-AABBCCDDEEFF"])},
             {"material": ["diet", str(user), "allergen", "sesame"],
              "eid": derived_eid(["diet", str(user), "allergen", "sesame"])},
+            {"material": ["note-source", "paprika", "A1B2C3D4-E5F6-4711-8899-AABBCCDDEEFF", str(user)],
+             "eid": derived_eid(["note-source", "paprika", "A1B2C3D4-E5F6-4711-8899-AABBCCDDEEFF", str(user)])},
         ],
         "chain": [
             {"stream": str(stream_a), "seq": 1, "prev_hex": h(zero), "body_hex": h(body1), "link_hex": h(link1)},

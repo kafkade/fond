@@ -88,6 +88,8 @@ fond-export-<yyyyMMdd-HHmmss UTC>/
 
 - Only live rows are exported. Notes, ratings, cook logs, sources, and photos are exported only for exported
   recipes.
+- Import review drafts (spec 007) are device-local and never exported; the format is unchanged. A recipe saved from
+  the review queue is an ordinary recipe with its source.
 - A grocery list or meal plan that was deleted but still has live items or entries is exported with
   `"deleted": 1` (an importer also accepts `true`), so its children keep their parent. Live rows have
   `"deleted": 0`.

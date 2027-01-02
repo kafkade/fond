@@ -1,0 +1,297 @@
+{
+  "batches": [
+    {
+      "frontier": {},
+      "ops": [
+        {
+          "eid": "39a7e23d-ac76-8232-b220-aa7029239cea",
+          "entity": "recipe",
+          "hlc": {
+            "c": 0,
+            "w": 1798848000000
+          },
+          "id": "0190e100-0000-7000-8000-000000000001",
+          "op": "put",
+          "schema": 1,
+          "scope": "household",
+          "set": {
+            "slug": "chicken-adobo"
+          }
+        },
+        {
+          "eid": "39a7e23d-ac76-8232-b220-aa7029239cea",
+          "entity": "recipe",
+          "hlc": {
+            "c": 1,
+            "w": 1798848000000
+          },
+          "id": "0190e100-0000-7000-8000-000000000002",
+          "op": "rev",
+          "parents": [],
+          "schema": 1,
+          "scope": "household",
+          "text": "---\ntitle: Chicken Adobo\nservings: 4\n---\n\nSimmer @chicken thighs{1%kg} with @soy sauce{1/2%cup} and @cane vinegar{1/3%cup}.\n"
+        },
+        {
+          "eid": "b44a3e46-a191-8a4e-a858-d52d52ecc65b",
+          "entity": "source",
+          "hlc": {
+            "c": 2,
+            "w": 1798848000000
+          },
+          "id": "0190e100-0000-7000-8000-000000000003",
+          "op": "put",
+          "schema": 1,
+          "scope": "household",
+          "set": {
+            "deleted": false,
+            "imported": "2027-01-02T00:00:00Z",
+            "key": "9F3C2A1E-5B7D-4C8E-A1F2-3D4E5F6A7B8C",
+            "namespace": "paprika",
+            "recipe": "39a7e23d-ac76-8232-b220-aa7029239cea"
+          }
+        },
+        {
+          "eid": "cee21265-7ef5-88d0-9c66-0907164e14e7",
+          "entity": "rating",
+          "hlc": {
+            "c": 3,
+            "w": 1798848000000
+          },
+          "id": "0190e100-0000-7000-8000-000000000004",
+          "op": "put",
+          "owner": "0190e000-0000-7000-8000-0000000000aa",
+          "schema": 1,
+          "scope": "personal",
+          "set": {
+            "deleted": false,
+            "recipe": "39a7e23d-ac76-8232-b220-aa7029239cea",
+            "score": 4
+          }
+        },
+        {
+          "eid": "00d6b1a2-1808-8b4d-b355-75cecd72139c",
+          "entity": "note",
+          "hlc": {
+            "c": 4,
+            "w": 1798848000000
+          },
+          "id": "0190e100-0000-7000-8000-000000000005",
+          "op": "put",
+          "owner": "0190e000-0000-7000-8000-0000000000aa",
+          "schema": 1,
+          "scope": "personal",
+          "set": {
+            "body": "Use cane vinegar.\nDouble the garlic next time.",
+            "deleted": false,
+            "recipe": "39a7e23d-ac76-8232-b220-aa7029239cea"
+          }
+        }
+      ],
+      "seq": 1,
+      "stream": "0190e000-0000-7000-8000-00000000000a"
+    },
+    {
+      "frontier": {},
+      "ops": [
+        {
+          "eid": "39a7e23d-ac76-8232-b220-aa7029239cea",
+          "entity": "recipe",
+          "hlc": {
+            "c": 0,
+            "w": 1798848005000
+          },
+          "id": "0190e200-0000-7000-8000-000000000001",
+          "op": "put",
+          "schema": 1,
+          "scope": "household",
+          "set": {
+            "slug": "chicken-adobo"
+          }
+        },
+        {
+          "eid": "39a7e23d-ac76-8232-b220-aa7029239cea",
+          "entity": "recipe",
+          "hlc": {
+            "c": 1,
+            "w": 1798848005000
+          },
+          "id": "0190e200-0000-7000-8000-000000000002",
+          "op": "rev",
+          "parents": [],
+          "schema": 1,
+          "scope": "household",
+          "text": "---\ntitle: Chicken Adobo\nservings: 4\n---\n\nSimmer @chicken thighs{1%kg} with @soy sauce{1/2%cup} and @cane vinegar{1/3%cup}.\n"
+        },
+        {
+          "eid": "b44a3e46-a191-8a4e-a858-d52d52ecc65b",
+          "entity": "source",
+          "hlc": {
+            "c": 2,
+            "w": 1798848005000
+          },
+          "id": "0190e200-0000-7000-8000-000000000003",
+          "op": "put",
+          "schema": 1,
+          "scope": "household",
+          "set": {
+            "deleted": false,
+            "imported": "2027-01-02T00:00:05Z",
+            "key": "9F3C2A1E-5B7D-4C8E-A1F2-3D4E5F6A7B8C",
+            "namespace": "paprika",
+            "recipe": "39a7e23d-ac76-8232-b220-aa7029239cea"
+          }
+        },
+        {
+          "eid": "cee21265-7ef5-88d0-9c66-0907164e14e7",
+          "entity": "rating",
+          "hlc": {
+            "c": 3,
+            "w": 1798848005000
+          },
+          "id": "0190e200-0000-7000-8000-000000000004",
+          "op": "put",
+          "owner": "0190e000-0000-7000-8000-0000000000aa",
+          "schema": 1,
+          "scope": "personal",
+          "set": {
+            "deleted": false,
+            "recipe": "39a7e23d-ac76-8232-b220-aa7029239cea",
+            "score": 4
+          }
+        },
+        {
+          "eid": "00d6b1a2-1808-8b4d-b355-75cecd72139c",
+          "entity": "note",
+          "hlc": {
+            "c": 4,
+            "w": 1798848005000
+          },
+          "id": "0190e200-0000-7000-8000-000000000005",
+          "op": "put",
+          "owner": "0190e000-0000-7000-8000-0000000000aa",
+          "schema": 1,
+          "scope": "personal",
+          "set": {
+            "body": "Use cane vinegar.\nDouble the garlic next time.",
+            "deleted": false,
+            "recipe": "39a7e23d-ac76-8232-b220-aa7029239cea"
+          }
+        }
+      ],
+      "seq": 1,
+      "stream": "0190e000-0000-7000-8000-00000000000b"
+    },
+    {
+      "frontier": {},
+      "ops": [
+        {
+          "eid": "cee21265-7ef5-88d0-9c66-0907164e14e7",
+          "entity": "rating",
+          "hlc": {
+            "c": 0,
+            "w": 1798848060000
+          },
+          "id": "0190e100-0000-7000-8000-000000000006",
+          "op": "put",
+          "owner": "0190e000-0000-7000-8000-0000000000aa",
+          "schema": 1,
+          "scope": "personal",
+          "set": {
+            "score": 2
+          }
+        }
+      ],
+      "seq": 2,
+      "stream": "0190e000-0000-7000-8000-00000000000a"
+    }
+  ],
+  "description": "Both devices import offline; one then changes the rating before syncing: one rating with the changed score, and the other device's writes recorded as conflict rows.",
+  "expect": {
+    "00d6b1a2-1808-8b4d-b355-75cecd72139c": {
+      "conflicts": [
+        {
+          "field": "body",
+          "op": "0190e100-0000-7000-8000-000000000005"
+        },
+        {
+          "field": "deleted",
+          "op": "0190e100-0000-7000-8000-000000000005"
+        },
+        {
+          "field": "recipe",
+          "op": "0190e100-0000-7000-8000-000000000005"
+        }
+      ],
+      "fields": {
+        "body": "Use cane vinegar.\nDouble the garlic next time.",
+        "deleted": false,
+        "recipe": "39a7e23d-ac76-8232-b220-aa7029239cea"
+      }
+    },
+    "39a7e23d-ac76-8232-b220-aa7029239cea": {
+      "conflicts": [
+        {
+          "field": "slug",
+          "op": "0190e100-0000-7000-8000-000000000001"
+        }
+      ],
+      "fields": {
+        "slug": "chicken-adobo"
+      }
+    },
+    "b44a3e46-a191-8a4e-a858-d52d52ecc65b": {
+      "conflicts": [
+        {
+          "field": "deleted",
+          "op": "0190e100-0000-7000-8000-000000000003"
+        },
+        {
+          "field": "imported",
+          "op": "0190e100-0000-7000-8000-000000000003"
+        },
+        {
+          "field": "key",
+          "op": "0190e100-0000-7000-8000-000000000003"
+        },
+        {
+          "field": "namespace",
+          "op": "0190e100-0000-7000-8000-000000000003"
+        },
+        {
+          "field": "recipe",
+          "op": "0190e100-0000-7000-8000-000000000003"
+        }
+      ],
+      "fields": {
+        "deleted": false,
+        "imported": "2027-01-02T00:00:05Z",
+        "key": "9F3C2A1E-5B7D-4C8E-A1F2-3D4E5F6A7B8C",
+        "namespace": "paprika",
+        "recipe": "39a7e23d-ac76-8232-b220-aa7029239cea"
+      }
+    },
+    "cee21265-7ef5-88d0-9c66-0907164e14e7": {
+      "conflicts": [
+        {
+          "field": "deleted",
+          "op": "0190e100-0000-7000-8000-000000000004"
+        },
+        {
+          "field": "recipe",
+          "op": "0190e100-0000-7000-8000-000000000004"
+        },
+        {
+          "field": "score",
+          "op": "0190e200-0000-7000-8000-000000000004"
+        }
+      ],
+      "fields": {
+        "deleted": false,
+        "recipe": "39a7e23d-ac76-8232-b220-aa7029239cea",
+        "score": 2
+      }
+    }
+  },
+  "name": "03-rating-changed-after-import"
+}
